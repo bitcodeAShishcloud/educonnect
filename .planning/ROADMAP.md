@@ -32,7 +32,14 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   3. A developer can inspect a Firestore rules draft that already mirrors the five specified collections (`users`, `classes`, `meetings`, `exams`, `submissions`).
   4. An operator can read a blunt Blaze note: a budget alert is NOT a spend cap, and a Cloud Run functions spend cap plus `maxInstances`, a 256 MiB memory cap, and emulator-first development are mandatory to honor the $0 constraint.
 **Research flags**: Verify Gen 2 billing/quota specifics and that the Cloud Run spend cap actually governs Functions; confirm the Jitsi dependency decision (mobile SDK only — see Overview).
-**Plans**: TBD
+**Plans**: 4 plans
+**Wave 1**
+- [ ] 01-01-PLAN.md — Functions + root Firebase config spine (pinned Gen 2 skeleton, guardrails, placeholder CLI config)
+- [ ] 01-02-PLAN.md — Flutter `/app` six-target scaffold with pinned manifest and placeholder Firebase options
+- [ ] 01-03-PLAN.md — Fail-closed Firestore rules draft and merge-safe custom-claims bootstrap
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 01-04-PLAN.md — Setup + blunt billing guide, spend-cap decision gate, SUS package legitimacy gate
 
 ### Phase 2: Cloud Functions Backend Contract
 **Goal**: Every authoritative server operation is available as one tested HTTPS contract that the client can safely consume.
