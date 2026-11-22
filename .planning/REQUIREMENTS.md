@@ -1,0 +1,118 @@
+# Requirements: EduConnect
+
+**Defined:** 2026-11-22
+**Core Value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
+
+## v1 Requirements
+
+Requirements for initial release. Each maps to roadmap phases.
+
+### Authentication & Access
+
+- [ ] **AUTH-01**: User can sign in with email/password and receive a role claim (`admin`|`teacher`|`student`) issued by the backend
+- [ ] **AUTH-02**: User is routed to a role-specific dashboard with no cross-role data leakage
+- [ ] **AUTH-03**: User's role claim refreshes after an admin changes their role, without a manual sign-out (client `getIdToken(true)` + role-provider rebuild)
+- [ ] **AUTH-04**: User sees a responsive Material 3 interface with adaptive navigation (bottom bar on mobile, navigation rail on desktop/web) and phone/tablet/desktop breakpoints
+
+### Administration
+
+- [ ] **ADMIN-01**: Admin can create, read, update, and delete teacher and student accounts
+- [ ] **ADMIN-02**: Admin can create classes/batches and assign teachers and students to them
+- [ ] **ADMIN-03**: Admin can assign a digital product/course to a student by email, which triggers a push notification to the student (no email sent)
+- [ ] **ADMIN-04**: Admin can view a monitoring dashboard with total users, active meetings, and scheduled exams
+
+### Teaching
+
+- [ ] **TEACH-01**: Teacher can view assigned classes and their students
+- [ ] **TEACH-02**: Teacher can create and schedule a Jitsi meeting; the backend generates a unique hard-to-guess `jitsi_room_name` stored in Firestore
+- [ ] **TEACH-03**: A scheduled or started meeting triggers a push notification with a direct join link to every student of that class
+- [ ] **TEACH-04**: Teacher acts as meeting moderator on a best-effort basis (pre-join, local mute/screen share), with public-instance limitations documented
+- [ ] **TEACH-05**: Teacher can create MCQ exams (question text, options, correct index, marks), set start time and duration, and publish (triggers push)
+- [ ] **TEACH-06**: Teacher can view submissions and results for exams they created
+
+### Students
+
+- [ ] **STUD-01**: Student can view enrolled classes, assigned products, upcoming meetings, and scheduled exams
+- [ ] **STUD-02**: Student can join a live class INSIDE the app via the platform-appropriate Jitsi integration (native SDK on Android/iOS, IFrame API on Web, webview/external launch on desktop)
+- [ ] **STUD-03**: Student can attempt a published exam only within its server-enforced window, with a live countdown timer, per-student question shuffle, and auto-submit at zero
+- [ ] **STUD-04**: Student can view their graded result immediately after submission
+
+### Live Video
+
+- [ ] **VID-01**: A reusable `JitsiMeetingRoom` widget provides screen share, chat, hand-raise, and audio/video controls
+- [ ] **VID-02**: Live classes are P2P with ZERO server-side video recording or storage
+- [ ] **VID-03**: Web uses the Jitsi IFrame API; macOS uses a webview; Linux/Windows use an external-launch fallback
+- [ ] **VID-04**: Room names are generated server-side and are hard to guess
+
+### Push Notifications
+
+- [ ] **NOTIF-01**: On login the app requests permission, generates an FCM token (VAPID on Web), and appends it to the user's `fcm_tokens` array
+- [ ] **NOTIF-02**: On logout the app removes only the current device's token from Firestore
+- [ ] **NOTIF-03**: Backend notification service uses `sendEachForMulticast()` and automatically cleans up invalid/expired tokens from Firestore
+- [ ] **NOTIF-04**: Push triggers fire for (1) product assigned, (2) meeting created/started, (3) exam published
+- [ ] **NOTIF-05**: Web includes `firebase-messaging-sw.js`, a foreground `onMessage` toast, and a PWA manifest with iOS 16.4+ Add-to-Home-Screen push support
+- [ ] **NOTIF-06**: Desktop uses a Firestore-listener + local-notification fallback, with the native-push limitation documented honestly
+
+### Exam Integrity (server-authoritative)
+
+- [ ] **EXAM-01**: Exam access is server-enforced at `start_time`; students are denied direct exam reads and receive sanitized questions with no answer key
+- [ ] **EXAM-02**: A submission is accepted only within `start_time + duration_minutes` (+1 minute grace), validated with server time
+- [ ] **EXAM-03**: Server auto-grades against `correct_option_index`, saves `marks_obtained` and `auto_submitted`, and writes idempotently per student/exam
+- [ ] **EXAM-04**: The countdown uses a server-time offset (never device clock) and resyncs on reconnect
+
+### Platform & Delivery
+
+- [ ] **PLAT-01**: One Flutter codebase builds and runs on Web (installable PWA), Android (APK/AAB), iOS, Linux desktop, Windows desktop, and macOS desktop
+- [ ] **PLAT-02**: Firebase setup steps (project, Auth enable, Firestore rules draft, VAPID keys, service-account JSON, custom-claims script) delivered in Phase 0
+- [ ] **PLAT-03**: All Cloud Functions API routes implemented in Phase 1 (auth/claims, RBAC middleware, FCM service, Admin, Teacher, Student, Meetings, Exams)
+- [ ] **PLAT-04**: Finalized Firestore security rules and adversarial emulator tests
+- [ ] **PLAT-05**: Per-platform build/run instructions, PWA install, and desktop minimum window size documented
+- [ ] **PLAT-06**: Gen 2 Functions on Blaze with real spend guardrails (`maxInstances`, memory cap, emulator-first development) documented honestly
+
+## v2 Requirements
+
+Deferred to future release. Tracked but not in current roadmap.
+
+### Moderation & Configuration
+
+- **MODR-01**: Refined teacher moderator controls (admit/mute-others) once public-instance permissions are verified or self-hosting is approved
+- **JITS-01**: Configurable self-hosted Jitsi URL
+
+### Teacher & Student Tools
+
+- **QBNK-01**: Question banks / exam question reuse
+- **ATTN-01**: Attendance / participation summary
+- **NOTF-01**: Notification deduplication and in-app notification center
+
+## Out of Scope
+
+Explicitly excluded. Documented to prevent scope creep.
+
+| Feature | Reason |
+|---------|--------|
+| Server-side video recording, cloud recording, playback archives | Explicit zero-storage requirement; cost and privacy/compliance burden |
+| Self-hosted Jitsi / custom-branded meetings | Requires a server; breaks the free-tier-only constraint |
+| Email notifications | Brief explicitly specifies push-only |
+| Native push on Linux/Windows/macOS | FCM has no native desktop path; honest local-notification fallback instead |
+| Paid/AI remote proctoring | Paid services excluded; invasive and unreliable |
+| Rich exam types (essay, coding, file upload, image answers) | Brief specifies MCQ only; manual grading and storage scope explosion |
+| Payments / paid-course marketplace / subscriptions | Out of scope; cost and compliance burden |
+| General-purpose in-app chat/messaging | Moderation burden; Jitsi built-in chat covers the need |
+| Client-side authority for exam timing or grading | Trivially bypassed; destroys exam credibility |
+
+## Traceability
+
+Which phases cover which requirements. Updated during roadmap creation.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| [REQ-ID] | Phase [N] | Pending |
+
+**Coverage:**
+- v1 requirements: 38 total
+- Mapped to phases: 0
+- Unmapped: 38 ⚠️
+
+---
+*Requirements defined: 2026-11-22*
+*Last updated: 2026-11-22 after initial definition*
