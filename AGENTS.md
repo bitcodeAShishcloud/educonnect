@@ -11,10 +11,10 @@ EduConnect is a cross-platform Ed-Tech application built from a single Flutter c
 ### Constraints
 
 - **Tech stack**: Flutter (single codebase, all 6 targets) + Riverpod + Material 3; Node.js Firebase Cloud Functions (Gen 2) with Express-style routing; Firebase Auth, Firestore, FCM; Jitsi Meet via `jitsi_meet_flutter_sdk`.
-- **Infrastructure cost**: Free-tier-only — no paid services. Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan with a billing account; decision is to enable Blaze with a $0 budget alert and stay inside the free monthly quota. This must be documented honestly in Phase 0.
+- **Infrastructure cost**: Free-tier-only — no paid services. Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan with a billing account; decision is to enable Blaze with a $0 budget alert and stay inside the free monthly quota. This must be documented honestly in Phase 1.
 - **Security**: Custom-claims RBAC verified in Firestore Rules AND in every Cloud Function. Exam access, timing, and grading must be server-enforced; the client is never authoritative. Room names must be generated server-side and hard to guess.
 - **Privacy/data**: No video recording or storage anywhere server-side.
-- **Firebase environment**: Fresh project. Phase 0 delivers setup steps, placeholder config, VAPID key generation steps, service-account JSON handling guidance, and a custom-claims setup script; no real credentials are available in this environment.
+- **Firebase environment**: Fresh project. Phase 1 delivers setup steps, placeholder config, VAPID key generation steps, service-account JSON handling guidance, and a custom-claims setup script; no real credentials are available in this environment.
 - **Desktop limitations**: Desktop platforms cannot receive native FCM; fallback must be real (Firestore listeners + local notifications) and the limitation documented.
 
 <!-- GSD:project-end -->
@@ -48,7 +48,7 @@ EduConnect is a cross-platform Ed-Tech application built from a single Flutter c
 | flutter_local_notifications | **23.0.3** (23.x line) | Desktop push fallback + web foreground local toast | Required for Linux/Windows/macOS (no native FCM). 23.x supports all 6 targets; note it bumps min Flutter to 3.44, Android compileSdk 37 / AGP 9.1.1 — fine on Flutter 3.50. |
 | webview_flutter | **4.14.1** | macOS desktop Jitsi embed (and Android/iOS fallback) | Use only on macOS (10.15+), Android (SDK 24+), iOS (13+). **Not available on Web/Linux/Windows** — those platforms must launch the Jitsi room externally (`url_launcher`). |
 | url_launcher | latest stable (`flutter pub add url_launcher`) | Open `https://meet.jit.si/<room>` externally | Web (iframe alternative), Linux, Windows fallback Jitsi join path. |
-| firebase_options.dart (flutterfire_cli) | `flutterfire configure` generated | Per-platform config placeholders | Phase 0: generate from a *dummy* project or hand-write placeholders; never commit real credentials. |
+| firebase_options.dart (flutterfire_cli) | `flutterfire configure` generated | Per-platform config placeholders | Phase 1: generate from a *dummy* project or hand-write placeholders; never commit real credentials. |
 | firebase_emulator_suite (firebase-tools) | bundled with firebase-tools | Local Auth + Firestore + Functions testing at $0 | Mandatory for development: keeps you inside the $0 budget cap by avoiding live deploys. |
 
 ### Development Tools
@@ -124,7 +124,7 @@ EduConnect is a cross-platform Ed-Tech application built from a single Flutter c
 
 ## Stack Patterns by Variant
 
-- VAPID public key is a runtime `--dart-define`, never a committed constant; service worker config placeholders are filled by Phase 0 setup script.
+- VAPID public key is a runtime `--dart-define`, never a committed constant; service worker config placeholders are filled by Phase 1 setup script.
 - Use `onMessage` for foreground and `firebase-messaging-sw.js` for background; test in an HTTPS context.
 - Use the emulator suite exclusively; point the Flutter app at `10.0.2.2` (Android emulator) / `localhost` for desktop/web via a `--dart-define` API base URL. This is the primary mechanism for honoring the $0 budget.
 - Set `isModerator: true` in `JitsiMeetConferenceOptions` on Android/iOS; on Web, iframe API `executeCommand` supplies equivalent controls. Document that `meet.jit.si` public rooms have no JWT auth — room-name secrecy is the control.
@@ -143,7 +143,7 @@ EduConnect is a cross-platform Ed-Tech application built from a single Flutter c
 | webview_flutter 4.14.1 | Android SDK 24+, iOS 13+, macOS 10.15+ | No Web/Linux/Windows. |
 | firebase-functions 7.x + firebase-admin 14.x | Node 22 or 24 | `firebase-admin` 14 refuses Node <22. Use `firebase-functions ^7.4.0`. |
 
-## Billing / Free-Tier Reality (must be documented in Phase 0)
+## Billing / Free-Tier Reality (must be documented in Phase 1)
 
 - **Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan and a billing account.** Spark cannot run Functions at all. The locked decision (Blaze + $0 budget) is correct but must be explained honestly: Blaze has **no hard spend cap by default**.
 - **No-cost quota retained on Blaze (per project, current 2026-11-22):** Functions 2M invocations/month, 400K GB-seconds, 200K CPU-seconds, 5 GB egress; Cloud Build 120 min/day; Artifact Registry 500 MB; Firestore 50K reads + 20K writes + 20K deletes **per day** (resets ~midnight PT, does not roll over), 1 GiB stored; Auth 50K MAU (email/password); FCM free; Hosting 10 GB stored / 360 MB/day transfer.

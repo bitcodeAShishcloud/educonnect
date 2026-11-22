@@ -2,7 +2,7 @@
 
 ## Overview
 
-EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4): a Flutter + Firebase scaffold with an honest setup contract, then a server-authoritative Cloud Functions API, then the Flutter core (auth, routing, push), then the feature verticals (live class, exams, admin), and finally hardened Firestore rules, six-target build docs, and tests. Every phase is a complete delivery boundary, and the user is asked before starting the next phase.
+EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5): a Flutter + Firebase scaffold with an honest setup contract, then a server-authoritative Cloud Functions API, then the Flutter core (auth, routing, push), then the feature verticals (live class, exams, admin), and finally hardened Firestore rules, six-target build docs, and tests. Every phase is a complete delivery boundary, and the user is asked before starting the next phase.
 
 **Platform reality (research-confirmed, carried through every phase):** The `jitsi_meet_flutter_sdk` is Android/iOS-only. Web uses the Jitsi IFrame API; macOS embeds via webview; Linux/Windows launch the Jitsi web room externally. Public `meet.jit.si` offers no server-side lobby/admit/mute-others — the first joiner becomes moderator — so teacher moderator controls are best-effort and documented as such. All video is P2P with zero server-side recording or storage.
 
@@ -14,15 +14,15 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4):
 - Integer phases (0, 1, 2, 3, 4): Planned milestone work
 - Decimal phases (e.g., 2.1): Urgent insertions (marked with INSERTED)
 
-- [ ] **Phase 0: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails
-- [ ] **Phase 1: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic
-- [ ] **Phase 2: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest
-- [ ] **Phase 3: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers
-- [ ] **Phase 4: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets
+- [ ] **Phase 1: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails
+- [ ] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic
+- [ ] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest
+- [ ] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers
+- [ ] **Phase 5: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets
 
 ## Phase Details
 
-### Phase 0: Project Structure & Firebase Foundation
+### Phase 1: Project Structure & Firebase Foundation
 **Goal**: A developer has a ready scaffold and an honest, reproducible setup contract before any feature code is written.
 **Depends on**: Nothing (first phase)
 **Requirements**: PLAT-02, PLAT-06
@@ -34,9 +34,9 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4):
 **Research flags**: Verify Gen 2 billing/quota specifics and that the Cloud Run spend cap actually governs Functions; confirm the Jitsi dependency decision (mobile SDK only — see Overview).
 **Plans**: TBD
 
-### Phase 1: Cloud Functions Backend Contract
+### Phase 2: Cloud Functions Backend Contract
 **Goal**: Every authoritative server operation is available as one tested HTTPS contract that the client can safely consume.
-**Depends on**: Phase 0
+**Depends on**: Phase 1
 **Requirements**: PLAT-03, VID-04, NOTIF-03, EXAM-01, EXAM-02, EXAM-03
 **Success Criteria** (what must be TRUE):
   1. A developer can call every route group (auth/claims, Admin, Teacher, Student, Meetings, Exams) in the emulator and get the expected response, while `verifyIdToken` + `requireRole` reject unauthenticated and wrong-role calls.
@@ -47,9 +47,9 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4):
 **Research flags**: Design the sanitized-exam projection against the fixed schema (deny student reads; never ship `if true` / blanket `auth != null`); use server time for all grading; research Gen 2 cold-start controls and emulator setup.
 **Plans**: TBD
 
-### Phase 2: Flutter Core — Auth, Routing & Push Client
+### Phase 3: Flutter Core — Auth, Routing & Push Client
 **Goal**: A user can sign in, land in the right role dashboard, and have their device registered for push on every platform.
-**Depends on**: Phase 1
+**Depends on**: Phase 2
 **Requirements**: AUTH-01, AUTH-02, AUTH-03, AUTH-04, NOTIF-01, NOTIF-02, NOTIF-05, NOTIF-06
 **Success Criteria** (what must be TRUE):
   1. A user can sign in with email/password and, once the backend issues the role claim, is routed to a dashboard showing only that role's data — a student cannot open teacher or admin views.
@@ -61,9 +61,9 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4):
 **Plans**: TBD
 **UI hint**: yes
 
-### Phase 3: Feature Verticals — Live Class, Exams & Admin
+### Phase 4: Feature Verticals — Live Class, Exams & Admin
 **Goal**: Teachers can run live classes and publish exams, students can join and be graded, and admins can manage the roster — all through finished in-app flows.
-**Depends on**: Phase 2
+**Depends on**: Phase 3
 **Requirements**: ADMIN-01, ADMIN-02, ADMIN-03, ADMIN-04, TEACH-01, TEACH-02, TEACH-03, TEACH-04, TEACH-05, TEACH-06, STUD-01, STUD-02, STUD-03, STUD-04, VID-01, VID-02, VID-03, NOTIF-04, EXAM-04
 **Success Criteria** (what must be TRUE):
   1. An admin can create/edit/delete teacher and student accounts, create classes and assign teachers/students to them, assign a product by email (push, not email), and see user/meeting/exam counts on a monitoring dashboard.
@@ -75,9 +75,9 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4):
 **Plans**: TBD
 **UI hint**: yes
 
-### Phase 4: Rules Final, Build Docs & Tests
+### Phase 5: Rules Final, Build Docs & Tests
 **Goal**: The shipped system is locked down, documented for all six targets, and verified.
-**Depends on**: Phase 3
+**Depends on**: Phase 4
 **Requirements**: PLAT-01, PLAT-04, PLAT-05
 **Success Criteria** (what must be TRUE):
   1. Finalized `firestore.rules` enforce role-scoped access with no blanket `if true` / `auth != null` paths, and adversarial emulator tests prove a malicious student cannot read the answer key, self-promote `users.role`, or write another student's submission.
@@ -88,7 +88,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 0 → 4):
 
 ## Progress
 
-**Execution Order:** Phases execute in numeric order: 0 → 1 → 2 → 3 → 4. Ask the user before starting the next phase.
+**Execution Order:** Phases execute in numeric order: 1 → 2 → 3 → 4 → 5. Ask the user before starting the next phase.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|

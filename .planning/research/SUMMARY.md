@@ -9,7 +9,7 @@
 
 EduConnect is a role-based (admin/teacher/student) live-class + exam platform built from one Flutter codebase across Web PWA, Android, iOS, Linux, Windows, and macOS, backed entirely by Firebase's serverless stack. The expert pattern for this shape is a **split data path**: the untrusted Flutter client reads non-sensitive data directly from Firestore under Security Rules (realtime, cheap), while every privileged or authoritative operation — role assignment, room-name generation, exam timing/grading, notification fan-out — goes through a **single Cloud Functions Gen 2 Express app** using the Admin SDK (which bypasses Rules). The server is authoritative for roles, room names, exam windows, and grades; the client is trusted with nothing that matters. This is the architectural spine the roadmap must protect.
 
-The recommended approach is Flutter 3.50 / Dart 3.14 + Riverpod 3 + Material 3, Firebase Auth/Firestore/FCM + Gen 2 Functions, public `meet.jit.si`, and emulator-first development inside a Blaze project guarded by real spend caps. Build backend-first in the user's five phases (P0→P1→P2→P3→P4): the client consumes the backend contract, so defining it first prevents insecure direct writes that would otherwise be torn out later. The brief's entire specified feature set is correctly treated as v1 — a working schedule → push → join → graded loop *is* the MVP.
+The recommended approach is Flutter 3.50 / Dart 3.14 + Riverpod 3 + Material 3, Firebase Auth/Firestore/FCM + Gen 2 Functions, public `meet.jit.si`, and emulator-first development inside a Blaze project guarded by real spend caps. Build backend-first in the user's five phases (P1→P2→P3→P4→P5): the client consumes the backend contract, so defining it first prevents insecure direct writes that would otherwise be torn out later. The brief's entire specified feature set is correctly treated as v1 — a working schedule → push → join → graded loop *is* the MVP.
 
 Three risk clusters dominate and must be surfaced now, not at planning time. **(1) The brief is technically wrong in three places:** `jitsi_meet_flutter_sdk` has no Web support, public `meet.jit.si` cannot guarantee teacher admit/mute-others moderation, and a Blaze "$0 budget alert" is not a hard spend cap. **(2) Security-critical data paths:** Firestore Rules cannot hide fields, so an exam doc readable by students leaks the entire answer key; roles can be self-escalated; custom-claims propagate through cached ID tokens and cause false denials after promotion. **(3) Six-target delivery cost** is the real build/test burden. Mitigations: platform-strategy facade for Jitsi with honest documented fallbacks, deny-student-exam-reads plus a sanitized function, server-time grading with idempotency, Admin-SDK-only role writes with `getIdToken(true)` + Riverpod rebuild, emulator-first development, and a six-target build matrix every phase.
 
@@ -17,7 +17,7 @@ Three risk clusters dominate and must be surfaced now, not at planning time. **(
 
 ### Recommended Stack
 
-Single codebase, mature stable versions, nothing exotic. Full detail in `STACK.md`. **Version policy:** every pin below was verified on pub.dev / official docs on 2026-11-22; use `flutter pub add <pkg>` to resolve compatible versions and re-check at Phase 0 — never literal `latest_version`, never hand-typed stale pins.
+Single codebase, mature stable versions, nothing exotic. Full detail in `STACK.md`. **Version policy:** every pin below was verified on pub.dev / official docs on 2026-11-22; use `flutter pub add <pkg>` to resolve compatible versions and re-check at Phase 1 — never literal `latest_version`, never hand-typed stale pins.
 
 **Core technologies:**
 - **Flutter 3.50 / Dart 3.14** — six targets from one codebase; stable channel only; satisfies floors for Jitsi (≥3.38) and local-notifications (≥3.44).
@@ -70,37 +70,37 @@ Top five from `PITFALLS.md` (seven documented total):
 
 ## Implications for Roadmap
 
-The user's five phases (P0–P4) are confirmed as the correct order by dependency analysis — backend-first, rules drafted early but finalized last. Keep phase-gated execution (ask before starting the next phase).
+The user's five phases (P1–P5) are confirmed as the correct order by dependency analysis — backend-first, rules drafted early but finalized last. Keep phase-gated execution (ask before starting the next phase).
 
-### Phase 0: Structure & Firebase Setup
+### Phase 1: Structure & Firebase Setup
 **Rationale:** Establishes repo layout, schema/API contract, and tooling before code; no real credentials needed.
 **Delivers:** `/app` + `/functions` layout, placeholder `firebase_options.dart`, root Firebase config, Firestore rules **draft**, VAPID + service-account guidance, `scripts/setClaims.js`.
 **Addresses:** all cross-cutting foundation; six-target build matrix scaffolding.
 **Avoids:** Blaze billing surprise — document *bluntly* that Gen 2 needs a billing account, a budget alert is not a cap, and a Cloud Run spend cap + `maxInstances` + emulator-first dev are mandatory (Pitfall 5).
 **Research flag:** billing/quota specifics and Jitsi dependency decision need verification.
 
-### Phase 1: Cloud Functions (backend contract)
+### Phase 2: Cloud Functions (backend contract)
 **Rationale:** Owns every authoritative write; defines the HTTPS API the client consumes. Sequential before Flutter.
 **Delivers:** `onRequest(app)` Express app, global auth + `requireRole` middleware, claims service + refresh channel, notification service, meeting/exam services, **all** routes.
 **Addresses:** server-enforced exam window/grading, server room-name generation, FCM fan-out, claims.
 **Avoids:** answer-key leak (design sanitized projection + deny-student-reads schema now), claims race (merge claims + refresh channel), client-trust pitfalls; test with emulator only.
 **Research flag:** deeper research on Gen 2 cold-start/billing controls + emulator setup; validate sanitization design against the fixed schema.
 
-### Phase 2: Flutter Core
+### Phase 3: Flutter Core
 **Rationale:** Can now call real endpoints; lays navigation/state groundwork for features.
 **Delivers:** bootstrap, auth screen, `auth_provider`, role router + adaptive shell/dashboards, FCM token handler, web `manifest.json` + `firebase-messaging-sw.js`.
 **Addresses:** role-aware auth + three distinct shells, token lifecycle, web push + PWA install.
 **Avoids:** claims race (force `getIdToken(true)` + rebuild Riverpod role here), FCM web pitfalls (VAPID, SW scope, background + foreground handlers), platform guards.
 **Research flag:** mostly standard patterns — skip research-phase, but smoke-test web push/VAPID end-to-end.
 
-### Phase 3: Jitsi + Exams + Admin Management
+### Phase 4: Jitsi + Exams + Admin Management
 **Rationale:** Vertical features plug into the finished shell and backend; highest-value functional work, built last among features.
 **Delivers:** `JitsiMeetingRoom` facade + scheduling flow, Exam Portal (offset timer, shuffle, autosave, auto-submit), admin user/class CRUD + monitoring.
 **Addresses:** embedded live-class flow, timed exam attempt, immediate results, admin management.
 **Avoids:** Jitsi Web/moderation pitfalls (facade + honest fallbacks; teacher pre-joins), exam integrity gaps (server offset + autosave + idempotency).
 **Research flag:** **highest-priority spike** — validate Jitsi web iframe / desktop embed and confirm public-instance moderator ceiling before promising admit/mute; validate desktop webview. This is where the brief correction lands.
 
-### Phase 4: Rules Final + Build Docs + Tests
+### Phase 5: Rules Final + Build Docs + Tests
 **Rationale:** Rules correctness requires knowing every read/write path; validation closes the system.
 **Delivers:** finalized `firestore.rules` against real access patterns, per-platform build/run docs, unit/widget/integration tests, six-target build matrix green.
 **Addresses:** security hardening, delivery docs, quality gate.
@@ -110,20 +110,20 @@ The user's five phases (P0–P4) are confirmed as the correct order by dependenc
 ### Phase Ordering Rationale
 
 - **Backend-first is non-negotiable:** exam integrity, RBAC, room-name secrecy, and notification fan-out are server-authoritative; client-first would invite insecure writes.
-- **P1→P2 sequential:** client consumes the backend's HTTPS contract. P3's meetings/exams/admin are independent verticals buildable in any sub-order.
-- **Rules drafted in P0, finalized in P4:** the schema contract is pinned early, but correct rules require all access paths to be known.
-- **Pitfalls are phased:** billing/claims/token groundwork in P0–P2; platform and exam-timer spikes in P3; adversarial verification in P4.
+- **P2→P3 sequential:** client consumes the backend's HTTPS contract. P4's meetings/exams/admin are independent verticals buildable in any sub-order.
+- **Rules drafted in P1, finalized in P5:** the schema contract is pinned early, but correct rules require all access paths to be known.
+- **Pitfalls are phased:** billing/claims/token groundwork in P1–P3; platform and exam-timer spikes in P4; adversarial verification in P5.
 
 ### Research Flags
 
 **Needs deeper research / spike during planning:**
-- **Phase 0:** Gen 2 billing/quota specifics; confirm Cloud Run spend cap actually governs Functions.
-- **Phase 1:** Gen 2 cold-start + billing controls, emulator setup; sanitized-exam design vs. fixed schema.
-- **Phase 3 (critical):** Jitsi web IFrame API + desktop webview embedding; public `meet.jit.si` moderator ceiling — decide whether to document a limitation or escalate self-hosting (currently Out of Scope).
-- **Phase 4:** Firestore rules finalization + adversarial emulator test design.
+- **Phase 1:** Gen 2 billing/quota specifics; confirm Cloud Run spend cap actually governs Functions.
+- **Phase 2:** Gen 2 cold-start + billing controls, emulator setup; sanitized-exam design vs. fixed schema.
+- **Phase 4 (critical):** Jitsi web IFrame API + desktop webview embedding; public `meet.jit.si` moderator ceiling — decide whether to document a limitation or escalate self-hosting (currently Out of Scope).
+- **Phase 5:** Firestore rules finalization + adversarial emulator test design.
 
 **Standard patterns (skip research-phase):**
-- **Phase 2:** auth UI, Riverpod state, adaptive routing, FCM client handler are well-documented — plan directly, but smoke-test web push.
+- **Phase 3:** auth UI, Riverpod state, adaptive routing, FCM client handler are well-documented — plan directly, but smoke-test web push.
 
 ## Confidence Assessment
 
@@ -138,11 +138,11 @@ The user's five phases (P0–P4) are confirmed as the correct order by dependenc
 
 ### Gaps to Address
 
-- **Jitsi moderator feasibility on public `meet.jit.si`** — admit/mute-others is unverified and likely unavailable; spike in Phase 3, document as best-effort, or escalate the self-host decision. Do not promise it in v1 UI copy.
-- **Jitsi web/desktop embedding** — validate IFrame API (Web) + webview (macOS) + external launch (Linux/Windows) with room-name passing; Phase 3 spike, with external-link fallback.
-- **Exam answer-key no-leak** — confirm deny-student-reads + sanitized function against the fixed `exams` schema; prove via emulator tests that no path exposes `correct_option_index` (Phase 1/4).
-- **Blaze $0 enforcement** — confirm budget alert + Cloud Run spend cap + `maxInstances` behavior; verify in console; emulator-first throughout (Phase 0/1).
-- **Claims propagation UX** — decide where the client calls `getIdToken(true)` (after provisioning response vs. auth listener); implement in Phase 2.
+- **Jitsi moderator feasibility on public `meet.jit.si`** — admit/mute-others is unverified and likely unavailable; spike in Phase 4, document as best-effort, or escalate the self-host decision. Do not promise it in v1 UI copy.
+- **Jitsi web/desktop embedding** — validate IFrame API (Web) + webview (macOS) + external launch (Linux/Windows) with room-name passing; Phase 4 spike, with external-link fallback.
+- **Exam answer-key no-leak** — confirm deny-student-reads + sanitized function against the fixed `exams` schema; prove via emulator tests that no path exposes `correct_option_index` (Phase 3/5).
+- **Blaze $0 enforcement** — confirm budget alert + Cloud Run spend cap + `maxInstances` behavior; verify in console; emulator-first throughout (Phase 2/2).
+- **Claims propagation UX** — decide where the client calls `getIdToken(true)` (after provisioning response vs. auth listener); implement in Phase 3.
 - **Lower priority:** re-verify iOS 16.4+ Home-Screen web-push behavior in the target PWA; re-run competitor feature check when search tooling is available.
 
 ## Sources

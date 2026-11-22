@@ -4,7 +4,7 @@
 **Researched:** 2026-11-22
 **Confidence:** MEDIUM (cross-referenced live WebSearch + direct pub.dev/Firebase docs fetches; no Context7 MCP available in this runtime, so the classify-confidence seam rates websearch findings MEDIUM. Version numbers below were read directly from official package pages on 2026-11-22 and are as current as this date.)
 
-> **Version policy for downstream phases:** every pin below was verified on 2026-11-22. Flutter/Dart and FlutterFire ship ~monthly. Use `flutter pub add <pkg>` (which resolves the latest compatible version) rather than hand-typing a stale caret pin, and re-check pub.dev at Phase 0. Do **not** use `latest_version` as a literal string — it is not a valid version constraint.
+> **Version policy for downstream phases:** every pin below was verified on 2026-11-22. Flutter/Dart and FlutterFire ship ~monthly. Use `flutter pub add <pkg>` (which resolves the latest compatible version) rather than hand-typing a stale caret pin, and re-check pub.dev at Phase 1. Do **not** use `latest_version` as a literal string — it is not a valid version constraint.
 
 ---
 
@@ -33,7 +33,7 @@
 | flutter_local_notifications | **23.0.3** (23.x line) | Desktop push fallback + web foreground local toast | Required for Linux/Windows/macOS (no native FCM). 23.x supports all 6 targets; note it bumps min Flutter to 3.44, Android compileSdk 37 / AGP 9.1.1 — fine on Flutter 3.50. |
 | webview_flutter | **4.14.1** | macOS desktop Jitsi embed (and Android/iOS fallback) | Use only on macOS (10.15+), Android (SDK 24+), iOS (13+). **Not available on Web/Linux/Windows** — those platforms must launch the Jitsi room externally (`url_launcher`). |
 | url_launcher | latest stable (`flutter pub add url_launcher`) | Open `https://meet.jit.si/<room>` externally | Web (iframe alternative), Linux, Windows fallback Jitsi join path. |
-| firebase_options.dart (flutterfire_cli) | `flutterfire configure` generated | Per-platform config placeholders | Phase 0: generate from a *dummy* project or hand-write placeholders; never commit real credentials. |
+| firebase_options.dart (flutterfire_cli) | `flutterfire configure` generated | Per-platform config placeholders | Phase 1: generate from a *dummy* project or hand-write placeholders; never commit real credentials. |
 | firebase_emulator_suite (firebase-tools) | bundled with firebase-tools | Local Auth + Firestore + Functions testing at $0 | Mandatory for development: keeps you inside the $0 budget cap by avoiding live deploys. |
 
 ### Development Tools
@@ -118,7 +118,7 @@ exports.api = onRequest({ region: 'us-central1', maxInstances: 5 }, app);
 
 ## FCM Web: VAPID + service worker + PWA wiring (exact path)
 
-1. **Generate VAPID keys** (Phase 0, user does this in their own fresh project): Firebase Console → **Settings (gear) → General → Cloud Messaging → Web configuration → Web Push certificates → Generate key pair**. Copy the **public** key (base64url string). Store only a placeholder in the repo.
+1. **Generate VAPID keys** (Phase 1, user does this in their own fresh project): Firebase Console → **Settings (gear) → General → Cloud Messaging → Web configuration → Web Push certificates → Generate key pair**. Copy the **public** key (base64url string). Store only a placeholder in the repo.
 2. **Request permission + token** on web only (do on login, in response to a user gesture — browsers silently/block deny otherwise):
 
 ```dart
@@ -228,7 +228,7 @@ flutterfire configure     # placeholder project in this environment
 ## Stack Patterns by Variant
 
 **If targeting Web push specifically:**
-- VAPID public key is a runtime `--dart-define`, never a committed constant; service worker config placeholders are filled by Phase 0 setup script.
+- VAPID public key is a runtime `--dart-define`, never a committed constant; service worker config placeholders are filled by Phase 1 setup script.
 - Use `onMessage` for foreground and `firebase-messaging-sw.js` for background; test in an HTTPS context.
 
 **If running Functions locally during any phase:**
@@ -257,7 +257,7 @@ flutterfire configure     # placeholder project in this environment
 
 ---
 
-## Billing / Free-Tier Reality (must be documented in Phase 0)
+## Billing / Free-Tier Reality (must be documented in Phase 1)
 
 - **Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan and a billing account.** Spark cannot run Functions at all. The locked decision (Blaze + $0 budget) is correct but must be explained honestly: Blaze has **no hard spend cap by default**.
 - **No-cost quota retained on Blaze (per project, current 2026-11-22):** Functions 2M invocations/month, 400K GB-seconds, 200K CPU-seconds, 5 GB egress; Cloud Build 120 min/day; Artifact Registry 500 MB; Firestore 50K reads + 20K writes + 20K deletes **per day** (resets ~midnight PT, does not roll over), 1 GiB stored; Auth 50K MAU (email/password); FCM free; Hosting 10 GB stored / 360 MB/day transfer.

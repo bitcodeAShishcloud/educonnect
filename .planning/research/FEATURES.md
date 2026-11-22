@@ -47,7 +47,7 @@ Features/properties where this product can genuinely compete. These align with t
 | Feature | Value Proposition | Complexity | Notes |
 |---------|-------------------|------------|-------|
 | One Flutter codebase → six targets (Web PWA, Android, iOS, Linux, Windows, macOS) | Rare in ed-tech; most rivals are web-only or mobile-only | HIGH | The real moat AND the biggest build/test cost. PWA install support required. |
-| Zero-cost operation (public Jitsi + Firebase free quota + Blaze $0 cap) | Competes on price where incumbents charge per seat | LOW–MED (ops) | Not a code feature — a product property. Needs budget alerts + quota discipline, documented honestly in Phase 0. |
+| Zero-cost operation (public Jitsi + Firebase free quota + Blaze $0 cap) | Competes on price where incumbents charge per seat | LOW–MED (ops) | Not a code feature — a product property. Needs budget alerts + quota discipline, documented honestly in Phase 1. |
 | Zero server-side video persistence (P2P only) | Privacy-by-design; no storage bill, no compliance archive | LOW | Explicit out-of-scope rule, but a strong trust story worth surfacing in UI/docs. |
 | Seamless teacher → student live-class flow (schedule → push → in-app join) | Removes app-switching friction that plagues "link in email" workflows | HIGH | This is the Core Value expressed as one flow; depends on meeting + notification + embed features together. |
 | Server-generated hard-to-guess room names | Free "good enough" access control without paid JWT/SSO | LOW | Obscurity, not authentication — document that it is a deterrent, not a security boundary. |
@@ -121,7 +121,7 @@ CROSS-CUTTING DEPENDENCIES
 - **Server-generated room name → join link:** The push link is only useful if the room name exists and is stored in Firestore first. Generate server-side, then notify.
 - **Embedded join splits by platform:** The Flutter SDK cannot satisfy Web (verified). Budget for two embed implementations; this is the highest-risk dependency in the tree.
 - **Server grading → results → dashboard:** Results are read-only projections of server-graded submissions; never compute results client-side.
-- **FCM tokens → notifications:** Every notification feature is blocked until token registration and cleanup work. This is why token lifecycle lands in Flutter core (Phase 2), before feature screens.
+- **FCM tokens → notifications:** Every notification feature is blocked until token registration and cleanup work. This is why token lifecycle lands in Flutter core (Phase 3), before feature screens.
 - **Moderator controls conflict with the "public Jitsi" decision:** Do not promise true admit/mute-others in v1 UI copy until the public-instance permission model is verified.
 
 ## MVP Definition
@@ -162,23 +162,23 @@ The brief defines v1 as the entire specified feature set — and that is the rig
 
 | Feature | User Value | Implementation Cost | Priority |
 |---------|------------|---------------------|----------|
-| Role-aware auth + 3 dashboards | HIGH | MED | P1 |
-| Class/batch + teacher/student assignment | HIGH | MED | P1 |
-| Server-enforced exam window + grading | HIGH | HIGH | P1 |
-| Exam create/publish + student timed attempt + auto-submit | HIGH | MED | P1 |
-| Meeting scheduling + server room name + push join link | HIGH | MED–HIGH | P1 |
-| Embedded Jitsi join (mobile SDK + web IFrame) | HIGH | HIGH | P1 |
-| FCM token lifecycle + 3 triggers | HIGH | MED | P1 |
-| Admin user CRUD + product assignment | HIGH | MED | P1 |
-| Monitoring dashboard (3 counters) | MED | LOW–MED | P1 |
-| Immediate graded result | HIGH | LOW–MED | P1 |
-| Desktop notification fallback | MED | MED | P1 (parity promise) |
-| Teacher moderator controls | MED | HIGH | P2 (verify feasibility first) |
-| PWA install polish / platform docs | MED | LOW–MED | P1 |
-| Question banks / attendance / notification center | MED | MED | P2 |
-| Rich exam types / payments / proctoring / recording | LOW–MED | HIGH | P3 / excluded |
+| Role-aware auth + 3 dashboards | HIGH | MED | P2 |
+| Class/batch + teacher/student assignment | HIGH | MED | P2 |
+| Server-enforced exam window + grading | HIGH | HIGH | P2 |
+| Exam create/publish + student timed attempt + auto-submit | HIGH | MED | P2 |
+| Meeting scheduling + server room name + push join link | HIGH | MED–HIGH | P2 |
+| Embedded Jitsi join (mobile SDK + web IFrame) | HIGH | HIGH | P2 |
+| FCM token lifecycle + 3 triggers | HIGH | MED | P2 |
+| Admin user CRUD + product assignment | HIGH | MED | P2 |
+| Monitoring dashboard (3 counters) | MED | LOW–MED | P2 |
+| Immediate graded result | HIGH | LOW–MED | P2 |
+| Desktop notification fallback | MED | MED | P2 (parity promise) |
+| Teacher moderator controls | MED | HIGH | P3 (verify feasibility first) |
+| PWA install polish / platform docs | MED | LOW–MED | P2 |
+| Question banks / attendance / notification center | MED | MED | P3 |
+| Rich exam types / payments / proctoring / recording | LOW–MED | HIGH | P4 / excluded |
 
-**Priority key:** P1 = must have for launch · P2 = should have / validate feasibility first · P3 = future or explicitly excluded.
+**Priority key:** P2 = must have for launch · P3 = should have / validate feasibility first · P4 = future or explicitly excluded.
 
 ## Competitor Feature Analysis
 
@@ -202,7 +202,7 @@ The brief defines v1 as the entire specified feature set — and that is the rig
 - **Admin (desktop/web-first, dense):** Landing = three KPI cards (total users, active meetings, scheduled exams) + management tables (users, classes, products) + quick actions (add user, new class, assign product). Keep aggregate reads cheap.
 - **Teacher (panel, tablet/desktop-friendly):** Landing = "My classes," "Upcoming meetings," "My exams," "Recent results." Primary CTAs: *Schedule class*, *Create exam*. Students list is scoped to assigned classes only.
 - **Student (mobile-first, glanceable):** Single "Today / Next" surface: next class with a prominent *Join* button (enabled at/near start), assigned products, upcoming exams, latest result. Minimal text, large tap targets; countdown visible on exam cards.
-- **Governing rule:** one navigation surface per role; no cross-role leakage; adaptive nav (rail on desktop/web, bottom bar on mobile). Treating the three dashboards as distinct IAs — not a shared widget set with role-gated buttons — is the main UX work of Phase 2.
+- **Governing rule:** one navigation surface per role; no cross-role leakage; adaptive nav (rail on desktop/web, bottom bar on mobile). Treating the three dashboards as distinct IAs — not a shared widget set with role-gated buttons — is the main UX work of Phase 3.
 
 ### 2. Exam integrity feasible without paid services
 

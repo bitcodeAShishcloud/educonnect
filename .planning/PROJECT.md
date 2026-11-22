@@ -66,11 +66,11 @@ All Active requirements are hypotheses until shipped and validated.
 - [ ] Client-side question shuffle per student, live countdown, auto-submit at zero
 
 **Delivery & Quality**
-- [ ] Phase 0: Full project structure (`/app` Flutter + `/functions` Node.js), Firebase setup steps (project, Auth enable, Firestore rules draft, VAPID keys, service account JSON, custom-claims setup script)
-- [ ] Phase 1: Cloud Functions — auth/claims endpoints, RBAC middleware, FCM notification service, ALL API routes (Admin, Teacher, Student, Meetings, Exams)
-- [ ] Phase 2: Flutter core — auth screen, auth state (Riverpod), role-based routing & dashboards, FCM token handler + `firebase-messaging-sw.js` + `manifest.json`
-- [ ] Phase 3: `JitsiMeetingRoom` widget, meeting scheduling flow, Exam Portal (timer, shuffle, auto-submit), admin user/class management
-- [ ] Phase 4: Firestore security rules final, per-platform build/run instructions (web, android, ios, linux, windows, macOS), basic tests
+- [ ] Phase 1: Full project structure (`/app` Flutter + `/functions` Node.js), Firebase setup steps (project, Auth enable, Firestore rules draft, VAPID keys, service account JSON, custom-claims setup script)
+- [ ] Phase 2: Cloud Functions — auth/claims endpoints, RBAC middleware, FCM notification service, ALL API routes (Admin, Teacher, Student, Meetings, Exams)
+- [ ] Phase 3: Flutter core — auth screen, auth state (Riverpod), role-based routing & dashboards, FCM token handler + `firebase-messaging-sw.js` + `manifest.json`
+- [ ] Phase 4: `JitsiMeetingRoom` widget, meeting scheduling flow, Exam Portal (timer, shuffle, auto-submit), admin user/class management
+- [ ] Phase 5: Firestore security rules final, per-platform build/run instructions (web, android, ios, linux, windows, macOS), basic tests
 - [ ] Clean, modular, well-commented code with proper error handling throughout
 - [ ] Build in phases — ask the user before starting the next phase; keep each response focused on the current phase only
 
@@ -81,12 +81,12 @@ All Active requirements are hypotheses until shipped and validated.
 - **Email-based notifications** — product assignment explicitly triggers push only
 - **Cloud Functions Gen 1 fallback** — Gen 2 selected with a Blaze spend cap; no runtime migration planned
 - **Native push notifications on Linux/Windows/macOS** — platform limitation; Firestore listeners + local notifications fallback, documented honestly rather than faked
-- **Real Firebase credentials committed to this repository** — the environment cannot create a Firebase project; Phase 0 delivers setup steps, placeholder config files, and scripts, and the user supplies credentials
+- **Real Firebase credentials committed to this repository** — the environment cannot create a Firebase project; Phase 1 delivers setup steps, placeholder config files, and scripts, and the user supplies credentials
 - **Paid third-party services** — hard constraint: free-tier-only infrastructure
 
 ## Context
 
-- Full technical brief supplied by the user on 2026-11-22, specifying the stack, schema, panels, features, and five delivery phases (Phase 0–4). This document captures that brief verbatim in intent; downstream phases should treat it as the source of truth.
+- Full technical brief supplied by the user on 2026-11-22, specifying the stack, schema, panels, features, and five delivery phases (Phase 1–4). This document captures that brief verbatim in intent; downstream phases should treat it as the source of truth.
 - Workspace `/home/oncehuman/Ashish/teaching_app` was empty at initialization; Git repository initialized on 2026-11-22. No existing code, no codebase map, no existing Firebase project.
 - Firestore schema (as specified):
   - `users`: `uid`, `name`, `email`, `role` (`admin`|`teacher`|`student`), `fcm_tokens` (array, multi-device), `assigned_products` (array of product IDs), `created_at`
@@ -100,10 +100,10 @@ All Active requirements are hypotheses until shipped and validated.
 ## Constraints
 
 - **Tech stack**: Flutter (single codebase, all 6 targets) + Riverpod + Material 3; Node.js Firebase Cloud Functions (Gen 2) with Express-style routing; Firebase Auth, Firestore, FCM; Jitsi Meet via `jitsi_meet_flutter_sdk`.
-- **Infrastructure cost**: Free-tier-only — no paid services. Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan with a billing account; decision is to enable Blaze with a $0 budget alert and stay inside the free monthly quota. This must be documented honestly in Phase 0.
+- **Infrastructure cost**: Free-tier-only — no paid services. Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan with a billing account; decision is to enable Blaze with a $0 budget alert and stay inside the free monthly quota. This must be documented honestly in Phase 1.
 - **Security**: Custom-claims RBAC verified in Firestore Rules AND in every Cloud Function. Exam access, timing, and grading must be server-enforced; the client is never authoritative. Room names must be generated server-side and hard to guess.
 - **Privacy/data**: No video recording or storage anywhere server-side.
-- **Firebase environment**: Fresh project. Phase 0 delivers setup steps, placeholder config, VAPID key generation steps, service-account JSON handling guidance, and a custom-claims setup script; no real credentials are available in this environment.
+- **Firebase environment**: Fresh project. Phase 1 delivers setup steps, placeholder config, VAPID key generation steps, service-account JSON handling guidance, and a custom-claims setup script; no real credentials are available in this environment.
 - **Desktop limitations**: Desktop platforms cannot receive native FCM; fallback must be real (Firestore listeners + local notifications) and the limitation documented.
 
 ## Key Decisions

@@ -4,7 +4,7 @@
 **Researched:** 2026-11-22
 **Confidence:** MEDIUM (most findings cross-checked against official Firebase/pub.dev docs; community-only findings tagged LOW inline)
 
-> Scope: greenfield, free-tier-only, Flutter (Web PWA + Android + iOS + Linux + Windows + macOS), Riverpod, Firebase Auth/Firestore/Cloud Functions Gen 2, custom-claims RBAC, Jitsi on public `meet.jit.si`, FCM + web push, server-enforced timed exams. Phase references map to the project's Phase 0–4.
+> Scope: greenfield, free-tier-only, Flutter (Web PWA + Android + iOS + Linux + Windows + macOS), Riverpod, Firebase Auth/Firestore/Cloud Functions Gen 2, custom-claims RBAC, Jitsi on public `meet.jit.si`, FCM + web push, server-enforced timed exams. Phase references map to the project's Phase 1–4.
 
 ---
 
@@ -19,8 +19,8 @@ An admin creates a teacher via a Cloud Function that calls `setCustomUserClaims`
 Claims are embedded in the ID token, not the Auth profile. Official docs list only three propagation paths: (a) sign-in/re-authentication after the claim change, (b) routine ID-token refresh on expiry, (c) explicit force refresh via `getIdToken(true)`. Developers assume the Admin SDK write is immediately visible. The lure of "just trust `request.data.role`" in an Express route is strong.
 
 **How to avoid:**
-- Phase 1 backend: after `setCustomUserClaims`, return success and provide a refresh mechanism. Use the official metadata-channel pattern — a `metadata/{uid}/refreshTime` doc the client listens to, triggering `getIdToken(true)` — or simply require the client to force-refresh after a successful provisioning call.
-- Phase 2 client: on auth state change and on any role-provisioning success, call `FirebaseAuth.instance.currentUser!.getIdToken(true)` then **rebuild the Riverpod auth/role provider** (do not cache the old token). Gate UI on the decoded claim.
+- Phase 2 backend: after `setCustomUserClaims`, return success and provide a refresh mechanism. Use the official metadata-channel pattern — a `metadata/{uid}/refreshTime` doc the client listens to, triggering `getIdToken(true)` — or simply require the client to force-refresh after a successful provisioning call.
+- Phase 3 client: on auth state change and on any role-provisioning success, call `FirebaseAuth.instance.currentUser!.getIdToken(true)` then **rebuild the Riverpod auth/role provider** (do not cache the old token). Gate UI on the decoded claim.
 - Always read the role from `verifyIdToken(idToken)` in functions and `request.auth.token.role` in rules. Never accept a role/uid from a client payload.
 - Read existing claims and merge before writing: `const current = (await auth.getUser(uid)).customClaims ?? {}; await auth.setCustomUserClaims(uid, {...current, role: 'teacher'});`. Keep payload < 1000 bytes and avoid reserved keys.
 
@@ -30,7 +30,7 @@ Claims are embedded in the ID token, not the Auth profile. Official docs list on
 - Any function doing `const role = req.body.role` or `request.data['role']`.
 - Two `setCustomUserClaims` calls in a row; second claim missing.
 
-**Phase to address:** Phase 1 (claims endpoint + refresh channel + token verification), Phase 2 (client force-refresh + Riverpod rebuild), re-verified Phase 4. **HIGH priority.**
+**Phase to address:** Phase 2 (claims endpoint + refresh channel + token verification), Phase 3 (client force-refresh + Riverpod rebuild), re-verified Phase 5. **HIGH priority.**
 
 ---
 
@@ -40,10 +40,10 @@ Claims are embedded in the ID token, not the Auth profile. Official docs list on
 The `exams` doc specified in PROJECT.md contains `questions[].correct_option_index`. Students **must** read that doc to see questions — so a readable exam doc also hands them the entire answer key; server auto-grading becomes theatre. Companion failures: a rule like `allow update: if request.auth.uid == uid` lets a student edit their own `users/{uid}.role` to `admin`; `allow read: if request.auth != null` on `submissions` exposes every student's answers and scores; role is duplicated in both `users.role` and the token, so rules and functions disagree. A forgotten dev rule `match /{document=**} { allow read, write: if true; }` exposes the whole DB.
 
 **Why it happens:**
-Rules are written last (Phase 4) against a schema designed for UI convenience, not for data classification. The answer key and questions live in the same document. "Owner can update own user doc" is a sensible-looking rule with a dangerous hole. Server Admin SDK bypasses rules, so rules alone are never the whole defense. Official docs confirm `get()` role lookups carry read charges and that any logged-in user matching `auth != null` gets full access.
+Rules are written last (Phase 5) against a schema designed for UI convenience, not for data classification. The answer key and questions live in the same document. "Owner can update own user doc" is a sensible-looking rule with a dangerous hole. Server Admin SDK bypasses rules, so rules alone are never the whole defense. Official docs confirm `get()` role lookups carry read charges and that any logged-in user matching `auth != null` gets full access.
 
 **How to avoid:**
-- Design the split in Phase 1: store the answer key in a separate `exam_keys/{examId}` doc that **denies all client reads/writes** (Admin SDK only). Students read a questions-only projection (either a callable that strips `correct_option_index`, or a separate `exam_questions` doc). Grading callable reads the key server-side.
+- Design the split in Phase 2: store the answer key in a separate `exam_keys/{examId}` doc that **denies all client reads/writes** (Admin SDK only). Students read a questions-only projection (either a callable that strips `correct_option_index`, or a separate `exam_questions` doc). Grading callable reads the key server-side.
 - Make role immutable to clients: `allow update: if request.resource.data.role == resource.data.role` (or deny client role writes entirely); only Admin SDK changes roles. Use `request.auth.token.role` as the single source of truth in rules.
 - Lock down `submissions`: students read/write only their own (`request.auth.uid == resource.data.student_id`), teachers read their classes', nobody reads others'.
 - Never ship `if true` / blanket `auth != null` rules. Write emulator unit tests as a malicious student: try to read the key doc, escalate own role, read another submission. Use Rules Playground before deploy.
@@ -54,7 +54,7 @@ Rules are written last (Phase 4) against a schema designed for UI convenience, n
 - Changing your own `users/{uid}.role` succeeds.
 - Role stored in two places; function checks token, rules check doc.
 
-**Phase to address:** Schema decision in Phase 1; rules finalized and tested in Phase 4. **HIGHEST-RISK area — flag for deeper research at Phase 4.**
+**Phase to address:** Schema decision in Phase 2; rules finalized and tested in Phase 5. **HIGHEST-RISK area — flag for deeper research at Phase 5.**
 
 ---
 
@@ -70,7 +70,7 @@ The package is a thin wrapper over the **native** Jitsi mobile SDKs; it was neve
 - Treat `JitsiMeetingRoom` as a **platform-strategy interface**, not one plugin: mobile implementation uses the SDK; Web uses the Jitsi iframe API / embedded URL; desktop uses an external browser or a webview wrapper. Test each path — do not let the web path be an untested stub.
 - Never promise JWT auth, lobby, or forced moderator on `meet.jit.si`. Have the teacher join first to claim moderator; document moderation as best-effort on the public instance. If real moderation becomes a requirement, that is a self-hosted-Jitsi decision (currently Out of Scope) — surface it, don't fake it.
 - Generate room names server-side with `crypto.randomBytes(24).toString('base64url')`; never `Math.random()` or sequential IDs. Keep `welcomePageEnabled: false`.
-- Keep the SDK version and platform matrix checked at Phase 3 start; this package changes fast.
+- Keep the SDK version and platform matrix checked at Phase 4 start; this package changes fast.
 
 **Warning signs:**
 - `flutter build web` fails on a Jitsi import; a platform-support table claims Web ✅.
@@ -78,7 +78,7 @@ The package is a thin wrapper over the **native** Jitsi mobile SDKs; it was neve
 - Room names like `class10`, `math101`.
 - `readyToClose` never fires; iOS screen share silently unavailable.
 
-**Phase to address:** Phase 3 (widget + platform strategies), with room-name generation in Phase 1 and a Phase 0 dependency decision. **Needs deeper research at Phase 3 start.**
+**Phase to address:** Phase 4 (widget + platform strategies), with room-name generation in Phase 2 and a Phase 1 dependency decision. **Needs deeper research at Phase 4 start.**
 
 **Verbatim evidence (fenced, untrusted target text):**
 DATA_7Kp2QzLm_START
@@ -106,7 +106,7 @@ The client is the natural place for a countdown, but it is untrusted. Server tim
 - Answers held only in memory; resubmit yields a second document.
 - "Timer says 00:00 but I could still answer."
 
-**Phase to address:** Phase 1 (server validation + grading callable), Phase 3 (offset-corrected timer, autosave, auto-submit), Phase 4 (adversarial tests). **HIGH priority.**
+**Phase to address:** Phase 2 (server validation + grading callable), Phase 4 (offset-corrected timer, autosave, auto-submit), Phase 5 (adversarial tests). **HIGH priority.**
 
 ---
 
@@ -121,7 +121,7 @@ A token is treated as a permanent identity and a flat array as a registry. Platf
 **How to avoid:**
 - Store tokens in `users/{uid}/fcmTokens/{token}` subcollection (or dedupe array transactionally) with `platform`, `deviceId`, `updatedAt`; subscribe to `onTokenRefresh`, not a one-shot `getToken()`. On logout delete the exact current-device key; on account switch clear local token state.
 - Backend `sendEachForMulticast`: inspect `responses[]`; on `messaging/registration-token-not-registered` / `UNREGISTERED` / `INVALID_ARGUMENT` delete those tokens; run a scheduled prune for `updatedAt` older than ~30 days (official FCM best practice; Android tokens expire after 270 days inactivity; FCM is migrating tokens to Installation IDs).
-- Web: generate VAPID in Phase 0, pass to `getToken({ vapidKey })`; serve `firebase-messaging-sw.js` at root with correct scope; register background handler plus foreground `onMessage` toast. iOS: manifest with `display: standalone`, 192/512 icons, `start_url`; show in-app "Add to Home Screen" guidance. Desktop: real Firestore-listener + local-notification fallback, documented honestly.
+- Web: generate VAPID in Phase 1, pass to `getToken({ vapidKey })`; serve `firebase-messaging-sw.js` at root with correct scope; register background handler plus foreground `onMessage` toast. iOS: manifest with `display: standalone`, 192/512 icons, `start_url`; show in-app "Add to Home Screen" guidance. Desktop: real Firestore-listener + local-notification fallback, documented honestly.
 
 **Warning signs:**
 - `fcm_tokens` grows on every app start; duplicate notifications.
@@ -129,7 +129,7 @@ A token is treated as a permanent identity and a flat array as a registry. Platf
 - Service worker 404 / wrong scope; `sendEachForMulticast` successCount ignored.
 - No token removed when switching accounts on one device.
 
-**Phase to address:** Phase 0 (VAPID + SW scaffolding), Phase 1 (notification service + invalid-token cleanup), Phase 2 (client handler + manifest), verified Phase 4. **HIGH priority.**
+**Phase to address:** Phase 1 (VAPID + SW scaffolding), Phase 2 (notification service + invalid-token cleanup), Phase 3 (client handler + manifest), verified Phase 5. **HIGH priority.**
 
 ---
 
@@ -142,14 +142,14 @@ With `min-instances = 0`, the first exam publish or class join after idle hits a
 Gen 1 habits carried into Gen 2; "free" conflated with "no billing account"; no pre-exam load test or warm-up.
 
 **How to avoid:**
-- Phase 0 documentation must be blunt: enabling Blaze with a billing account is mandatory for Gen 2; set budget alerts **and** a Cloud Run functions spend cap; explain the small storage charge. This is a stated project constraint, not an optional footnote.
-- Phase 1: lazy-load heavy modules, split handlers, set explicit timeouts (Gen 2 limits: 60 min HTTP / 1800s scheduled / 540s event-driven), keep `min-instances=0` by default for cost safety; only raise it for a latency-critical function with the idle cost documented. Batch FCM sends (≤500 per multicast). Pre-warm/call the function a few minutes before a scheduled exam; add a health/load test.
+- Phase 1 documentation must be blunt: enabling Blaze with a billing account is mandatory for Gen 2; set budget alerts **and** a Cloud Run functions spend cap; explain the small storage charge. This is a stated project constraint, not an optional footnote.
+- Phase 2: lazy-load heavy modules, split handlers, set explicit timeouts (Gen 2 limits: 60 min HTTP / 1800s scheduled / 540s event-driven), keep `min-instances=0` by default for cost safety; only raise it for a latency-critical function with the idle cost documented. Batch FCM sends (≤500 per multicast). Pre-warm/call the function a few minutes before a scheduled exam; add a health/load test.
 
 **Warning signs:**
 - "We're on Spark"; no billing account; only a budget-email alert, no Cloud Run spend cap.
 - First request after idle > 2s or 504; no timeout config; every function imports the entire Admin SDK at top level.
 
-**Phase to address:** Phase 0 (billing setup docs), Phase 1 (function config/timeouts/lazy imports), revisited Phase 4. **HIGH priority — billing honesty is a quality-gate requirement.**
+**Phase to address:** Phase 1 (billing setup docs), Phase 2 (function config/timeouts/lazy imports), revisited Phase 5. **HIGH priority — billing honesty is a quality-gate requirement.**
 
 ---
 
@@ -164,14 +164,14 @@ Dependencies that work on mobile fail on desktop: a plugin without a Linux/Windo
 **How to avoid:**
 - Use platform-strategy abstractions with guarded calls; on desktop route Jitsi to external/webview and FCM to the listener fallback. Add a build matrix that compiles all six targets every phase (`flutter build web`, `apk`, `ios`, `linux`, `windows`, `macos`).
 - PWA checklist: manifest `name`/`short_name`/192+512 icons/`start_url`/`display: standalone`/theme colors; service worker registered and controlling the page; run Lighthouse PWA audit. Document Safari-macOS non-installability.
-- Set desktop minimum window size; keep a per-platform setup checklist (VAPID, entitlements, `Info.plist` camera/mic, ProGuard, AGP) in Phase 4 docs.
+- Set desktop minimum window size; keep a per-platform setup checklist (VAPID, entitlements, `Info.plist` camera/mic, ProGuard, AGP) in Phase 5 docs.
 
 **Warning signs:**
 - `flutter build linux/windows/macos` fails on a plugin; `MissingPluginException` on desktop.
 - "Works in Chrome but won't install"; manifest missing icons; no build matrix.
 - `Info.plist` / ProGuard / AGP steps from the Jitsi docs skipped.
 
-**Phase to address:** Phase 2 (platform guards, manifest + SW), Phase 4 (build instructions + matrix). **Needs deeper research for desktop Jitsi/webview.**
+**Phase to address:** Phase 3 (platform guards, manifest + SW), Phase 5 (build instructions + matrix). **Needs deeper research for desktop Jitsi/webview.**
 
 ---
 
@@ -194,7 +194,7 @@ Shortcuts that seem reasonable but create long-term problems.
 |-------------|----------------|------------------|
 | Firebase custom claims | Assume Admin SDK write is instantly visible to client | Force `getIdToken(true)` + rebuild Riverpod role; merge claims before writing; verify token server-side |
 | Firestore rules | `auth != null` = "secure enough"; `get()` role lookups everywhere | Per-role, per-owner rules; token claim as source of truth; emulator tests; note `get()` read charges; Admin SDK bypasses rules |
-| FCM web push | VAPID missing; SW at wrong path; only `onMessage` wired | VAPID from Phase 0; `firebase-messaging-sw.js` at root; background + foreground handlers; iOS needs Home-Screen PWA |
+| FCM web push | VAPID missing; SW at wrong path; only `onMessage` wired | VAPID from Phase 1; `firebase-messaging-sw.js` at root; background + foreground handlers; iOS needs Home-Screen PWA |
 | `jitsi_meet_flutter_sdk` | Assume Web support; expect JWT/lobby on `meet.jit.si` | Web = iframe/external; desktop = external/webview; no auth controls on public instance; `welcomePageEnabled: false` |
 | Cloud Functions Gen 2 | "Free tier" on Spark; no spend cap; no timeout config | Blaze + budget alerts + **Cloud Run spend cap**; explicit timeout; lazy imports; min-instances=0 default |
 | Flutter web PWA | Manifest file alone = installable | Manifest + controlling service worker; Lighthouse check; Safari macOS cannot install |
@@ -259,13 +259,13 @@ Shortcuts that seem reasonable but create long-term problems.
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| 1. Custom-claims propagation race | Phase 1 (backend refresh + token verify), Phase 2 (client refresh) | Promote a test user; confirm role in decoded token and routed UI without re-login |
-| 2. Exam answer leakage / role escalation | Phase 1 (schema split), Phase 4 (rules) | Malicious-student emulator tests: read key, edit role, read other submissions all denied |
-| 3. Jitsi Web unsupported / moderation ceiling | Phase 0/1 (decision + room names), Phase 3 (widget) | All six targets build; web/desktop join path tested; room names unguessable |
-| 4. Exam clock skew / grace abuse | Phase 1 (server validation), Phase 3 (timer/autosave) | Tamper device clock and submit late; server rejects both |
-| 5. FCM token lifecycle | Phase 0 (VAPID/SW), Phase 1 (cleanup), Phase 2 (client) | Multi-device login/logout test; invalid-token cleanup verified; iOS PWA + web push E2E |
-| 6. Gen 2 cold starts / Blaze billing | Phase 0 (docs), Phase 1 (config) | Console shows spend cap + budget; cold-start latency measured; timeout set |
-| 7. Cross-platform builds / PWA | Phase 2 (guards + manifest), Phase 4 (build matrix) | Six-target build matrix green; Lighthouse PWA pass; desktop min size set |
+| 1. Custom-claims propagation race | Phase 2 (backend refresh + token verify), Phase 3 (client refresh) | Promote a test user; confirm role in decoded token and routed UI without re-login |
+| 2. Exam answer leakage / role escalation | Phase 2 (schema split), Phase 5 (rules) | Malicious-student emulator tests: read key, edit role, read other submissions all denied |
+| 3. Jitsi Web unsupported / moderation ceiling | Phase 2/2 (decision + room names), Phase 4 (widget) | All six targets build; web/desktop join path tested; room names unguessable |
+| 4. Exam clock skew / grace abuse | Phase 2 (server validation), Phase 4 (timer/autosave) | Tamper device clock and submit late; server rejects both |
+| 5. FCM token lifecycle | Phase 1 (VAPID/SW), Phase 2 (cleanup), Phase 3 (client) | Multi-device login/logout test; invalid-token cleanup verified; iOS PWA + web push E2E |
+| 6. Gen 2 cold starts / Blaze billing | Phase 1 (docs), Phase 2 (config) | Console shows spend cap + budget; cold-start latency measured; timeout set |
+| 7. Cross-platform builds / PWA | Phase 3 (guards + manifest), Phase 5 (build matrix) | Six-target build matrix green; Lighthouse PWA pass; desktop min size set |
 
 ## Sources
 

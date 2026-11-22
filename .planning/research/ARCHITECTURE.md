@@ -90,7 +90,7 @@ app/
 ├── lib/
 │   ├── main.dart
 │   ├── bootstrap.dart              # Firebase.initializeApp, platform guards, FCM init
-│   ├── firebase_options.dart       # PLACEHOLDER in Phase 0; real config supplied by user
+│   ├── firebase_options.dart       # PLACEHOLDER in Phase 1; real config supplied by user
 │   ├── core/
 │   │   ├── config/                 # constants, env flags, breakpoints
 │   │   ├── theme/                  # Material 3 theme, responsive breakpoints
@@ -126,7 +126,7 @@ app/
 └── pubspec.yaml
 ```
 
-**Rationale:** `features/` maps 1:1 to the three panels + two cross-cutting verticals (exams, meetings) so Phase 3 can add whole features without touching core. `core/` holds cross-cutting infra so role routing and error handling have a single home. `data/` isolates Firestore vs Functions vs notification concerns behind repositories, so switching a read from direct-Firestore to Function-backed (e.g. for exam sanitization) is a one-file change.
+**Rationale:** `features/` maps 1:1 to the three panels + two cross-cutting verticals (exams, meetings) so Phase 4 can add whole features without touching core. `core/` holds cross-cutting infra so role routing and error handling have a single home. `data/` isolates Firestore vs Functions vs notification concerns behind repositories, so switching a read from direct-Firestore to Function-backed (e.g. for exam sanitization) is a one-file change.
 
 ### `/functions` — Node.js Gen 2 (single Express app)
 
@@ -159,7 +159,7 @@ functions/
 │   │   ├── roomName.js             # crypto.randomBytes(16).toString('hex') → 128-bit name
 │   │   └── time.js                 # server-time window + 1-min grace logic
 │   └── scripts/
-│       └── setClaims.js            # Phase 0 one-off custom-claims bootstrap script
+│       └── setClaims.js            # Phase 1 one-off custom-claims bootstrap script
 ├── package.json
 ├── .eslintrc / eslint.config.*
 └── test/                           # unit (services) + integration (Functions emulator)
@@ -219,7 +219,7 @@ const safe = {
 
 **What:** A single `JitsiMeetingRoom` widget/facade exposes `join(roomName, displayName)`; internally it dispatches to the native SDK on Android/iOS and to an iframe/webview using the Jitsi IFrame API on web/desktop.
 **When to use:** All meeting joins.
-**Trade-offs:** Slight wrapper complexity, but prevents platform checks from leaking into feature code and lets Phase 3 proceed before every platform is verified.
+**Trade-offs:** Slight wrapper complexity, but prevents platform checks from leaking into feature code and lets Phase 4 proceed before every platform is verified.
 
 ---
 
@@ -386,29 +386,29 @@ Desktop: no native FCM → Firestore listener + local_notification_service fallb
 
 ## Build Order & Phase Dependencies
 
-Backend-first is deliberate: exam integrity, RBAC, room-name secrecy and notification fan-out are all server-authoritative. Building the client first would encourage insecure direct writes that must later be torn out. Rules are *drafted* in Phase 0 to pin the schema contract, but *finalized* in Phase 4 when every read/write path is known.
+Backend-first is deliberate: exam integrity, RBAC, room-name secrecy and notification fan-out are all server-authoritative. Building the client first would encourage insecure direct writes that must later be torn out. Rules are *drafted* in Phase 1 to pin the schema contract, but *finalized* in Phase 5 when every read/write path is known.
 
 | Phase | Name | Depends On | Components Built This Phase | Why This Order |
 |-------|------|-----------|------------------------------|----------------|
 | 0 | Structure & Firebase setup | — | Repo layout (`/app`, `/functions`, root Firebase config); placeholder configs; Firestore rules **draft**; VAPID + service-account guidance; `scripts/setClaims.js` | Establishes schema/API contract and tooling before any code; no real creds needed. |
-| 1 | Cloud Functions | Phase 0 schema/config | `index.js`/`app.js`, middleware (auth + requireRole), claims service, notification service, meeting/exam services, ALL routes | Owns every authoritative write; defines the HTTPS API the client will consume. Test with emulator. |
-| 2 | Flutter core | Phase 1 API contract; Phase 0 schema | `bootstrap`, auth screen, auth_provider, role router + adaptive shell/dashboards, FCM token handler, web `manifest.json` + `firebase-messaging-sw.js` | Can now call real endpoints; establishes navigation/state groundwork for features. |
-| 3 | Jitsi + exams + admin management | Phase 2 shell/state; Phase 1 meeting/exam routes | `JitsiMeetingRoom` facade + scheduling flow, Exam Portal (timer/shuffle/auto-submit), admin user/class CRUD + monitoring | Vertical features plug into existing shell and backend; highest-value, built last among functional work. |
+| 1 | Cloud Functions | Phase 1 schema/config | `index.js`/`app.js`, middleware (auth + requireRole), claims service, notification service, meeting/exam services, ALL routes | Owns every authoritative write; defines the HTTPS API the client will consume. Test with emulator. |
+| 2 | Flutter core | Phase 2 API contract; Phase 1 schema | `bootstrap`, auth screen, auth_provider, role router + adaptive shell/dashboards, FCM token handler, web `manifest.json` + `firebase-messaging-sw.js` | Can now call real endpoints; establishes navigation/state groundwork for features. |
+| 3 | Jitsi + exams + admin management | Phase 3 shell/state; Phase 2 meeting/exam routes | `JitsiMeetingRoom` facade + scheduling flow, Exam Portal (timer/shuffle/auto-submit), admin user/class CRUD + monitoring | Vertical features plug into existing shell and backend; highest-value, built last among functional work. |
 | 4 | Rules final + build docs + tests | All above | Finalize `firestore.rules` against real access patterns; per-platform build/run docs; unit/widget/integration tests | Rules correctness requires knowing all paths; docs/tests validate the finished system. |
 
-**Dependency graph:** `P0 → P1 → P2 → P3 → P4`. P1 and P2 are sequential (client consumes the backend contract); within P3, meetings/exams/admin are independent verticals that can be built in any sub-order.
+**Dependency graph:** `P1 → P2 → P3 → P4 → P5`. P2 and P3 are sequential (client consumes the backend contract); within P4, meetings/exams/admin are independent verticals that can be built in any sub-order.
 
-**Phase research flags:** Phase 1 needs deeper research on Gen 2 cold-start/billing controls and emulator setup; Phase 3 needs platform-spike research for Jitsi web/desktop embedding and moderator controls (see Gaps). Phase 2 patterns are standard.
+**Phase research flags:** Phase 2 needs deeper research on Gen 2 cold-start/billing controls and emulator setup; Phase 4 needs platform-spike research for Jitsi web/desktop embedding and moderator controls (see Gaps). Phase 3 patterns are standard.
 
 ---
 
 ## Gaps to Address (phase-specific research)
 
-- **Jitsi moderator controls:** public `meet.jit.si` does not provide true "admit from lobby / mute others" via the free tier. Requirement says teacher moderates. Need to verify what is achievable with JWT + a controlled Jitsi instance vs. document an honest limitation. Research before Phase 3.
-- **Jitsi web/desktop embedding:** `jitsi_meet_flutter_sdk` explicitly does NOT support Web; need to validate the IFrame API approach (iframe on web, webview on desktop) and room-name passing. Research/spike before Phase 3.
-- **Exam answer-key design:** confirm the deny-student-reads + sanitized-function approach against the fixed schema; validate with emulator tests that no path leaks `correct_option_index`. Resolve in Phase 1/4.
-- **Gen 2 free-tier guardrails:** confirm Blaze $0 budget alert behavior and that no `minInstances`/egress setting causes charges; document in Phase 0/1.
-- **Custom-claims propagation UX:** decide where the client calls `getIdToken(true)` (after admin role-change response vs. on auth-state listener) — implement in Phase 2.
+- **Jitsi moderator controls:** public `meet.jit.si` does not provide true "admit from lobby / mute others" via the free tier. Requirement says teacher moderates. Need to verify what is achievable with JWT + a controlled Jitsi instance vs. document an honest limitation. Research before Phase 4.
+- **Jitsi web/desktop embedding:** `jitsi_meet_flutter_sdk` explicitly does NOT support Web; need to validate the IFrame API approach (iframe on web, webview on desktop) and room-name passing. Research/spike before Phase 4.
+- **Exam answer-key design:** confirm the deny-student-reads + sanitized-function approach against the fixed schema; validate with emulator tests that no path leaks `correct_option_index`. Resolve in Phase 3/5.
+- **Gen 2 free-tier guardrails:** confirm Blaze $0 budget alert behavior and that no `minInstances`/egress setting causes charges; document in Phase 2/2.
+- **Custom-claims propagation UX:** decide where the client calls `getIdToken(true)` (after admin role-change response vs. on auth-state listener) — implement in Phase 3.
 
 ---
 

@@ -63,8 +63,8 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Platform & Delivery
 
 - [ ] **PLAT-01**: One Flutter codebase builds and runs on Web (installable PWA), Android (APK/AAB), iOS, Linux desktop, Windows desktop, and macOS desktop
-- [ ] **PLAT-02**: Firebase setup steps (project, Auth enable, Firestore rules draft, VAPID keys, service-account JSON, custom-claims script) delivered in Phase 0
-- [ ] **PLAT-03**: All Cloud Functions API routes implemented in Phase 1 (auth/claims, RBAC middleware, FCM service, Admin, Teacher, Student, Meetings, Exams)
+- [ ] **PLAT-02**: Firebase setup steps (project, Auth enable, Firestore rules draft, VAPID keys, service-account JSON, custom-claims script) delivered in Phase 1
+- [ ] **PLAT-03**: All Cloud Functions API routes implemented in Phase 2 (auth/claims, RBAC middleware, FCM service, Admin, Teacher, Student, Meetings, Exams)
 - [ ] **PLAT-04**: Finalized Firestore security rules and adversarial emulator tests
 - [ ] **PLAT-05**: Per-platform build/run instructions, PWA install, and desktop minimum window size documented
 - [ ] **PLAT-06**: Gen 2 Functions on Blaze with real spend guardrails (`maxInstances`, memory cap, emulator-first development) documented honestly
@@ -106,44 +106,44 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| AUTH-01 | Phase 2 | Pending |
-| AUTH-02 | Phase 2 | Pending |
-| AUTH-03 | Phase 2 | Pending |
-| AUTH-04 | Phase 2 | Pending |
-| ADMIN-01 | Phase 3 | Pending |
-| ADMIN-02 | Phase 3 | Pending |
-| ADMIN-03 | Phase 3 | Pending |
-| ADMIN-04 | Phase 3 | Pending |
-| TEACH-01 | Phase 3 | Pending |
-| TEACH-02 | Phase 3 | Pending |
-| TEACH-03 | Phase 3 | Pending |
-| TEACH-04 | Phase 3 | Pending |
-| TEACH-05 | Phase 3 | Pending |
-| TEACH-06 | Phase 3 | Pending |
-| STUD-01 | Phase 3 | Pending |
-| STUD-02 | Phase 3 | Pending |
-| STUD-03 | Phase 3 | Pending |
-| STUD-04 | Phase 3 | Pending |
-| VID-01 | Phase 3 | Pending |
-| VID-02 | Phase 3 | Pending |
-| VID-03 | Phase 3 | Pending |
-| VID-04 | Phase 1 | Pending |
-| NOTIF-01 | Phase 2 | Pending |
-| NOTIF-02 | Phase 2 | Pending |
-| NOTIF-03 | Phase 1 | Pending |
-| NOTIF-04 | Phase 3 | Pending |
-| NOTIF-05 | Phase 2 | Pending |
-| NOTIF-06 | Phase 2 | Pending |
-| EXAM-01 | Phase 1 | Pending |
-| EXAM-02 | Phase 1 | Pending |
-| EXAM-03 | Phase 1 | Pending |
-| EXAM-04 | Phase 3 | Pending |
-| PLAT-01 | Phase 4 | Pending |
-| PLAT-02 | Phase 0 | Pending |
-| PLAT-03 | Phase 1 | Pending |
-| PLAT-04 | Phase 4 | Pending |
-| PLAT-05 | Phase 4 | Pending |
-| PLAT-06 | Phase 0 | Pending |
+| AUTH-01 | Phase 3 | Pending |
+| AUTH-02 | Phase 3 | Pending |
+| AUTH-03 | Phase 3 | Pending |
+| AUTH-04 | Phase 3 | Pending |
+| ADMIN-01 | Phase 4 | Pending |
+| ADMIN-02 | Phase 4 | Pending |
+| ADMIN-03 | Phase 4 | Pending |
+| ADMIN-04 | Phase 4 | Pending |
+| TEACH-01 | Phase 4 | Pending |
+| TEACH-02 | Phase 4 | Pending |
+| TEACH-03 | Phase 4 | Pending |
+| TEACH-04 | Phase 4 | Pending |
+| TEACH-05 | Phase 4 | Pending |
+| TEACH-06 | Phase 4 | Pending |
+| STUD-01 | Phase 4 | Pending |
+| STUD-02 | Phase 4 | Pending |
+| STUD-03 | Phase 4 | Pending |
+| STUD-04 | Phase 4 | Pending |
+| VID-01 | Phase 4 | Pending |
+| VID-02 | Phase 4 | Pending |
+| VID-03 | Phase 4 | Pending |
+| VID-04 | Phase 2 | Pending |
+| NOTIF-01 | Phase 3 | Pending |
+| NOTIF-02 | Phase 3 | Pending |
+| NOTIF-03 | Phase 2 | Pending |
+| NOTIF-04 | Phase 4 | Pending |
+| NOTIF-05 | Phase 3 | Pending |
+| NOTIF-06 | Phase 3 | Pending |
+| EXAM-01 | Phase 2 | Pending |
+| EXAM-02 | Phase 2 | Pending |
+| EXAM-03 | Phase 2 | Pending |
+| EXAM-04 | Phase 4 | Pending |
+| PLAT-01 | Phase 5 | Pending |
+| PLAT-02 | Phase 1 | Pending |
+| PLAT-03 | Phase 2 | Pending |
+| PLAT-04 | Phase 5 | Pending |
+| PLAT-05 | Phase 5 | Pending |
+| PLAT-06 | Phase 1 | Pending |
 
 **Coverage:**
 - v1 requirements: 38 total
@@ -151,11 +151,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 - Unmapped: 0 ✓
 
 **Per-phase counts:**
-- Phase 0: 2 — PLAT-02, PLAT-06
-- Phase 1: 6 — PLAT-03, VID-04, NOTIF-03, EXAM-01, EXAM-02, EXAM-03
-- Phase 2: 8 — AUTH-01, AUTH-02, AUTH-03, AUTH-04, NOTIF-01, NOTIF-02, NOTIF-05, NOTIF-06
-- Phase 3: 19 — ADMIN-01..04, TEACH-01..06, STUD-01..04, VID-01..03, NOTIF-04, EXAM-04
-- Phase 4: 3 — PLAT-01, PLAT-04, PLAT-05
+- Phase 1: 2 — PLAT-02, PLAT-06
+- Phase 2: 6 — PLAT-03, VID-04, NOTIF-03, EXAM-01, EXAM-02, EXAM-03
+- Phase 3: 8 — AUTH-01, AUTH-02, AUTH-03, AUTH-04, NOTIF-01, NOTIF-02, NOTIF-05, NOTIF-06
+- Phase 4: 19 — ADMIN-01..04, TEACH-01..06, STUD-01..04, VID-01..03, NOTIF-04, EXAM-04
+- Phase 5: 3 — PLAT-01, PLAT-04, PLAT-05
 
 ---
 *Requirements defined: 2026-11-22*
