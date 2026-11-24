@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Project Structure & Firebase Foundation
 status: executing
-stopped_at: Roadmap created with 100% requirement coverage; ready to plan Phase 1 after user approval
-last_updated: "2026-11-22T11:02:03.242Z"
-last_activity: 2026-11-22
-last_activity_desc: Roadmap created; all 38 v1 requirements mapped across 5 mandated phases
-state_head: e3e4ab3e41752de772231d5f5a9a839e6e846c6e
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-11-24T08:47:55.352Z"
+last_activity: 2026-11-24
+last_activity_desc: Phase 1 execution started
+state_head: 371306b98095744d51dfa7f45e48440c00f672ea
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 4
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-11-22)
 
 ## Current Position
 
-Phase: 1 (Project Structure & Firebase Foundation) — READY TO EXECUTE
-Plan: 0 of TBD in current phase
+Phase: 1 (Project Structure & Firebase Foundation) — EXECUTING
+Plan: 2 of 4
 Status: Ready to execute
-Last activity: 2026-11-22 — Roadmap created; all 38 v1 requirements mapped across 5 mandated phases
+Last activity: 2026-11-24 — Phase 1 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -52,6 +52,11 @@ Progress: [░░░░░░░░░░] 0%
 - Trend: —
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 01 P01 | 2min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -63,6 +68,10 @@ Recent decisions affecting current work:
 - [Phase 1]: Backend-first, five mandated phases (P1→P5); rules drafted early, finalized last
 - [Phase 1]: Gen 2 Functions on Blaze with real spend cap + `maxInstances` + emulator-first dev (honest free-tier handling)
 - [Phase 4]: Public `meet.jit.si`; Jitsi mobile SDK is Android/iOS-only, Web/desktop use documented fallbacks; moderator controls best-effort
+- [Phase 01]: Pinned exact registry-verified dependency versions (no caret, no latest_version) with Node 22 engine as the deploy contract
+- [Phase 01]: Exposed a route-free onRequest(app) boundary with region pin, maxInstances 5 and 256MiB as deliberate $0 guardrails; routes and RBAC middleware deferred to Phase 2
+- [Phase 01]: Used only Node built-ins for tests so the skeleton is provable before any toolchain install or credentials
+- [Phase 01]: Bound CLI config to a single demo-educonnect placeholder alias and excluded credentials via .gitignore while re-including .env.example
 
 ### Pending Todos
 
@@ -86,6 +95,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-22 (roadmap creation)
-Stopped at: Roadmap created with 100% requirement coverage; ready to plan Phase 1 after user approval
+Last session: 2026-11-24T08:47:55.264Z
+Stopped at: Completed 01-01-PLAN.md
 Resume file: None
