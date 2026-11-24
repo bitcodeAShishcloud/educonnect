@@ -1,0 +1,41 @@
+# EduConnect Flutter app manifest (Phase 1 scaffold).
+# Dependency versions were resolved from pub.dev on 2026-11-22 and pinned to
+# those exact, registry-verified versions. To re-resolve against the current
+# registry once a Flutter toolchain is available, run:
+#   flutter pub add flutter_riverpod firebase_core firebase_auth \
+#     cloud_firestore firebase_messaging flutter_local_notifications \
+#     jitsi_meet_flutter_sdk webview_flutter url_launcher
+# Do not use an open-ended or guessed version constraint, and do not hand-type
+# a pin that predates the 2026-11-22 verification date.
+name: educonnect
+description: "EduConnect - cross-platform live classes and exams."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: 3.5.0
+  firebase_core: 5.2.0
+  firebase_auth: 7.1.0
+  cloud_firestore: 7.2.0
+  firebase_messaging: 17.1.0
+  flutter_local_notifications: 23.0.3
+  jitsi_meet_flutter_sdk: 13.3.4
+  webview_flutter: 4.14.1
+  # Phase 4 re-pins url_launcher via `flutter pub add url_launcher`:
+  # no registry version was verified for it during Phase 1.
+  url_launcher: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  # flutter_lints is intentionally omitted: no version was verified this
+  # session. Add it with `flutter pub add --dev flutter_lints` when tooling
+  # is available rather than guessing a constraint here.
+
+flutter:
+  uses-material-design: true

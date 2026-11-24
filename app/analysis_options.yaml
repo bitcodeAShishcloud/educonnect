@@ -1,0 +1,15 @@
+# Analyzer configuration for the EduConnect Flutter app (Phase 1 scaffold).
+# When a Flutter toolchain is available, add flutter_lints as a dev dependency
+# (`flutter pub add --dev flutter_lints`) and uncomment the include below.
+# No version was verified for it this session, so the package is not referenced
+# here and analyzer/linter defaults apply until then.
+# include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+
+linter:
+  rules:
+    avoid_print: true
