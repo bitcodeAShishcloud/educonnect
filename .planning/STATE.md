@@ -105,8 +105,14 @@ Items acknowledged and deferred at milestone close, most recent first:
 |----------|------|--------|-------------|-----------|
 | *(none)* | | | | |
 
+## Deferred Verification
+
+| Phase | State | Resume |
+|-------|-------|--------|
+| 1 | verification_deferred_human | /gsd-verify-work 1 |
+
 ## Session Continuity
 
-Last session: 2026-11-24T10:37:03.107Z
-Stopped at: Completed 01-04-PLAN.md
+Last session: 2026-11-24T10:56:00Z
+Stopped at: Phase 1 executed; verification human_needed — deferred by user choice
 Resume file: None
