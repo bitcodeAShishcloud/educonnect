@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// Phase 1 DRAFT — fail-closed Firestore rules mirroring the five specified collections.
+// NOT final rules: Phase 2 adds the sanitized exam projection and membership logic,
+// and Phase 5 finalizes against real access paths with adversarial emulator tests.
+// The role is read ONLY from request.auth.token.role (a verified Admin SDK claim),
+// never from client-supplied document data. The Admin SDK bypasses rules entirely.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helpers — role from the token claim, ownership from the authenticated UID.
+    function signedIn() {
+      return request.auth != null;
+    }
+    function roleIs(name) {
+      return signedIn() && request.auth.token.role == name;
+    }
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function roleUnchanged() {
+      return request.resource.data.role == resource.data.role;
+    }
+    function ownsSubmission(doc) {
+      return signedIn() && request.auth.uid == doc.data.student_id;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || roleIs('admin');             // TODO Phase 5: teacher roster reads
+      allow create: if roleIs('admin');                           // role assignment is Admin SDK only
+      allow update: if isOwner(uid) && roleUnchanged();           // TODO Phase 2: restrict to fcm_tokens only
+      allow delete: if roleIs('admin');
+    }
+
+    match /classes/{classId} {
+      allow read: if signedIn();                                   // TODO Phase 2: teacher_id/student_ids membership
+      allow write: if roleIs('admin');
+    }
+
+    match /meetings/{meetingId} {
+      allow read: if signedIn();                                   // TODO Phase 2: class membership
+      allow write: if roleIs('admin') || roleIs('teacher');        // TODO Phase 2: server-only create w/ jitsi_room_name
+    }
+
+    match /exams/{examId} {
+      allow read: if false;   // correct_option_index is an answer key; never let it reach a
+                              // student token. TODO Phase 2: sanitized projection served by
+                              // a Cloud Function (no exam_keys collection invented in this draft).
+      allow write: if roleIs('admin') || roleIs('teacher');        // TODO Phase 2: server-only publish
+    }
+
+    match /submissions/{submissionId} {
+      allow read: if ownsSubmission(resource) || roleIs('admin') || roleIs('teacher');
+      allow create, update: if ownsSubmission(request.resource);   // TODO Phase 2: marks_obtained server-only
+      allow delete: if false;
+    }
+
+    // Deliberately NO `match /{document=**}` catch-all, NO `if true`, and NO
+    // write path gated only on signedIn(). Fail closed by default.
+  }
+}
