@@ -11,18 +11,19 @@
 // contract before any toolchain or credentials exist.
 
 const { onRequest } = require('firebase-functions/https');
-const express = require('express');
-const cors = require('cors');
+const { createApp } = require('./app.js');
 
-const app = express();
-app.use(cors({ origin: true }));
-app.use(express.json());
-// Phase 2: app.use(authMiddleware); then requireRole([...]) per route group.
+// Routes and RBAC live in app.js / src/ so this file stays only the
+// deployment boundary. createApp() is called at module scope: no network call,
+// just Express assembly.
+const app = createApp();
 
 // Deliberate $0 spend controls (and blast-radius limits): region pin, capped
-// concurrency, low memory. A GCP budget alert only NOTIFIES — it is not a cap;
-// see docs/BILLING.md. Development stays emulator-first so live deploys are rare.
+// concurrency, low memory, bounded request time. A GCP budget alert only
+// NOTIFIES — it is not a cap; see docs/BILLING.md. Development stays
+// emulator-first so live deploys are rare. timeoutSeconds is the one Phase 2
+// addition (D-10); the three Phase 1 guardrails are unchanged.
 exports.api = onRequest(
-  { region: 'us-central1', maxInstances: 5, memory: '256MiB' },
+  { region: 'us-central1', maxInstances: 5, memory: '256MiB', timeoutSeconds: 60 },
   app
 );
