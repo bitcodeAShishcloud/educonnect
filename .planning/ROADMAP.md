@@ -14,7 +14,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 - Integer phases (0, 1, 2, 3, 4): Planned milestone work
 - Decimal phases (e.g., 2.1): Urgent insertions (marked with INSERTED)
 
-- [ ] **Phase 1: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails
+- [x] **Phase 1: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails (completed 2026-11-24)
 - [ ] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic
 - [ ] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest
 - [ ] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers
@@ -32,7 +32,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   3. A developer can inspect a Firestore rules draft that already mirrors the five specified collections (`users`, `classes`, `meetings`, `exams`, `submissions`).
   4. An operator can read a blunt Blaze note: a budget alert is NOT a spend cap, and a Cloud Run functions spend cap plus `maxInstances`, a 256 MiB memory cap, and emulator-first development are mandatory to honor the $0 constraint.
 **Research flags**: Verify Gen 2 billing/quota specifics and that the Cloud Run spend cap actually governs Functions; confirm the Jitsi dependency decision (mobile SDK only — see Overview).
-**Plans**: 4/4 plans executed
+**Plans**: 4/4 plans complete
 **Wave 1**
 - [x] 01-01-PLAN.md — Functions + root Firebase config spine (pinned Gen 2 skeleton, guardrails, placeholder CLI config)
 - [x] 01-02-PLAN.md — Flutter `/app` six-target scaffold with pinned manifest and placeholder Firebase options
@@ -100,7 +100,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 0. Project Structure & Firebase Foundation | 0/TBD | Not started | - |
-| 1. Cloud Functions Backend Contract | 4/4 | In Progress | - |
+| 1. Cloud Functions Backend Contract | 4/4 | Complete    | 2026-11-24 |
 | 2. Flutter Core — Auth, Routing & Push Client | 0/TBD | Not started | - |
 | 3. Feature Verticals — Live Class, Exams & Admin | 0/TBD | Not started | - |
 | 4. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |

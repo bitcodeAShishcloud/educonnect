@@ -12,7 +12,8 @@ A teacher can run a live class and an exam for their students, and every student
 
 ### Validated
 
-(None yet — ship to validate)
+- ✓ Firebase setup contract with placeholder-only config, VAPID/service-account guidance, custom-claims script and fail-closed rules draft — Phase 1
+- ✓ Gen 2 Functions on Blaze with documented real spend guardrails (`maxInstances`, 256 MiB, emulator-first, no hard cap claim) — Phase 1
 
 ### Active
 
@@ -137,4 +138,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-22 after initialization*
+*Last updated: 2026-11-24 after Phase 1*

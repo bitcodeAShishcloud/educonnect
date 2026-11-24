@@ -1,43 +1,43 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 1
-current_phase_name: Project Structure & Firebase Foundation
-status: verifying
-stopped_at: Completed 01-04-PLAN.md
-last_updated: "2026-11-24T10:37:03.206Z"
+current_phase: 2
+current_phase_name: Cloud Functions Backend Contract
+status: planning
+stopped_at: Phase 1 complete, ready to plan Phase 2
+last_updated: "2026-11-24T16:29:40.264Z"
 last_activity: 2026-11-24
-last_activity_desc: Phase 1 execution started
-state_head: 6f7b5414e66296c1d643af5df7c2d1d8cf7533e2
+last_activity_desc: Phase 1 complete, transitioned to Phase 2
+state_head: cfd61987663f0e132a88ae6f465d0ca05bc5495a
 progress:
   total_phases: 5
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 4
   completed_plans: 4
-  percent: 0
+  percent: 20
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-22)
+See: .planning/PROJECT.md (updated 2026-11-24)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 1 — Project Structure & Firebase Foundation
+**Current focus:** Phase 2 — Cloud Functions Backend Contract
 
 ## Current Position
 
-Phase: 1 (Project Structure & Firebase Foundation) — EXECUTING
-Plan: 4 of 4
-Status: Phase complete — ready for verification
-Last activity: 2026-11-24 — Phase 1 execution started
+Phase: 2 — Cloud Functions Backend Contract
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-24 — Phase 1 complete, transitioned to Phase 2
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██░░░░░░░░] 20%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
+- Total plans completed: 4
 - Average duration: — min
 - Total execution time: 0.0 hours
 
@@ -45,7 +45,7 @@ Progress: [░░░░░░░░░░] 0%
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 1 | 4 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: none
@@ -96,6 +96,8 @@ None yet.
 - [Phase 3/5]: Exam answer-key leak and role self-escalation — deny student exam reads, serve sanitized projection, prove via emulator tests
 - [Phase 3]: Cached ID tokens cause false denials after promotion — force `getIdToken(true)` + rebuild Riverpod role provider
 - [Phase 4]: Jitsi Web IFrame / desktop webview embedding and public-instance moderator ceiling unverified — spike before promising admit/mute
+- [Phase 1]: Node 24 pinned for Functions (REVIEW-FIX WR-01) — required by firebase-admin 14.5.1 dependency tree; engine-strict=true; verify on a Node 24 host
+- [Phase 1]: Firestore emulator proved 8/8 rules/claims checks including CR-01 runtime denial (docs/EMULATOR-VALIDATION.md)
 
 ## Deferred Items
 
@@ -109,10 +111,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Phase | State | Resume |
 |-------|-------|--------|
-| 1 | verification_deferred_human | /gsd-verify-work 1 |
+| *(none)* | | |
 
 ## Session Continuity
 
-Last session: 2026-11-24T10:56:00Z
-Stopped at: Phase 1 executed; verification human_needed — deferred by user choice
+Last session: 2026-11-24T16:30:00Z
+Stopped at: Phase 1 complete and verified (11/11), ready to plan Phase 2
 Resume file: None
