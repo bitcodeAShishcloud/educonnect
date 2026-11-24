@@ -7,8 +7,9 @@
 const express = require('express');
 const cors = require('cors');
 
-const { authenticate, errorHandler } = require('./src/middleware');
+const { authenticate, requireRole, errorHandler } = require('./src/middleware');
 const { createAuthRouter } = require('./src/routes/authRoutes');
+const { createAdminRouter } = require('./src/routes/adminRoutes');
 
 function createApp() {
   const app = express();
@@ -22,6 +23,12 @@ function createApp() {
   // the public URL is therefore `/api/auth/me` (D-01), not a doubled `/api`.
   // Later plans mount their routers here and inherit this chain automatically.
   app.use(createAuthRouter());
+
+  // Admin group: the role guard is applied at mount time, before any admin
+  // handler, so no route in this group can forget it (T-02-17). The public URL
+  // is /api/admin/* because `api` is the function name; the internal mount is
+  // role-relative /admin to avoid a doubled /api (the 02-01 proven pattern).
+  app.use('/admin', requireRole(['admin']), createAdminRouter());
 
   app.use(errorHandler);
   return app;

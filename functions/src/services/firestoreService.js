@@ -1,0 +1,99 @@
+'use strict';
+
+// Shared Admin SDK access for privileged writes. Every handle is resolved
+// lazily through the config accessor from Plan 02-01 (modular firebase-admin
+// 14 subpaths only — never a legacy root-namespace Firestore accessor).
+// Keeping every Admin SDK call in
+// this one injectable service lets the route handlers stay thin and lets the
+// unit tests drive a fake Firestore double with no network or credentials.
+
+const { getAuth, getFirestore } = require('../config/firebase');
+const { FieldValue } = require('firebase-admin/firestore');
+
+// Injectable only for unit tests; production always resolves lazily.
+let firestoreProvider = () => getFirestore();
+
+function __setFirestoreProvider(provider) {
+  firestoreProvider = provider;
+}
+
+function __resetFirestoreProvider() {
+  firestoreProvider = () => getFirestore();
+}
+
+function db() {
+  return firestoreProvider();
+}
+
+// --- Auth (Admin SDK) -----------------------------------------------------
+
+async function createAuthUser(email) {
+  // Admin creates the Auth account; no client-supplied uid/role is honoured.
+  return getAuth().createUser({ email });
+}
+
+// --- Firestore document helpers (all document-level, no collection scans) --
+
+async function createDocument(collection, docId, data) {
+  await db().collection(collection).doc(docId).set(data);
+  return data;
+}
+
+async function getDocument(collection, docId) {
+  const snap = await db().collection(collection).doc(docId).get();
+  return snap.exists ? snap.data() : null;
+}
+
+async function listDocuments(collection) {
+  // Ordered where ordering is implied (assumption A-PLAT-03-ORDER).
+  const snap = await db().collection(collection).orderBy('created_at', 'desc').get();
+  return snap.docs.map((doc) => doc.data());
+}
+
+async function updateDocument(collection, docId, patch) {
+  await db().collection(collection).doc(docId).update(patch);
+}
+
+async function deleteDocument(collection, docId) {
+  await db().collection(collection).doc(docId).delete();
+}
+
+// Bounded count via the Firestore aggregation API: the server counts without
+// streaming document snapshots to the client, so there is no unbounded fan-out
+// (T-02-19). Verified against the bundled Firestore emulator (demo project).
+async function countCollection(collection) {
+  const snap = await db().collection(collection).count().get();
+  return snap.data().count;
+}
+
+// --- Domain-specific schema writers --------------------------------------
+
+function buildUserDoc(uid, email, role) {
+  // Exact locked users schema (PROJECT.md) plus server time — never client time.
+  return {
+    uid,
+    email,
+    role,
+    fcm_tokens: [],
+    assigned_products: [],
+    created_at: FieldValue.serverTimestamp(),
+  };
+}
+
+async function createUserDocument(uid, email, role) {
+  return createDocument('users', uid, buildUserDoc(uid, email, role));
+}
+
+module.exports = {
+  createAuthUser,
+  createDocument,
+  getDocument,
+  listDocuments,
+  updateDocument,
+  deleteDocument,
+  countCollection,
+  buildUserDoc,
+  createUserDocument,
+  __setFirestoreProvider,
+  __resetFirestoreProvider,
+};
