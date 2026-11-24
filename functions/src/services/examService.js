@@ -17,13 +17,20 @@ const { toMillis, nowMillis } = require('../utils/time');
 // Injectable seams. Production resolves lazily; tests replace both without
 // touching Firestore, FCM, or credentials.
 let firestoreProvider = () => getFirestore();
+// Clock seam: production uses server time; unit tests inject a fixed value.
+let nowProvider = () => nowMillis();
 
 function __setFirestoreProvider(provider) {
   firestoreProvider = provider;
 }
 
+function __setNowProvider(provider) {
+  nowProvider = provider;
+}
+
 function __resetProviders() {
   firestoreProvider = () => getFirestore();
+  nowProvider = () => nowMillis();
 }
 
 // Build the ONLY student-visible exam shape. Every field is assigned
@@ -79,5 +86,6 @@ module.exports = {
   projectExam,
   getExamForStudent,
   __setFirestoreProvider,
+  __setNowProvider,
   __resetProviders,
 };

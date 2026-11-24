@@ -1,0 +1,174 @@
+'use strict';
+
+// Unit tests for the server-authoritative exam window and grading logic.
+// The Firestore handle and the clock are injected fakes: no network, no
+// emulator, no credentials. Run with `npm --prefix functions test`.
+
+const { afterEach, test } = require('node:test');
+const assert = require('node:assert/strict');
+const { isWithinWindow } = require('../src/utils/time');
+const examService = require('../src/services/examService');
+
+const START = 1_000_000;
+const DURATION = 30;
+const GRACE = 60_000;
+const DEADLINE = START + DURATION * 60_000 + GRACE;
+const ENROLLED = 'uid1';
+
+function makeExam() {
+  return {
+    exam_id: 'ex1',
+    class_id: 'c1',
+    teacher_id: 'teacher1',
+    title: 'Unit Exam',
+    start_time: { toMillis: () => START }, // Timestamp-shaped fake
+    duration_minutes: DURATION,
+    total_marks: 8,
+    status: 'published',
+    questions: [
+      {
+        id: 'q1',
+        question_text: 'Q1',
+        options: ['a', 'b', 'c'],
+        correct_option_index: 2,
+        marks: 5,
+      },
+      {
+        id: 'q2',
+        question_text: 'Q2',
+        options: ['a', 'b', 'c'],
+        correct_option_index: 0,
+        marks: 3,
+      },
+    ],
+  };
+}
+
+function makeFakeFirestore({ exam = makeExam(), classDoc, existing = null } = {}) {
+  const docs = {
+    'exams/ex1': exam,
+    'classes/c1': classDoc ?? {
+      class_id: 'c1',
+      teacher_id: 'teacher1',
+      student_ids: [ENROLLED],
+    },
+    'submissions/ex1_uid1': existing,
+  };
+  const writes = [];
+
+  function docRef(path) {
+    return {
+      __path: path,
+      get: async () => ({
+        exists: docs[path] != null,
+        data: () => (docs[path] != null ? docs[path] : undefined),
+      }),
+    };
+  }
+
+  const db = {
+    collection(name) {
+      return {
+        doc(id) {
+          return docRef(`${name}/${id}`);
+        },
+      };
+    },
+    runTransaction(fn) {
+      const t = {
+        get: async (ref) => ref.get(),
+        set: (ref, data) => {
+          writes.push({ path: ref.__path, data });
+        },
+      };
+      return fn(t);
+    },
+  };
+  return { db, writes };
+}
+
+function useInjectedDeps(db, now) {
+  examService.__setFirestoreProvider(() => db);
+  examService.__setNowProvider(() => now);
+}
+
+afterEach(() => {
+  examService.__resetProviders();
+});
+
+test('submitExam grades from server-held answers and ignores a client score', async () => {
+  const { db, writes } = makeFakeFirestore();
+  useInjectedDeps(db, START + 1000);
+
+  const result = await examService.submitExam(ENROLLED, 'ex1', {
+    q1: 2, // correct -> full marks
+    q2: 1, // wrong -> zero
+    submitted_at: 0, // client time must be ignored
+    marks_obtained: 999, // client score must be ignored
+  });
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].path, 'submissions/ex1_uid1'); // deterministic ID
+  const saved = writes[0].data;
+  assert.equal(saved.submission_id, 'ex1_uid1');
+  assert.equal(saved.exam_id, 'ex1');
+  assert.equal(saved.student_id, ENROLLED);
+  assert.equal(saved.marks_obtained, 5, 'grade must come from server answers, not the client');
+  assert.equal(saved.auto_submitted, false);
+  assert.ok(saved.submitted_at, 'submitted_at must be written by the server');
+  assert.equal(typeof saved.submitted_at, 'object'); // FieldValue sentinel, not a client number
+  assert.equal(result.marks_obtained, 5);
+  assert.equal(result.auto_submitted, false);
+});
+
+test('submitExam rejects an early submission with 422 and writes nothing', async () => {
+  const { db, writes } = makeFakeFirestore();
+  useInjectedDeps(db, START - 1);
+
+  await assert.rejects(
+    () => examService.submitExam(ENROLLED, 'ex1', { q1: 2 }),
+    (err) => err.code === 'OUTSIDE_WINDOW' && err.status === 422
+  );
+  assert.equal(writes.length, 0);
+});
+
+test('submitExam rejects a submission past deadline plus grace with 422', async () => {
+  const { db, writes } = makeFakeFirestore();
+  useInjectedDeps(db, DEADLINE + 1);
+
+  await assert.rejects(
+    () => examService.submitExam(ENROLLED, 'ex1', { q1: 2 }),
+    (err) => err.code === 'OUTSIDE_WINDOW' && err.status === 422
+  );
+  assert.equal(writes.length, 0);
+});
+
+test('submitExam replays the saved grade for a duplicate and creates no second document', async () => {
+  const { db, writes } = makeFakeFirestore({
+    existing: {
+      submission_id: 'ex1_uid1',
+      exam_id: 'ex1',
+      student_id: ENROLLED,
+      answers: { q1: 0 },
+      marks_obtained: 10,
+      auto_submitted: true,
+    },
+  });
+  useInjectedDeps(db, START + 1000);
+
+  const result = await examService.submitExam(ENROLLED, 'ex1', { q1: 2 });
+
+  assert.equal(writes.length, 0, 'a duplicate must not create a second document');
+  assert.equal(result.marks_obtained, 10, 'the saved grade is replayed, not recomputed');
+  assert.equal(result.auto_submitted, true);
+});
+
+test('isWithinWindow uses inclusive bounds with a server-only 60s grace', () => {
+  assert.equal(isWithinWindow(START - 1, START, DURATION, GRACE), false);
+  assert.equal(isWithinWindow(START, START, DURATION, GRACE), true);
+  assert.equal(isWithinWindow(DEADLINE, START, DURATION, GRACE), true);
+  assert.equal(isWithinWindow(DEADLINE + 1, START, DURATION, GRACE), false);
+  // The default grace is 60s; no caller-supplied grace widens the window.
+  assert.equal(isWithinWindow(START + DURATION * 60_000 + 60_000, START, DURATION), true);
+  assert.equal(isWithinWindow(START + DURATION * 60_000 + 60_001, START, DURATION), false);
+});
