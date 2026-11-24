@@ -52,7 +52,12 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   4. A submission posted before `start_time` or after `start_time + duration + 1 minute` is rejected using server time; a valid one is auto-graded and saved idempotently (one doc per exam/student) with `marks_obtained` and `auto_submitted`.
   5. The notification service sends via `sendEachForMulticast()` and automatically deletes invalid/expired tokens from `fcm_tokens` after a failed send.
 **Research flags**: Design the sanitized-exam projection against the fixed schema (deny student reads; never ship `if true` / blanket `auth != null`); use server time for all grading; research Gen 2 cold-start controls and emulator setup.
-**Plans**: TBD
+**Plans**: 1/5 plans executed
+- [x] 02-01-PLAN.md
+- [ ] 02-02-PLAN.md
+- [ ] 02-03-PLAN.md
+- [ ] 02-04-PLAN.md
+- [ ] 02-05-PLAN.md
 
 ### Phase 3: Flutter Core — Auth, Routing & Push Client
 **Goal**: A user can sign in, land in the right role dashboard, and have their device registered for push on every platform.
@@ -99,8 +104,8 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 0. Project Structure & Firebase Foundation | 0/TBD | Not started | - |
-| 1. Cloud Functions Backend Contract | 4/4 | Complete    | 2026-11-24 |
-| 2. Flutter Core — Auth, Routing & Push Client | 0/TBD | Not started | - |
-| 3. Feature Verticals — Live Class, Exams & Admin | 0/TBD | Not started | - |
-| 4. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |
+| 1. Project Structure & Firebase Foundation | 4/4 | Complete    | 2026-11-24 |
+| 2. Cloud Functions Backend Contract | 1/5 | In Progress | - |
+| 3. Flutter Core — Auth, Routing & Push Client | 0/TBD | Not started | - |
+| 4. Feature Verticals — Live Class, Exams & Admin | 0/TBD | Not started | - |
+| 5. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |

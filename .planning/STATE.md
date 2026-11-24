@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Cloud Functions Backend Contract
 status: executing
-stopped_at: Phase 1 complete, ready to plan Phase 2
-last_updated: "2026-11-24T18:37:22.060Z"
-last_activity: 2026-11-24
-last_activity_desc: Phase 1 complete, transitioned to Phase 2
-state_head: 2f4b0052d350b0d0b584a0cafcc3dbaecb3c34c4
+stopped_at: Completed 02-01-PLAN.md
+last_updated: "2026-11-24T18:54:16.917Z"
+last_activity: 2026-11-25
+last_activity_desc: Phase 2 execution started
+state_head: 3093e5dd751b3530a0ef54c70698c725d795f229
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 9
-  completed_plans: 4
+  completed_plans: 5
   percent: 20
 ---
 
@@ -27,10 +27,10 @@ See: .planning/PROJECT.md (updated 2026-11-24)
 
 ## Current Position
 
-Phase: 2 (Cloud Functions Backend Contract) — READY TO EXECUTE
-Plan: Not started
+Phase: 2 (Cloud Functions Backend Contract) — EXECUTING
+Plan: 2 of 5
 Status: Ready to execute
-Last activity: 2026-11-24 — Phase 1 complete, transitioned to Phase 2
+Last activity: 2026-11-25 — Phase 2 execution started
 
 Progress: [██░░░░░░░░] 20%
 
@@ -60,6 +60,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 1 P02 | 3min | 3 tasks | 13 files |
 | Phase 1 P03 | 5min | 2 tasks | 4 files |
 | Phase 1 P4 | 46min | 3 tasks | 4 files |
+| Phase 2 P01 | 12min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -84,6 +85,10 @@ Recent decisions affecting current work:
 - [Phase 1]: Selected smallest-positive-cap for the documented Cloud Run functions spend cap: configure the smallest positive cap the console accepts with low-threshold alerts below it; exact console minimum unverified here (research A3)
 - [Phase 1]: Preserved all no-hard-cap caveats: alerts notify only, the cap is delayed Preview enforcement, overages are billed, and disabling billing is the only true stop
 - [Phase 1]: Kept the npm install gated by a blocking-human package-legitimacy checkpoint; no install before human approval
+- [Phase 2]: Public /api prefix comes from the onRequest function named api; internal Express routes are role-relative, yielding the locked public URLs without a doubled /api
+- [Phase 2]: requireRole fails closed on a non-locked roles argument instead of granting access
+- [Phase 2]: setRole validates the role before any Auth write and merges existing claims so unrelated claims survive
+- [Phase 2]: TDD cycle for 02-01 is RED then GREEN only; GREEN was minimal so no REFACTOR commit was made
 
 ### Pending Todos
 
@@ -115,6 +120,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T16:30:00Z
-Stopped at: Phase 1 complete and verified (11/11), ready to plan Phase 2
+Last session: 2026-11-24T18:54:16.764Z
+Stopped at: Completed 02-01-PLAN.md
 Resume file: None
