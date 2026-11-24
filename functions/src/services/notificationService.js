@@ -97,8 +97,33 @@ async function notify(tokens, payload, send) {
   return pruneDeadTokens(deadTokens);
 }
 
+// Class fan-out resolves class.student_ids to their current fcm_tokens, then
+// hands the union to notify exactly once. The class and user reads go through
+// the injectable Firestore accessor, so the emulator test uses real documents
+// while unit callers can supply a fake. A missing class or user contributes no
+// tokens (A-PLAT-03-EMPTY) rather than throwing.
+async function notifyClass(classId, payload, send) {
+  const db = firestoreProvider();
+  const classSnap = await db.collection('classes').doc(classId).get();
+  const studentIds = classSnap.exists
+    ? classSnap.data()?.student_ids ?? []
+    : [];
+
+  const tokens = [];
+  for (const uid of new Set(studentIds)) {
+    const userSnap = await db.collection('users').doc(uid).get();
+    if (!userSnap.exists) {
+      continue;
+    }
+    tokens.push(...(userSnap.data()?.fcm_tokens ?? []));
+  }
+
+  return notify(tokens, payload, send);
+}
+
 module.exports = {
   notify,
+  notifyClass,
   __setMessagingProvider,
   __setFirestoreProvider,
   __resetProviders,
