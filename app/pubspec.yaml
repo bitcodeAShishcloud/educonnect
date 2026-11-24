@@ -26,9 +26,10 @@ dependencies:
   flutter_local_notifications: 23.0.3
   jitsi_meet_flutter_sdk: 13.3.4
   webview_flutter: 4.14.1
-  # Phase 4 re-pins url_launcher via `flutter pub add url_launcher`:
-  # no registry version was verified for it during Phase 1.
-  url_launcher: any
+  # url_launcher is deliberately deferred to Phase 4: no registry version was
+  # verified during Phase 1, and an open-ended `any` constraint is non-reproducible.
+  # No Phase 1 Dart code imports it. Add it with an exact verified version via
+  # `flutter pub add url_launcher` when external Jitsi launch is implemented.
 
 dev_dependencies:
   flutter_test:
