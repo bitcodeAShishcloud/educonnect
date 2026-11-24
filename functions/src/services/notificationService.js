@@ -1,23 +1,25 @@
 'use strict';
 
-// RED-phase scaffold only. The module is deliberately loadable so the target
-// tests fail on the *planned behavior* (an assertion/exception inside the
-// test body) rather than on a MODULE_NOT_FOUND load error, which the strict
-// RED-evidence classifier rejects. GREEN replaces `notify` with the real
-// multicast + ordered prune implementation.
+// Reusable FCM fan-out service. It owns the only send path to FCM and the
+// narrow cleanup of invalid registration tokens. The sender and Firestore
+// accessor are injectable so unit/emulator tests never call live FCM and never
+// need credentials (T-02-SC, D-04, D-07).
 
-let messagingProvider = () => {
-  throw new Error('messaging provider unavailable in RED scaffold');
-};
-let firestoreProvider = () => {
-  throw new Error('firestore provider unavailable in RED scaffold');
-};
+const { getMessaging, getFirestore } = require('../config/firebase');
+const { FieldValue } = require('firebase-admin/firestore');
 
-function notify() {
-  throw new Error('notificationService.notify: not implemented yet (RED phase)');
-}
+const MAX_TOKENS = 500;
+const DEAD_TOKEN_CODES = Object.freeze([
+  'messaging/registration-token-not-registered',
+  'UNREGISTERED',
+  'INVALID_ARGUMENT',
+]);
 
-// Test seams — these are real injection points, kept by GREEN.
+// Production defaults resolve lazily through the config accessor. Importing
+// this module performs no network work; only an actual send/prune does.
+let messagingProvider = () => getMessaging();
+let firestoreProvider = () => getFirestore();
+
 function __setMessagingProvider(provider) {
   messagingProvider = provider;
 }
@@ -27,12 +29,72 @@ function __setFirestoreProvider(provider) {
 }
 
 function __resetProviders() {
-  messagingProvider = () => {
-    throw new Error('messaging provider unavailable in RED scaffold');
-  };
-  firestoreProvider = () => {
-    throw new Error('firestore provider unavailable in RED scaffold');
-  };
+  messagingProvider = () => getMessaging();
+  firestoreProvider = () => getFirestore();
+}
+
+// Dead-token codes are matched exactly or as a substring of the SDK error
+// code, so a namespaced variant (e.g. messaging/UNREGISTERED) is still caught
+// while unrelated failures such as quota-exceeded are never pruned (T-02-08).
+function isDeadTokenError(error) {
+  const code = typeof error?.code === 'string' ? error.code : '';
+  return DEAD_TOKEN_CODES.some(
+    (dead) => code === dead || code.includes(dead)
+  );
+}
+
+// Prune by exact token, never by clearing the array. The array-contains
+// lookup finds the owning user document(s); arrayRemove removes only the one
+// dead token so healthy devices on the same account keep receiving pushes
+// (T-02-07). Iteration order follows the ordered send responses.
+async function pruneDeadTokens(tokens) {
+  if (tokens.length === 0) {
+    return [];
+  }
+  const db = firestoreProvider();
+  const pruned = [];
+  for (const token of tokens) {
+    const snapshot = await db
+      .collection('users')
+      .where('fcm_tokens', 'array-contains', token)
+      .get();
+    for (const doc of snapshot.docs) {
+      await doc.ref.update({ fcm_tokens: FieldValue.arrayRemove(token) });
+      pruned.push({ uid: doc.id, token });
+    }
+  }
+  return pruned;
+}
+
+// `payload` is opaque data-only content; the service never inspects exam or
+// meeting internals and never accepts a client-supplied authority field
+// (T-02-06). Chunk at 500 and dedupe so fan-out cannot amplify send quota.
+async function notify(tokens, payload, send) {
+  const unique = [...new Set(tokens)];
+  const sender =
+    send || ((message) => messagingProvider().sendEachForMulticast(message));
+  const deadTokens = [];
+
+  for (let i = 0; i < unique.length; i += MAX_TOKENS) {
+    const chunk = unique.slice(i, i + MAX_TOKENS);
+    const response = await sender({ tokens: chunk, data: payload });
+    const responses = Array.isArray(response?.responses)
+      ? response.responses
+      : [];
+    responses.forEach((result, index) => {
+      const token = chunk[index];
+      if (
+        token !== undefined &&
+        result &&
+        result.success !== true &&
+        isDeadTokenError(result.error)
+      ) {
+        deadTokens.push(token);
+      }
+    });
+  }
+
+  return pruneDeadTokens(deadTokens);
 }
 
 module.exports = {
@@ -40,4 +102,6 @@ module.exports = {
   __setMessagingProvider,
   __setFirestoreProvider,
   __resetProviders,
+  MAX_TOKENS,
+  DEAD_TOKEN_CODES,
 };
