@@ -9,7 +9,7 @@
 // enforced inside meetingService, never from a body-supplied teacher id.
 
 const express = require('express');
-const { createMeeting } = require('../services/meetingService');
+const { createMeeting, setStatus } = require('../services/meetingService');
 
 function createTeacherRouter() {
   const router = express.Router();
@@ -19,6 +19,19 @@ function createTeacherRouter() {
     try {
       const meeting = await createMeeting(req.user.uid, req.body ?? {});
       res.status(200).json(meeting);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // PATCH /api/teacher/meetings/:meetingId/status — only the locked statuses
+  // are accepted. Ownership/role is checked in the service with req.user;
+  // the status value itself always comes from the server-side whitelist.
+  router.patch('/meetings/:meetingId/status', async (req, res, next) => {
+    try {
+      const status = req.body?.status;
+      const result = await setStatus(req.params.meetingId, status, undefined, req.user);
+      res.status(200).json(result);
     } catch (err) {
       next(err);
     }

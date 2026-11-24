@@ -11,6 +11,7 @@ const { authenticate, requireRole, errorHandler } = require('./src/middleware');
 const { createAuthRouter } = require('./src/routes/authRoutes');
 const { createAdminRouter } = require('./src/routes/adminRoutes');
 const { createTeacherRouter } = require('./src/routes/teacherRoutes');
+const { createMeetingRouter } = require('./src/routes/meetingRoutes');
 
 function createApp() {
   const app = express();
@@ -36,6 +37,11 @@ function createApp() {
   // mount is role-relative /teacher to avoid a doubled /api (D-01, 02-01
   // proven pattern). Class ownership is checked in meetingService.
   app.use('/teacher', requireRole(['teacher', 'admin']), createTeacherRouter());
+
+  // Meetings group: no mount-time role guard — both teachers and students are
+  // legitimate callers, so meetingService.getJoinInfo performs the per-class
+  // ownership / student_ids membership check from the verified token (T-02-11).
+  app.use('/meetings', createMeetingRouter());
 
   app.use(errorHandler);
   return app;

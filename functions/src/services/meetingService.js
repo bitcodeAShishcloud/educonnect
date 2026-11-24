@@ -17,6 +17,8 @@ const { ApiError } = require('../middleware');
 const { generateJitsiRoomName } = require('../utils/roomName');
 
 const JITSI_BASE_URL = 'https://meet.jit.si';
+// Locked status values (meetings schema in PROJECT.md). Nothing else is accepted.
+const LOCKED_STATUSES = Object.freeze(['scheduled', 'ongoing', 'ended']);
 
 // Injectable seams. Production resolves lazily; tests replace both without
 // touching FCM or credentials.
@@ -122,10 +124,95 @@ async function createMeeting(teacherUid, input, notifierOverride) {
   return meeting;
 }
 
+// Join info is the room secret plus a direct join URL. It is released only
+// after a role check AND a class-membership check (T-02-11). `role` is supplied
+// by the caller from req.user (the verified token) — it is never read from a
+// request body, and an absent/unknown role fails closed with 403.
+async function getJoinInfo(uid, meetingId, role) {
+  const db = firestoreProvider();
+  const meetingSnap = await db.collection('meetings').doc(meetingId).get();
+  if (!meetingSnap.exists) {
+    throw new ApiError('NOT_FOUND', 404, 'meeting not found');
+  }
+  const meeting = meetingSnap.data();
+
+  const classSnap = await db.collection('classes').doc(meeting.class_id).get();
+  if (!classSnap.exists) {
+    throw new ApiError('NOT_FOUND', 404, 'class not found');
+  }
+  const classDoc = classSnap.data();
+  const isOwner =
+    classDoc.teacher_id === uid && (role === 'teacher' || role === 'admin');
+  const isMemberStudent =
+    role === 'student' &&
+    Array.isArray(classDoc.student_ids) &&
+    classDoc.student_ids.includes(uid);
+  if (!isOwner && !isMemberStudent) {
+    throw new ApiError('FORBIDDEN', 403, 'not a member of this meeting');
+  }
+
+  return {
+    meeting_id: meeting.meeting_id,
+    class_id: meeting.class_id,
+    title: meeting.title,
+    status: meeting.status,
+    scheduled_time: meeting.scheduled_time,
+    jitsi_room_name: meeting.jitsi_room_name,
+    join_url: buildJoinUrl(meeting.jitsi_room_name),
+  };
+}
+
+// Status transitions are restricted to the three locked values. The write
+// commits first; only then is the notifier called (never inside a transaction),
+// so a Firestore retry cannot double-send (T-02-12). `actor` is optional and,
+// when supplied from req.user, enforces that a teacher may only change a
+// meeting they own while an admin may change any meeting.
+async function setStatus(meetingId, status, notifierOverride, actor) {
+  if (!LOCKED_STATUSES.includes(status)) {
+    throw new ApiError(
+      'INVALID_STATUS',
+      422,
+      `invalid status '${status}'; allowed statuses: ${LOCKED_STATUSES.join(', ')}`
+    );
+  }
+
+  const db = firestoreProvider();
+  const ref = db.collection('meetings').doc(meetingId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new ApiError('NOT_FOUND', 404, 'meeting not found');
+  }
+  const meeting = snap.data();
+  if (
+    actor &&
+    actor.role !== 'admin' &&
+    actor.uid !== meeting.teacher_id
+  ) {
+    throw new ApiError('FORBIDDEN', 403, 'only the class teacher may change meeting status');
+  }
+
+  await ref.update({ status });
+
+  const notify = notifierOverride || resolveNotifier();
+  await notify(meeting.class_id, {
+    kind: 'meeting-status',
+    classId: meeting.class_id,
+    meetingId,
+    status,
+    roomName: meeting.jitsi_room_name,
+    joinUrl: buildJoinUrl(meeting.jitsi_room_name),
+  });
+
+  return { meeting_id: meetingId, status };
+}
+
 module.exports = {
   createMeeting,
+  getJoinInfo,
+  setStatus,
   buildJoinUrl,
   JITSI_BASE_URL,
+  LOCKED_STATUSES,
   __setFirestoreProvider,
   __setNotifierProvider,
   __resetProviders,
