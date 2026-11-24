@@ -19,7 +19,7 @@ Install on your own machine before starting:
 | Tool | Target version | Purpose |
 |------|----------------|---------|
 | Flutter SDK (stable) | **3.50.0** (Dart **3.14.0**) | Six-target scaffold and builds |
-| Node.js | **22** | Functions deploy runtime (`functions/package.json` `engines.node`) |
+| Node.js | **24** (Gen 2 only) | Functions deploy runtime (`functions/package.json` `engines.node`); needs `firebase-tools >= 14.26.0` (pinned 15.37.0) |
 | Firebase CLI (`firebase-tools`) | **15.37.0** | `firebase init`, emulators, deploy |
 | FlutterFire CLI | via `dart pub global activate flutterfire_cli` | Generates `lib/firebase_options.dart` |
 | npm | current | Installs pinned Functions dependencies |
@@ -130,7 +130,10 @@ npm --prefix functions test
 ```
 
 `functions/package.json` pins exact versions (`cors` 2.8.6, `express` 5.3.0, `firebase-admin`
-14.5.1, `firebase-functions` 7.4.0) and `engines.node = "22"`.
+14.5.1, `firebase-functions` 7.4.0) and `engines.node = "24"` (Gen 2 only). Node 24 is required
+because the resolved `@firebase/database` / `@firebase/database-compat` transitive dependencies
+declare `node >= 24.12.0`; `functions/.npmrc` sets `engine-strict=true` so a runtime mismatch
+fails at install time instead of warning.
 
 ## 9. Emulator-first workflow
 

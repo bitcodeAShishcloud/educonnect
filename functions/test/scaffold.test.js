@@ -17,10 +17,19 @@ const indexSource = fs.readFileSync(indexPath, 'utf8');
 
 test('package.json pins the Gen 2 deploy contract', () => {
   assert.equal(pkg.name, 'functions');
-  assert.equal(pkg.engines.node, '22');
+  assert.equal(pkg.engines.node, '24');
   assert.equal(pkg.main, 'index.js');
   assert.equal(pkg.scripts.test, 'node --test test/*.test.js');
   assert.equal(pkg.scripts.serve, 'firebase emulators:start --only functions');
+});
+
+test('npm install fails fast on a Node engine mismatch', () => {
+  const npmrc = fs.readFileSync(path.join(FUNCTIONS_DIR, '.npmrc'), 'utf8');
+  assert.match(
+    npmrc,
+    /^engine-strict\s*=\s*true\s*$/m,
+    'functions/.npmrc must set engine-strict=true so engine mismatches fail at install'
+  );
 });
 
 test('dependencies are exact registry-verified pins (no caret, no latest_version)', () => {

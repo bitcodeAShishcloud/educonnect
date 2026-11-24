@@ -3,7 +3,7 @@
   "description": "EduConnect Gen 2 Cloud Functions — Express-style skeleton. Routes and RBAC middleware are added in Phase 2.",
   "private": true,
   "engines": {
-    "node": "22"
+    "node": "24"
   },
   "main": "index.js",
   "scripts": {
