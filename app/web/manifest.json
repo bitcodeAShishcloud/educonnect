@@ -1,0 +1,10 @@
+{
+  "name": "EduConnect",
+  "short_name": "EduConnect",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0d47a1",
+  "description": "PLACEHOLDER PWA manifest — functional PWA wiring (icons, push) is Phase 3 work.",
+  "icons": []
+}

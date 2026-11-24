@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!-- PLACEHOLDER / generator-shape marker — Phase 1 scaffold.
+       Regenerate with: flutter create --platforms=web,android,ios,linux,windows,macos . -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EduConnect</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // The root-served service worker is registered here; Phase 3 installs the
+    // real background push handler. The Phase 1 worker file is inert.
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/firebase-messaging-sw.js');
+      });
+    }
+  </script>
+</body>
+</html>
