@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Project Structure & Firebase Foundation
-status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-11-24T09:08:14.492Z"
+status: verifying
+stopped_at: Completed 01-04-PLAN.md
+last_updated: "2026-11-24T10:37:03.206Z"
 last_activity: 2026-11-24
 last_activity_desc: Phase 1 execution started
-state_head: a7fee18a44859d2cead600fcde6b1fead28f74f9
+state_head: 6f7b5414e66296c1d643af5df7c2d1d8cf7533e2
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 4
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-22)
 
 Phase: 1 (Project Structure & Firebase Foundation) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-24 — Phase 1 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -59,6 +59,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P01 | 2min | 2 tasks | 9 files |
 | Phase 1 P02 | 3min | 3 tasks | 13 files |
 | Phase 1 P03 | 5min | 2 tasks | 4 files |
+| Phase 1 P4 | 46min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,9 @@ Recent decisions affecting current work:
 - [Phase 01]: Phase 1 rules draft stays fail-closed with no exam_keys collection: sanitized exam projection and server-only writes are Phase 2 decisions, final rules are Phase 5
 - [Phase 01]: setClaims.js is merge-safe and ADC-only with a lazy firebase-admin require, so pure helpers are testable with zero installed packages and no credential can be committed
 - [Phase 01]: TDD RED evidence was machine-validated (RED_EVIDENCE_OK) before GREEN; no REFACTOR commit because GREEN was already minimal
+- [Phase 1]: Selected smallest-positive-cap for the documented Cloud Run functions spend cap: configure the smallest positive cap the console accepts with low-threshold alerts below it; exact console minimum unverified here (research A3)
+- [Phase 1]: Preserved all no-hard-cap caveats: alerts notify only, the cap is delayed Preview enforcement, overages are billed, and disabling billing is the only true stop
+- [Phase 1]: Kept the npm install gated by a blocking-human package-legitimacy checkpoint; no install before human approval
 
 ### Pending Todos
 
@@ -103,6 +107,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T09:08:14.398Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-11-24T10:37:03.107Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None
