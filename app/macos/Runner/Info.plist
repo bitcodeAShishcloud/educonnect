@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- PLACEHOLDER / generator-shape marker — Phase 1 scaffold.
+     Regenerate with: flutter create --platforms=web,android,ios,linux,windows,macos .
+     macOS Jitsi embedding uses webview_flutter in Phase 4; native FCM is
+     unavailable on macOS, so the documented Firestore-listener + local-
+     notification fallback applies. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>EduConnect</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.example.educonnect</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+</dict>
+</plist>
