@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Project Structure & Firebase Foundation
 status: executing
-stopped_at: Completed 01-01-PLAN.md
-last_updated: "2026-11-24T08:47:55.352Z"
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-11-24T08:56:50.835Z"
 last_activity: 2026-11-24
 last_activity_desc: Phase 1 execution started
-state_head: 371306b98095744d51dfa7f45e48440c00f672ea
+state_head: 16150f3b894109932d535ba3972693799625b146
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 4
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-22)
 ## Current Position
 
 Phase: 1 (Project Structure & Firebase Foundation) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
 Last activity: 2026-11-24 — Phase 1 execution started
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 01 P01 | 2min | 2 tasks | 9 files |
+| Phase 1 P02 | 3min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -72,6 +73,9 @@ Recent decisions affecting current work:
 - [Phase 01]: Exposed a route-free onRequest(app) boundary with region pin, maxInstances 5 and 256MiB as deliberate $0 guardrails; routes and RBAC middleware deferred to Phase 2
 - [Phase 01]: Used only Node built-ins for tests so the skeleton is provable before any toolchain install or credentials
 - [Phase 01]: Bound CLI config to a single demo-educonnect placeholder alias and excluded credentials via .gitignore while re-including .env.example
+- [Phase 1]: Pinned exact 2026-11-22 registry versions for the Flutter app, correcting cloud_firestore to 7.2.0 and jitsi_meet_flutter_sdk to 13.3.4 from stale STACK.md pins; url_launcher left at any with a Phase 4 re-pin note and flutter_lints omitted rather than guessed
+- [Phase 1]: Committed placeholder-only FirebaseOptions (demo-educonnect / PLACEHOLDER_* values) for all six targets plus a Firebase-free main.dart, so no real credentials can leak under app/
+- [Phase 1]: Committed generator-shape native/web markers carrying the exact flutter create regeneration command; Flutter builds and emulator verification explicitly deferred to a toolchain-equipped host
 
 ### Pending Todos
 
@@ -95,6 +99,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T08:47:55.264Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-11-24T08:56:50.754Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None
