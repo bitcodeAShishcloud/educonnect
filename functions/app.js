@@ -12,6 +12,7 @@ const { createAuthRouter } = require('./src/routes/authRoutes');
 const { createAdminRouter } = require('./src/routes/adminRoutes');
 const { createTeacherRouter } = require('./src/routes/teacherRoutes');
 const { createStudentRouter } = require('./src/routes/studentRoutes');
+const { createExamRouter } = require('./src/routes/examRoutes');
 const { createMeetingRouter } = require('./src/routes/meetingRoutes');
 
 function createApp() {
@@ -44,6 +45,11 @@ function createApp() {
   // mount is role-relative /student (D-01). getExamForStudent enforces class
   // enrollment and the server-time window from the verified token (T-02-16).
   app.use('/student', requireRole(['student']), createStudentRouter());
+
+  // Exam submission group: students only. POST /api/exams/submit is a locked
+  // public URL (D-01). submitExam owns the window check, grading and the
+  // idempotent per-student write; the request body supplies no authority.
+  app.use('/exams', requireRole(['student']), createExamRouter());
 
   // Meetings group: no mount-time role guard — both teachers and students are
   // legitimate callers, so meetingService.getJoinInfo performs the per-class

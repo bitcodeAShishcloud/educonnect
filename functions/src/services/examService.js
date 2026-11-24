@@ -10,9 +10,10 @@
 // - Students are denied all direct `exams` reads by firestore.rules; this
 //   function is their only exam read path. Rules are deliberately unchanged.
 
+const { FieldValue } = require('firebase-admin/firestore');
 const { getFirestore } = require('../config/firebase');
 const { ApiError } = require('../middleware');
-const { toMillis, nowMillis } = require('../utils/time');
+const { toMillis, nowMillis, isWithinWindow } = require('../utils/time');
 
 // Injectable seams. Production resolves lazily; tests replace both without
 // touching Firestore, FCM, or credentials.
@@ -82,9 +83,75 @@ async function getExamForStudent(uid, examId) {
   return projectExam(exam);
 }
 
+// Submit an exam on behalf of an enrolled student. Every authority decision
+// is made here from server state and the injected server clock (T-02-14,
+// T-02-15): no request timestamp, role, or mark is ever consulted.
+//
+// The deterministic document ID and runTransaction give an atomic, retry-safe
+// idempotency contract. The transaction only reads/writes Firestore — no FCM,
+// no logging, no external side effect — so a Firestore retry cannot duplicate
+// anything. An existing submission is replayed as-is (HTTP 200 per D-09).
+async function submitExam(uid, examId, answers) {
+  const db = firestoreProvider();
+  const examRef = db.collection('exams').doc(examId);
+  const submissionId = `${examId}_${uid}`;
+  const submissionRef = db.collection('submissions').doc(submissionId);
+  const now = nowProvider();
+
+  return db.runTransaction(async (transaction) => {
+    const examSnap = await transaction.get(examRef);
+    const existing = await transaction.get(submissionRef);
+
+    // Idempotent replay: one document per exam/student pair, saved grade wins.
+    if (existing.exists) {
+      return existing.data();
+    }
+    if (!examSnap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
+
+    const exam = examSnap.data();
+    const classSnap = await transaction.get(db.collection('classes').doc(exam.class_id));
+    const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+    if (!studentIds.includes(uid)) {
+      throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+    }
+
+    const startMillis = toMillis(exam.start_time);
+    if (!isWithinWindow(now, startMillis, exam.duration_minutes)) {
+      throw new ApiError('OUTSIDE_WINDOW', 422, 'Outside exam window');
+    }
+
+    // Full marks per correct MCQ option, zero otherwise (A8). The correct
+    // answer values come from the server-held exam only; `answers` supplies
+    // neither the key nor the score.
+    const selected = answers ?? {};
+    const marks = (exam.questions ?? []).reduce(
+      (sum, question) =>
+        sum + (selected[question.id] === question.correct_option_index ? question.marks : 0),
+      0
+    );
+
+    const result = {
+      submission_id: submissionId,
+      exam_id: examId,
+      student_id: uid,
+      answers: selected,
+      marks_obtained: marks,
+      auto_submitted: false,
+    };
+    transaction.set(submissionRef, {
+      ...result,
+      submitted_at: FieldValue.serverTimestamp(),
+    });
+    return result;
+  });
+}
+
 module.exports = {
   projectExam,
   getExamForStudent,
+  submitExam,
   __setFirestoreProvider,
   __setNowProvider,
   __resetProviders,
