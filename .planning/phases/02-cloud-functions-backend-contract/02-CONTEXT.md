@@ -25,6 +25,12 @@ Implement the single Gen 2 Express application that owns every authoritative wri
 - [Claims refresh] Q: "How does the client learn a role claim changed?" → Selected: "Claims service returns `role` plus `tokenRefreshRequired: true` after a write; client calls `getIdToken(true)` in Phase 3" — cheap to change: additive response field.
 - [Room naming] Q: "How is `jitsi_room_name` generated?" → Selected: "`crypto.randomBytes(18).toString('base64url')` with an unguessable prefix, generated only in the create-meeting server route" — cheap to change: one helper function.
 
+### Research Open Questions (resolved autonomously — reversible technical choices)
+- [FCM token writes] Q: "Where are device tokens registered/unregistered?" → Selected: "Client-direct Firestore `arrayUnion`/`arrayRemove` under owner-only rules; backend notification service prunes dead tokens via Admin SDK" — cheap to change: client helper and rules update only.
+- [Exam time wire format] Q: "How is `start_time` stored and returned?" → Selected: "Firestore `Timestamp` in storage, epoch milliseconds in API responses for client offset calculation" — cheap to change: one serializer.
+- [Duplicate submission] Q: "What does a repeated submit return?" → Selected: "HTTP 200 replay with the saved grade (idempotent), not 409" — cheap to change: one branch.
+- [Function runtime] Q: "What timeout/concurrency settings are used?" → Selected: "`timeoutSeconds: 60`, default concurrency (80), no `minInstances` to protect the $0 budget" — cheap to change: function options.
+
 ### the agent's Discretion
 
 Internal file layout, test organization, and emulator harness details are at the agent's discretion within the declared route contract.
