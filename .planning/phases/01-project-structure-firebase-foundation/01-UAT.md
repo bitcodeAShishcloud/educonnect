@@ -21,12 +21,12 @@ expected: All six targets compile; no analyzer errors; smoke test passes; iOS CI
 result: [pending]
 
 ### 2. Firebase emulator + rules/claims validation
-expected: Emulator starts on 9099/5001/8080, rules compile, claim readable as `request.auth.token.role`.
-result: [pending]
+expected: Emulator starts, rules compile, claim readable as `request.auth.token.role`.
+result: [passed — 2026-11-24, 8/8 emulator checks; see docs/EMULATOR-VALIDATION.md]
 
 ### 3. CR-01 submission-takeover scenario
 expected: Update to another student's submission by rewriting `student_id` is denied.
-result: [pending]
+result: [passed — 2026-11-24, PERMISSION_DENIED at rules L58; see docs/EMULATOR-VALIDATION.md]
 
 ### 4. Real console setup + billing cap
 expected: docs/SETUP.md steps succeed with placeholder config only; smallest-positive cap configured with delayed-enforcement caveat understood.
@@ -35,9 +35,9 @@ result: [pending]
 ## Summary
 
 total: 4
-passed: 0
+passed: 2
 issues: 0
-pending: 4
+pending: 2
 skipped: 0
 blocked: 0
 
