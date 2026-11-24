@@ -55,7 +55,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Deliberately NO `match /{document=**}` catch-all, NO `if true`, and NO
-    // write path gated only on signedIn(). Fail closed by default.
+    // Deliberately no catch-all document match, no unconditional allow, and no
+    // write path gated only on sign-in. Fail closed by default.
   }
 }
