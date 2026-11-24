@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Cloud Functions Backend Contract
 status: executing
-stopped_at: Completed 02-03-PLAN.md
-last_updated: "2026-11-24T19:17:29.128Z"
+stopped_at: Completed 02-04-PLAN.md
+last_updated: "2026-11-24T19:29:36.883Z"
 last_activity: 2026-11-25
 last_activity_desc: Phase 2 execution started
-state_head: 84661bb6c6fa5966a9b660acc325e8927d37c0d8
+state_head: 2b36db5c99a90c42024299a9163b992a1627021f
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 9
-  completed_plans: 7
+  completed_plans: 8
   percent: 20
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-24)
 ## Current Position
 
 Phase: 2 (Cloud Functions Backend Contract) — EXECUTING
-Plan: 4 of 5
+Plan: 5 of 5
 Status: Ready to execute
 Last activity: 2026-11-25 — Phase 2 execution started
 
@@ -63,6 +63,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 2 P01 | 12min | 2 tasks | 9 files |
 | Phase 02 P02 | 7 min | 2 tasks | 5 files |
 | Phase 02-cloud-functions-backend-contract P03 | 3min | 2 tasks | 3 files |
+| Phase 2 P04 | 7min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -101,6 +102,11 @@ Recent decisions affecting current work:
 - [Phase 02-cloud-functions-backend-contract]: Prune follows ordered responses[] and uses array-contains + FieldValue.arrayRemove for the one dead token, so healthy devices on the same user survive (T-02-07)
 - [Phase 02-cloud-functions-backend-contract]: The sender is injectable with a lazy getMessaging() default; no test imports or invokes a live FCM endpoint or references a credential path
 - [Phase 02-cloud-functions-backend-contract]: notifyClass resolves class.student_ids to user fcm_tokens and calls notify once; a missing class/user contributes no tokens
+- [Phase 2]: Followed the locked 18-byte CSPRNG decision (D-06) over the 24-byte suggestion in PITFALLS.md Pitfall 3; 18 bytes already yield 144 bits and satisfy the plan's regex.
+- [Phase 2]: Client-supplied room-name fields (jitsi_room_name, roomName, room_name) are read nowhere in the service, so no client value can reach Firestore (T-02-09)
+- [Phase 2]: Join authorization uses req.user.role (verified token) plus class ownership or student_ids membership; an absent/unknown role fails closed with 403 (T-02-11)
+- [Phase 2]: Notification fan-out happens after the meeting write resolves and never inside runTransaction, so a retry cannot double-send (T-02-12)
+- [Phase 2]: setStatus gained an optional req.user actor check so a teacher cannot change another teacher's meeting status while an admin still can (Rule 2)
 
 ### Pending Todos
 
@@ -132,6 +138,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T19:17:28.960Z
-Stopped at: Completed 02-03-PLAN.md
+Last session: 2026-11-24T19:29:22.981Z
+Stopped at: Completed 02-04-PLAN.md
 Resume file: None

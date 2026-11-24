@@ -42,7 +42,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **VID-01**: A reusable `JitsiMeetingRoom` widget provides screen share, chat, hand-raise, and audio/video controls
 - [ ] **VID-02**: Live classes are P2P with ZERO server-side video recording or storage
 - [ ] **VID-03**: Web uses the Jitsi IFrame API; macOS uses a webview; Linux/Windows use an external-launch fallback
-- [ ] **VID-04**: Room names are generated server-side and are hard to guess
+- [x] **VID-04**: Room names are generated server-side and are hard to guess
 
 ### Push Notifications
 
@@ -127,7 +127,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | VID-01 | Phase 4 | Pending |
 | VID-02 | Phase 4 | Pending |
 | VID-03 | Phase 4 | Pending |
-| VID-04 | Phase 2 | Pending |
+| VID-04 | Phase 2 | Complete |
 | NOTIF-01 | Phase 3 | Pending |
 | NOTIF-02 | Phase 3 | Pending |
 | NOTIF-03 | Phase 2 | Complete |
