@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Cloud Functions Backend Contract
 status: executing
-stopped_at: Completed 02-02-PLAN.md
-last_updated: "2026-11-24T19:08:31.710Z"
+stopped_at: Completed 02-03-PLAN.md
+last_updated: "2026-11-24T19:17:29.128Z"
 last_activity: 2026-11-25
 last_activity_desc: Phase 2 execution started
-state_head: d2d1102bf98159159bf70804fa582504a4251e0d
+state_head: 84661bb6c6fa5966a9b660acc325e8927d37c0d8
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 9
-  completed_plans: 6
+  completed_plans: 7
   percent: 20
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-24)
 ## Current Position
 
 Phase: 2 (Cloud Functions Backend Contract) — EXECUTING
-Plan: 3 of 5
+Plan: 4 of 5
 Status: Ready to execute
 Last activity: 2026-11-25 — Phase 2 execution started
 
@@ -62,6 +62,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 1 P4 | 46min | 3 tasks | 4 files |
 | Phase 2 P01 | 12min | 2 tasks | 9 files |
 | Phase 02 P02 | 7 min | 2 tasks | 5 files |
+| Phase 02-cloud-functions-backend-contract P03 | 3min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -95,6 +96,11 @@ Recent decisions affecting current work:
 - [Phase 02]: PATCH rejects role/uid/created_at (immutable) and any unknown field with 422; role changes remain exclusively in claimsService.setRole (T-02-18)
 - [Phase 02]: created_at uses FieldValue.serverTimestamp() on every persisted doc; client-supplied time is never accepted
 - [Phase 02]: Dashboard counts use count() aggregation rather than collection scans; a fake-Firestore unit test asserts no unbounded read (T-02-19)
+- [Phase 02-cloud-functions-backend-contract]: 500-token chunks via Set dedupe; 501 unique tokens produce exactly two sender calls (500 + 1) (T-02-05)
+- [Phase 02-cloud-functions-backend-contract]: Dead-token detection matches messaging/registration-token-not-registered, UNREGISTERED and INVALID_ARGUMENT; unrelated failures are never pruned (T-02-08)
+- [Phase 02-cloud-functions-backend-contract]: Prune follows ordered responses[] and uses array-contains + FieldValue.arrayRemove for the one dead token, so healthy devices on the same user survive (T-02-07)
+- [Phase 02-cloud-functions-backend-contract]: The sender is injectable with a lazy getMessaging() default; no test imports or invokes a live FCM endpoint or references a credential path
+- [Phase 02-cloud-functions-backend-contract]: notifyClass resolves class.student_ids to user fcm_tokens and calls notify once; a missing class/user contributes no tokens
 
 ### Pending Todos
 
@@ -126,6 +132,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T19:08:31.550Z
-Stopped at: Completed 02-02-PLAN.md
+Last session: 2026-11-24T19:17:28.960Z
+Stopped at: Completed 02-03-PLAN.md
 Resume file: None
