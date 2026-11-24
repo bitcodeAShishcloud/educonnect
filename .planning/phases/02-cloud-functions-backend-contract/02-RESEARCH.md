@@ -534,23 +534,27 @@ npx --yes firebase-tools@15.37.0 emulators:exec \
 | A9 | No new npm packages are needed; `node:test` suffices | Standard Stack | If a package is later required, run the legitimacy gate first. |
 | A10 | `ec-` prefix is acceptable as the "unguessable prefix" in the locked room-name decision | Code example | Prefix is cosmetic; entropy comes from 18 random bytes. |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All five questions below were resolved before planning. Each carries an inline RESOLVED pointer to the locked CONTEXT.md decision or the recorded COVERAGE.md opt-out; none remain open for the executor.
 
 1. **Who writes `fcm_tokens`?** (ties to A5)
    - What we know: locked decision says "append stable string tokens, dedupe on register, delete only the presenting device's token on logout" [VERIFIED: 02-CONTEXT.md:24]; rules draft allows owner update with a TODO to restrict it to `fcm_tokens` [VERIFIED: firestore.rules:31]; Phase 3 owns the client token lifecycle [VERIFIED: .planning/ROADMAP.md:59-67].
    - What's unclear: whether dedupe/registration should be a backend route or a client `arrayUnion` write.
    - Recommendation: client direct write with `arrayUnion` (idempotent by definition) and `arrayRemove` on logout; Phase 2 notification service owns send-time pruning; Phase 5 rules restrict updates to that field. Confirm with the user at plan time; no new route unless they choose server-side registration.
+    - RESOLVED: client-direct `arrayUnion`/`arrayRemove` writes with backend-owned send/pruning are locked in 02-CONTEXT.md:24 ([Token storage]) and 02-CONTEXT.md:29 ([FCM token writes]); no server-side registration route was chosen. The related revocation opt-out is recorded in COVERAGE.md.
 
 2. **`start_time` representation on the wire and in Firestore** (ties to A2)
    - What we know: schema names the field but not its type [VERIFIED: .planning/PROJECT.md:96]; Phase 4 needs a countdown offset [VERIFIED: .planning/ROADMAP.md:79].
    - What's unclear: Firestore `Timestamp` vs epoch millis vs ISO string in the exam doc and in POST bodies.
    - Recommendation: store `Timestamp`; accept ISO-8601 or millis from the teacher client and convert server-side; return `serverTime` epoch millis plus `start_time` millis so Phase 4 can compute offset. Document the contract in the route handler validation.
+    - RESOLVED: store Firestore `Timestamp`, return epoch millis — locked in 02-CONTEXT.md:30 ([Exam time wire format]); implemented by `toMillis`/`nowMillis` and `projectExam` in Plan 02-05.
 
-3. **Duplicate submission status code** (ties to A3): 200 replay vs 409. Recommendation: 200 replay with the saved grade, since auto-submit and manual submit can race.
+3. **Duplicate submission status code** (ties to A3): 200 replay vs 409. Recommendation: 200 replay with the saved grade, since auto-submit and manual submit can race. RESOLVED: HTTP 200 replay with the saved grade is locked in 02-CONTEXT.md:31 ([Duplicate submission]); implemented by `submitExam` in Plan 02-05.
 
-4. **Explicit function runtime options beyond the Phase 1 three** (ties to A6): add `timeoutSeconds: 60`? Concurrency stays default 80 (1–1000, needs ≥1 CPU; Gen 2's 256 MiB defaults to 1 CPU) [CITED: https://firebase.google.com/docs/functions/manage-functions]. Recommendation: add the timeout as a blast-radius guard; never add `minInstances` on a $0 budget.
+4. **Explicit function runtime options beyond the Phase 1 three** (ties to A6): add `timeoutSeconds: 60`? Concurrency stays default 80 (1–1000, needs ≥1 CPU; Gen 2's 256 MiB defaults to 1 CPU) [CITED: https://firebase.google.com/docs/functions/manage-functions]. Recommendation: add the timeout as a blast-radius guard; never add `minInstances` on a $0 budget. RESOLVED: `timeoutSeconds: 60`, default concurrency and no `minInstances` are locked in 02-CONTEXT.md:32 ([Function runtime]); set once in `functions/index.js` by Plan 02-01 and inherited by every later plan.
 
-5. **Revocation checking:** `verifyIdToken` does not check whether a token was revoked [CITED: https://firebase.google.com/docs/auth/admin/verify-id-tokens]. Recommendation: skip for v1 (no sign-out-everywhere requirement); note in Security Domain.
+5. **Revocation checking:** `verifyIdToken` does not check whether a token was revoked [CITED: https://firebase.google.com/docs/auth/admin/verify-id-tokens]. Recommendation: skip for v1 (no sign-out-everywhere requirement); note in Security Domain. RESOLVED: skip for v1 — the `revokeRefreshTokens` / `check revocation` OPT-OUT is recorded in COVERAGE.md; the stale-token mitigation (`tokenRefreshRequired: true` plus client `getIdToken(true)`) is locked in 02-CONTEXT.md:25.
 
 ## Environment Availability
 
@@ -582,7 +586,7 @@ Probed 2026-11-24 on this machine.
 | ASVS Category | Applies | Standard Control |
 |---------------|---------|------------------|
 | V2 Authentication | Yes | `getAuth().verifyIdToken()` on every route; Bearer token from `Authorization` header; absent/invalid → 401. No custom password handling. |
-| V3 Session Management | Partial | Firebase ID tokens are the only session artefact; claims propagation via `tokenRefreshRequired: true` + client `getIdToken(true)` in Phase 3; revocation check deferred (Open Question 5). |
+| V3 Session Management | Partial | Firebase ID tokens are the only session artefact; claims propagation via `tokenRefreshRequired: true` + client `getIdToken(true)` in Phase 3; revocation check resolved as a v1 opt-out (Open Questions (RESOLVED) Q5; COVERAGE.md). |
 | V4 Access Control | Yes | Role from verified token only; `requireRole` per group; membership checks (`classes.student_ids`, `teacher_id`) before exam/meeting access; `users.role` immutable to clients in rules draft. |
 | V5 Input Validation | Yes | Validate `role` against the exact three values; validate answers map and exam IDs; reject client-supplied time, marks, room names; Express 5 auto-forwards validation errors to the envelope handler. |
 | V6 Cryptography | Yes | `crypto.randomBytes(18).toString('base64url')` for room names; no hand-rolled JWT or signature logic; service-account/ADC only, never committed. |
