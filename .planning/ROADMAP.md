@@ -32,11 +32,11 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   3. A developer can inspect a Firestore rules draft that already mirrors the five specified collections (`users`, `classes`, `meetings`, `exams`, `submissions`).
   4. An operator can read a blunt Blaze note: a budget alert is NOT a spend cap, and a Cloud Run functions spend cap plus `maxInstances`, a 256 MiB memory cap, and emulator-first development are mandatory to honor the $0 constraint.
 **Research flags**: Verify Gen 2 billing/quota specifics and that the Cloud Run spend cap actually governs Functions; confirm the Jitsi dependency decision (mobile SDK only — see Overview).
-**Plans**: 2/4 plans executed
+**Plans**: 3/4 plans executed
 **Wave 1**
 - [x] 01-01-PLAN.md — Functions + root Firebase config spine (pinned Gen 2 skeleton, guardrails, placeholder CLI config)
 - [x] 01-02-PLAN.md — Flutter `/app` six-target scaffold with pinned manifest and placeholder Firebase options
-- [ ] 01-03-PLAN.md — Fail-closed Firestore rules draft and merge-safe custom-claims bootstrap
+- [x] 01-03-PLAN.md — Fail-closed Firestore rules draft and merge-safe custom-claims bootstrap
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 01-04-PLAN.md — Setup + blunt billing guide, spend-cap decision gate, SUS package legitimacy gate
@@ -100,7 +100,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 0. Project Structure & Firebase Foundation | 0/TBD | Not started | - |
-| 1. Cloud Functions Backend Contract | 2/4 | In Progress | - |
+| 1. Cloud Functions Backend Contract | 3/4 | In Progress | - |
 | 2. Flutter Core — Auth, Routing & Push Client | 0/TBD | Not started | - |
 | 3. Feature Verticals — Live Class, Exams & Admin | 0/TBD | Not started | - |
 | 4. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |

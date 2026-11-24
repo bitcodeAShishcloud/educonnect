@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 1
 current_phase_name: Project Structure & Firebase Foundation
 status: executing
-stopped_at: Completed 01-02-PLAN.md
-last_updated: "2026-11-24T08:56:50.835Z"
+stopped_at: Completed 01-03-PLAN.md
+last_updated: "2026-11-24T09:08:14.492Z"
 last_activity: 2026-11-24
 last_activity_desc: Phase 1 execution started
-state_head: 16150f3b894109932d535ba3972693799625b146
+state_head: a7fee18a44859d2cead600fcde6b1fead28f74f9
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 4
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-22)
 ## Current Position
 
 Phase: 1 (Project Structure & Firebase Foundation) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Ready to execute
 Last activity: 2026-11-24 — Phase 1 execution started
 
@@ -58,6 +58,7 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 01 P01 | 2min | 2 tasks | 9 files |
 | Phase 1 P02 | 3min | 3 tasks | 13 files |
+| Phase 1 P03 | 5min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,9 @@ Recent decisions affecting current work:
 - [Phase 1]: Pinned exact 2026-11-22 registry versions for the Flutter app, correcting cloud_firestore to 7.2.0 and jitsi_meet_flutter_sdk to 13.3.4 from stale STACK.md pins; url_launcher left at any with a Phase 4 re-pin note and flutter_lints omitted rather than guessed
 - [Phase 1]: Committed placeholder-only FirebaseOptions (demo-educonnect / PLACEHOLDER_* values) for all six targets plus a Firebase-free main.dart, so no real credentials can leak under app/
 - [Phase 1]: Committed generator-shape native/web markers carrying the exact flutter create regeneration command; Flutter builds and emulator verification explicitly deferred to a toolchain-equipped host
+- [Phase 01]: Phase 1 rules draft stays fail-closed with no exam_keys collection: sanitized exam projection and server-only writes are Phase 2 decisions, final rules are Phase 5
+- [Phase 01]: setClaims.js is merge-safe and ADC-only with a lazy firebase-admin require, so pure helpers are testable with zero installed packages and no credential can be committed
+- [Phase 01]: TDD RED evidence was machine-validated (RED_EVIDENCE_OK) before GREEN; no REFACTOR commit because GREEN was already minimal
 
 ### Pending Todos
 
@@ -99,6 +103,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T08:56:50.754Z
-Stopped at: Completed 01-02-PLAN.md
+Last session: 2026-11-24T09:08:14.398Z
+Stopped at: Completed 01-03-PLAN.md
 Resume file: None
