@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Cloud Functions Backend Contract
 status: executing
-stopped_at: Completed 02-01-PLAN.md
-last_updated: "2026-11-24T18:54:16.917Z"
+stopped_at: Completed 02-02-PLAN.md
+last_updated: "2026-11-24T19:08:31.710Z"
 last_activity: 2026-11-25
 last_activity_desc: Phase 2 execution started
-state_head: 3093e5dd751b3530a0ef54c70698c725d795f229
+state_head: d2d1102bf98159159bf70804fa582504a4251e0d
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 9
-  completed_plans: 5
+  completed_plans: 6
   percent: 20
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-24)
 ## Current Position
 
 Phase: 2 (Cloud Functions Backend Contract) — EXECUTING
-Plan: 2 of 5
+Plan: 3 of 5
 Status: Ready to execute
 Last activity: 2026-11-25 — Phase 2 execution started
 
@@ -61,6 +61,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 1 P03 | 5min | 2 tasks | 4 files |
 | Phase 1 P4 | 46min | 3 tasks | 4 files |
 | Phase 2 P01 | 12min | 2 tasks | 9 files |
+| Phase 02 P02 | 7 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,11 @@ Recent decisions affecting current work:
 - [Phase 2]: requireRole fails closed on a non-locked roles argument instead of granting access
 - [Phase 2]: setRole validates the role before any Auth write and merges existing claims so unrelated claims survive
 - [Phase 2]: TDD cycle for 02-01 is RED then GREEN only; GREEN was minimal so no REFACTOR commit was made
+- [Phase 02]: Internal mount is /admin (not a literal /api/admin): onRequest(api) already supplies /api, so this yields the locked public /api/admin/* URLs without doubling — consistent with the 02-01 empirically proven pattern (D-01)
+- [Phase 02]: POST /users delegates createUser and setRole to services; the route holds no Admin SDK call and never assigns req.user from the body (T-02-17)
+- [Phase 02]: PATCH rejects role/uid/created_at (immutable) and any unknown field with 422; role changes remain exclusively in claimsService.setRole (T-02-18)
+- [Phase 02]: created_at uses FieldValue.serverTimestamp() on every persisted doc; client-supplied time is never accepted
+- [Phase 02]: Dashboard counts use count() aggregation rather than collection scans; a fake-Firestore unit test asserts no unbounded read (T-02-19)
 
 ### Pending Todos
 
@@ -120,6 +126,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T18:54:16.764Z
-Stopped at: Completed 02-01-PLAN.md
+Last session: 2026-11-24T19:08:31.550Z
+Stopped at: Completed 02-02-PLAN.md
 Resume file: None
