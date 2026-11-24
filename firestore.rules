@@ -51,7 +51,12 @@ service cloud.firestore {
 
     match /submissions/{submissionId} {
       allow read: if ownsSubmission(resource) || roleIs('admin') || roleIs('teacher');
-      allow create, update: if ownsSubmission(request.resource);   // TODO Phase 2: marks_obtained server-only
+      allow create: if ownsSubmission(request.resource);
+      // Ownership for an update must be checked against the EXISTING document,
+      // not the post-image: otherwise a caller can set student_id to their own
+      // UID and take over another student's submission. Pin student_id too.
+      allow update: if ownsSubmission(resource)
+                    && request.resource.data.student_id == resource.data.student_id; // TODO Phase 2: marks_obtained server-only
       allow delete: if false;
     }
 

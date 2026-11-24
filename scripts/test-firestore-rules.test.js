@@ -66,8 +66,16 @@ test('users update requires unchanged role; create/delete stay admin-only', () =
 
 test('submissions are owner-scoped on write and readable only by owner/admin/teacher', () => {
   const submissions = collectionBlock('submissions');
-  assert.match(submissions, /ownsSubmission\(request\.resource\)/);
-  assert.match(submissions, /ownsSubmission\(resource\)/);
+  assert.match(submissions, /allow read:\s*if ownsSubmission\(resource\)/);
+  assert.match(submissions, /roleIs\('admin'\)/);
+  assert.match(submissions, /roleIs\('teacher'\)/);
+  // A combined `create, update` grant would check the post-image on update and
+  // let a caller reassign student_id to take over another student's document.
+  assert.match(submissions, /allow create:\s*if ownsSubmission\(request\.resource\)\s*;/);
+  assert.doesNotMatch(submissions, /allow\s+create\s*,\s*update\s*:/);
+  // Update must gate on ownership of the EXISTING document and pin student_id.
+  assert.match(submissions, /allow update:\s*if ownsSubmission\(resource\)/);
+  assert.match(submissions, /request\.resource\.data\.student_id\s*==\s*resource\.data\.student_id/);
   assert.match(submissions, /allow delete:\s*if false\s*;/);
 });
 
