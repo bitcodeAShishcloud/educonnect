@@ -8,7 +8,9 @@
 //
 // Identity and role come ONLY from req.user (verified token). A body `role` is
 // the TARGET's new role under an admin-only write; it is never an authority
-// source for the caller (T-02-17 / T-02-18).
+// source for the caller (T-02-17 / T-02-18). The immutable `role`/`uid` and
+// `created_at` fields can never be patched here; role changes go exclusively
+// through claimsService.setRole on the claims route.
 
 const express = require('express');
 const { ApiError, ALLOWED_ROLES } = require('../middleware');
@@ -16,7 +18,21 @@ const { setRole } = require('../services/claimsService');
 const {
   createAuthUser,
   createUserDocument,
+  createClassDocument,
+  getDocument,
+  listDocuments,
+  updateDocument,
+  deleteDocument,
+  countCollection,
 } = require('../services/firestoreService');
+
+const IMMUTABLE_USER_FIELDS = new Set(['uid', 'role', 'created_at']);
+const MUTABLE_USER_FIELDS = new Set([
+  'name',
+  'email',
+  'fcm_tokens',
+  'assigned_products',
+]);
 
 function createAdminRouter() {
   const router = express.Router();
@@ -46,6 +62,113 @@ function createAdminRouter() {
       await createUserDocument(uid, email, role);
 
       res.status(200).json({ ...claim, email });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/users — empty result is [] (assumption A-PLAT-03-EMPTY).
+  router.get('/users', async (_req, res, next) => {
+    try {
+      res.status(200).json(await listDocuments('users'));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/users/:uid
+  router.get('/users/:uid', async (req, res, next) => {
+    try {
+      const doc = await getDocument('users', req.params.uid);
+      if (!doc) {
+        throw new ApiError('NOT_FOUND', 404, 'user not found');
+      }
+      res.status(200).json(doc);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // PATCH /api/admin/users/:uid — only a whitelist of mutable fields may be
+  // written. Any attempt to change identity or the immutable role is rejected
+  // with 422 (T-02-18); role changes belong only to the claims route.
+  router.patch('/users/:uid', async (req, res, next) => {
+    try {
+      const patch = req.body ?? {};
+      const keys = Object.keys(patch);
+      const immutable = keys.filter((key) => IMMUTABLE_USER_FIELDS.has(key));
+      if (immutable.length > 0) {
+        throw new ApiError(
+          'IMMUTABLE_FIELD',
+          422,
+          `cannot modify immutable field(s): ${immutable.join(', ')}`
+        );
+      }
+      const invalid = keys.filter((key) => !MUTABLE_USER_FIELDS.has(key));
+      if (invalid.length > 0) {
+        throw new ApiError('INVALID_FIELD', 422, `unknown field(s): ${invalid.join(', ')}`);
+      }
+      if (keys.length === 0) {
+        throw new ApiError('EMPTY_UPDATE', 422, 'no updatable fields supplied');
+      }
+      if (!(await getDocument('users', req.params.uid))) {
+        throw new ApiError('NOT_FOUND', 404, 'user not found');
+      }
+      // req.user is never assigned from the request body (T-02-17).
+      await updateDocument('users', req.params.uid, patch);
+      res.status(200).json(await getDocument('users', req.params.uid));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // DELETE /api/admin/users/:uid
+  router.delete('/users/:uid', async (req, res, next) => {
+    try {
+      if (!(await getDocument('users', req.params.uid))) {
+        throw new ApiError('NOT_FOUND', 404, 'user not found');
+      }
+      await deleteDocument('users', req.params.uid);
+      res.status(200).json({ uid: req.params.uid, deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/classes — exact locked classes schema.
+  router.post('/classes', async (req, res, next) => {
+    try {
+      const { class_id, batch_name, teacher_id, student_ids } = req.body ?? {};
+      if (typeof class_id !== 'string' || class_id.length === 0) {
+        throw new ApiError('INVALID_CLASS_ID', 422, 'class_id is required');
+      }
+      if (typeof batch_name !== 'string' || batch_name.length === 0) {
+        throw new ApiError('INVALID_BATCH_NAME', 422, 'batch_name is required');
+      }
+      if (typeof teacher_id !== 'string' || teacher_id.length === 0) {
+        throw new ApiError('INVALID_TEACHER_ID', 422, 'teacher_id is required');
+      }
+      if (!Array.isArray(student_ids) || !student_ids.every((id) => typeof id === 'string')) {
+        throw new ApiError('INVALID_STUDENT_IDS', 422, 'student_ids must be an array of UIDs');
+      }
+
+      await createClassDocument(class_id, batch_name, teacher_id, student_ids);
+      res.status(200).json({ class_id, batch_name, teacher_id, student_ids });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/dashboard — numeric counts via bounded Firestore
+  // aggregations; no document fan-out (T-02-19).
+  router.get('/dashboard', async (_req, res, next) => {
+    try {
+      const [users, meetings, exams] = await Promise.all([
+        countCollection('users'),
+        countCollection('meetings'),
+        countCollection('exams'),
+      ]);
+      res.status(200).json({ users, meetings, exams });
     } catch (err) {
       next(err);
     }

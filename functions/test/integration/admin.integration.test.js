@@ -51,16 +51,32 @@ async function createUserWithRole(label, role) {
   return { uid, email, idToken: signIn.idToken };
 }
 
-function postUsers(idToken, body) {
-  const headers = { 'content-type': 'application/json' };
+function apiRequest(method, path, idToken, body) {
+  const headers = {};
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
   if (idToken !== undefined) {
     headers.Authorization = `Bearer ${idToken}`;
   }
-  return fetch(`${FUNCTION_BASE}/admin/users`, {
-    method: 'POST',
+  return fetch(`${FUNCTION_BASE}${path}`, {
+    method,
     headers,
-    body: JSON.stringify(body),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
+}
+
+function postUsers(idToken, body) {
+  return apiRequest('POST', '/admin/users', idToken, body);
+}
+
+async function createApiUser(adminToken, role = 'student') {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const email = `api-${suffix}@example.test`;
+  const response = await postUsers(adminToken, { email, role });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  return { uid: body.uid, email };
 }
 
 function assertErrorEnvelope(body) {
@@ -147,4 +163,144 @@ test('unauthenticated call to POST /api/admin/users is rejected with 401', async
   });
   assert.equal(response.status, 401);
   assertErrorEnvelope(await response.json());
+});
+
+// --- Task 2 expansion: remaining verbs, class creation, dashboard -----------
+
+test('GET /api/admin/users returns 200 with an array (empty result is [])', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const response = await apiRequest('GET', '/admin/users', admin.idToken);
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray(await response.json()));
+});
+
+test('GET /api/admin/users/:uid returns the persisted user', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const created = await createApiUser(admin.idToken, 'teacher');
+
+  const response = await apiRequest('GET', `/admin/users/${created.uid}`, admin.idToken);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.uid, created.uid);
+  assert.equal(body.role, 'teacher');
+  assert.deepEqual(body.fcm_tokens, []);
+  assert.deepEqual(body.assigned_products, []);
+});
+
+test('PATCH /api/admin/users/:uid updates only whitelisted fields', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const created = await createApiUser(admin.idToken, 'student');
+
+  const response = await apiRequest('PATCH', `/admin/users/${created.uid}`, admin.idToken, {
+    name: 'Updated Name',
+    email: 'updated@example.test',
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.name, 'Updated Name');
+  assert.equal(body.email, 'updated@example.test');
+  assert.equal(body.role, 'student');
+});
+
+test('PATCH rejects immutable role, identity and unknown fields with 422', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const created = await createApiUser(admin.idToken, 'student');
+
+  for (const patch of [
+    { role: 'admin' },
+    { uid: 'ATTACKER' },
+    { callerRole: 'admin', isAdmin: true },
+    { created_at: 'now' },
+  ]) {
+    const response = await apiRequest(
+      'PATCH',
+      `/admin/users/${created.uid}`,
+      admin.idToken,
+      patch
+    );
+    assert.equal(response.status, 422);
+    assertErrorEnvelope(await response.json());
+  }
+  // The immutable role survived every rejected write.
+  const after = await apiRequest('GET', `/admin/users/${created.uid}`, admin.idToken);
+  assert.equal((await after.json()).role, 'student');
+});
+
+test('DELETE /api/admin/users/:uid removes the document', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const created = await createApiUser(admin.idToken, 'student');
+
+  const deleted = await apiRequest('DELETE', `/admin/users/${created.uid}`, admin.idToken);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { uid: created.uid, deleted: true });
+
+  const missing = await apiRequest('GET', `/admin/users/${created.uid}`, admin.idToken);
+  assert.equal(missing.status, 404);
+  assertErrorEnvelope(await missing.json());
+});
+
+test('POST /api/admin/classes persists the exact locked class schema', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const classId = `class-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const payload = {
+    class_id: classId,
+    batch_name: 'Batch A',
+    teacher_id: 'teacher-1',
+    student_ids: ['student-1', 'student-2'],
+  };
+
+  const response = await apiRequest('POST', '/admin/classes', admin.idToken, payload);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), payload);
+
+  const snap = await getFirestore().collection('classes').doc(classId).get();
+  assert.equal(snap.exists, true);
+  const doc = snap.data();
+  assert.deepEqual(Object.keys(doc).sort(), [
+    'batch_name',
+    'class_id',
+    'created_at',
+    'student_ids',
+    'teacher_id',
+  ]);
+  assert.equal(doc.class_id, classId);
+  assert.equal(doc.batch_name, 'Batch A');
+  assert.equal(doc.teacher_id, 'teacher-1');
+  assert.deepEqual(doc.student_ids, ['student-1', 'student-2']);
+  assert.ok(doc.created_at, 'created_at must be set from server time');
+});
+
+test('GET /api/admin/dashboard returns numeric users/meetings/exams counts', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const response = await apiRequest('GET', '/admin/dashboard', admin.idToken);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), ['exams', 'meetings', 'users']);
+  for (const key of ['users', 'meetings', 'exams']) {
+    assert.equal(typeof body[key], 'number', `${key} count must be numeric`);
+    assert.ok(Number.isInteger(body[key]) && body[key] >= 0, `${key} must be a non-negative integer`);
+  }
+});
+
+test('every admin route rejects a student with 403 and an anonymous caller with 401', async () => {
+  const student = await createUserWithRole('student', 'student');
+  const routes = [
+    ['GET', '/admin/users', undefined],
+    ['POST', '/admin/users', { email: 'x@example.test', role: 'teacher' }],
+    ['GET', '/admin/users/some-uid', undefined],
+    ['PATCH', '/admin/users/some-uid', { name: 'x' }],
+    ['DELETE', '/admin/users/some-uid', undefined],
+    ['POST', '/admin/classes', { class_id: 'c', batch_name: 'b', teacher_id: 't', student_ids: [] }],
+    ['GET', '/admin/dashboard', undefined],
+  ];
+
+  for (const [method, path, body] of routes) {
+    const asStudent = await apiRequest(method, path, student.idToken, body);
+    assert.equal(asStudent.status, 403, `${method} ${path} must reject a student`);
+    assertErrorEnvelope(await asStudent.json());
+
+    const asAnon = await apiRequest(method, path, undefined, body);
+    assert.equal(asAnon.status, 401, `${method} ${path} must reject an anonymous caller`);
+    assertErrorEnvelope(await asAnon.json());
+  }
 });

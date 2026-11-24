@@ -3,9 +3,9 @@
 // Shared Admin SDK access for privileged writes. Every handle is resolved
 // lazily through the config accessor from Plan 02-01 (modular firebase-admin
 // 14 subpaths only — never a legacy root-namespace Firestore accessor).
-// Keeping every Admin SDK call in
-// this one injectable service lets the route handlers stay thin and lets the
-// unit tests drive a fake Firestore double with no network or credentials.
+// Keeping every Admin SDK call in this one injectable service lets the route
+// handlers stay thin and lets the unit tests drive a fake Firestore double
+// with no network or credentials.
 
 const { getAuth, getFirestore } = require('../config/firebase');
 const { FieldValue } = require('firebase-admin/firestore');
@@ -84,6 +84,21 @@ async function createUserDocument(uid, email, role) {
   return createDocument('users', uid, buildUserDoc(uid, email, role));
 }
 
+function buildClassDoc(classId, batchName, teacherId, studentIds) {
+  // Exact locked classes schema (PROJECT.md) plus server time.
+  return {
+    class_id: classId,
+    batch_name: batchName,
+    teacher_id: teacherId,
+    student_ids: studentIds,
+    created_at: FieldValue.serverTimestamp(),
+  };
+}
+
+async function createClassDocument(classId, batchName, teacherId, studentIds) {
+  return createDocument('classes', classId, buildClassDoc(classId, batchName, teacherId, studentIds));
+}
+
 module.exports = {
   createAuthUser,
   createDocument,
@@ -94,6 +109,8 @@ module.exports = {
   countCollection,
   buildUserDoc,
   createUserDocument,
+  buildClassDoc,
+  createClassDocument,
   __setFirestoreProvider,
   __resetFirestoreProvider,
 };
