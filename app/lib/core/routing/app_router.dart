@@ -1,5 +1,5 @@
 // Role router (AUTH-02/04, D-02, D-08/A-RESEARCH-A8).
-// A plain Navigator branch — no go_router dependency. The role comes ONLY
+// A plain role branch — no router dependency. The role comes ONLY
 // from the signed claim (passed by AuthGate, or read from roleProvider).
 // Each of the three role branches is wrapped by the shared AdaptiveShell with
 // its own destination list: no cross-role destination is ever constructed.
@@ -143,10 +143,10 @@ class RoleRouter extends ConsumerWidget {
     // Fall back to the provider only when the gate did not pass a role.
     final resolved = role ?? ref.watch(roleProvider).value;
 
-    return Navigator(
-      onGenerateRoute: (_) => MaterialPageRoute<void>(
-        builder: (_) => _destinationFor(resolved),
-      ),
-    );
+    // No navigation stack in Phase 3: rebuild the destination directly from the
+    // current role so a forced claims refresh actually swaps the role shell.
+    // A nested Navigator caches its initial route via onGenerateRoute and would
+    // keep showing the previous role's dashboard after a promotion/demotion.
+    return _destinationFor(resolved);
   }
 }
