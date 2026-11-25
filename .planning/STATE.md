@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 2
 current_phase_name: Cloud Functions Backend Contract
 status: executing
-stopped_at: Completed 02-04-PLAN.md
-last_updated: "2026-11-24T19:29:36.883Z"
+stopped_at: Completed 02-05-PLAN.md
+last_updated: "2026-11-25T01:47:16.000Z"
 last_activity: 2026-11-25
-last_activity_desc: Phase 2 execution started
-state_head: 2b36db5c99a90c42024299a9163b992a1627021f
+last_activity_desc: Phase 2 execution complete
+state_head: c81331bc8fb9dc577671932d1f6cd47ea3f5ff7a
 progress:
   total_phases: 5
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 9
-  completed_plans: 8
-  percent: 20
+  completed_plans: 9
+  percent: 40
 ---
 
 # Project State
@@ -27,12 +27,12 @@ See: .planning/PROJECT.md (updated 2026-11-24)
 
 ## Current Position
 
-Phase: 2 (Cloud Functions Backend Contract) — EXECUTING
-Plan: 5 of 5
-Status: Ready to execute
-Last activity: 2026-11-25 — Phase 2 execution started
+Phase: 2 (Cloud Functions Backend Contract) — COMPLETE
+Plan: 5 of 5 (final plan complete)
+Status: Phase 2 complete — awaiting user go-ahead before Phase 3
+Last activity: 2026-11-25 — exam vertical executed and emulator-verified
 
-Progress: [██░░░░░░░░] 20%
+Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
@@ -64,6 +64,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 02 P02 | 7 min | 2 tasks | 5 files |
 | Phase 02-cloud-functions-backend-contract P03 | 3min | 2 tasks | 3 files |
 | Phase 2 P04 | 7min | 2 tasks | 7 files |
+| Phase 2 P05 | 6h 14m | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -107,6 +108,11 @@ Recent decisions affecting current work:
 - [Phase 2]: Join authorization uses req.user.role (verified token) plus class ownership or student_ids membership; an absent/unknown role fails closed with 403 (T-02-11)
 - [Phase 2]: Notification fan-out happens after the meeting write resolves and never inside runTransaction, so a retry cannot double-send (T-02-12)
 - [Phase 2]: setStatus gained an optional req.user actor check so a teacher cannot change another teacher's meeting status while an admin still can (Rule 2)
+- [Phase 2]: projectExam builds the student response field-by-field so correct_option_index cannot leak; start_time is epoch millis and serverTime comes from Timestamp.now() (D-08, T-02-13)
+- [Phase 2]: getExamForStudent requires published status plus class.student_ids enrollment and server time >= start_time; draft exams return 404
+- [Phase 2]: submitExam computes the inclusive [start, start + duration + 60s] window from an injected server clock inside runTransaction, with deterministic examId_uid and HTTP 200 replay (D-09, T-02-14/15)
+- [Phase 2]: teacher publish checks exams.teacher_id ownership, commits status before notifying with an answer-free data payload, and makes repeat publish a no-op (Rule 2)
+- [Phase 2]: three emulator suites on demo-educonnect prove no answer key reaches a student, one submission document per pair, and owner-only results without FCM or credentials
 
 ### Pending Todos
 
@@ -116,7 +122,7 @@ None yet.
 
 - [Phase 1]: No real Firebase credentials in this environment — Phase 1 delivers setup steps, placeholder config, and scripts only
 - [Phase 2/2]: Blaze budget alert is not a hard cap — verify Cloud Run spend cap governs Functions before relying on $0
-- [Phase 3/5]: Exam answer-key leak and role self-escalation — deny student exam reads, serve sanitized projection, prove via emulator tests
+- [Phase 5]: Role self-escalation final rules remain Phase 5; the exam answer-key leak was resolved and emulator-proven in 02-05 (sanitized projection, raw-body assertions, unchanged deny rule)
 - [Phase 3]: Cached ID tokens cause false denials after promotion — force `getIdToken(true)` + rebuild Riverpod role provider
 - [Phase 4]: Jitsi Web IFrame / desktop webview embedding and public-instance moderator ceiling unverified — spike before promising admit/mute
 - [Phase 1]: Node 24 pinned for Functions (REVIEW-FIX WR-01) — required by firebase-admin 14.5.1 dependency tree; engine-strict=true; verify on a Node 24 host
@@ -138,6 +144,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-24T19:29:22.981Z
-Stopped at: Completed 02-04-PLAN.md
+Last session: 2026-11-25T01:47:16.000Z
+Stopped at: Completed 02-05-PLAN.md
 Resume file: None
