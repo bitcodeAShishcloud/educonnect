@@ -44,7 +44,7 @@ class NotificationService {
   /// and unsupported platforms (Rule 2, Task 3).
   Future<bool> register(String uid) async {
     if (_local != null) {
-      await _local!.start(uid);
+      await _local.start(uid);
       return false;
     }
     return await _platform!.register(uid) != null;
@@ -64,7 +64,7 @@ class NotificationService {
   /// signed-out or switched account cannot keep receiving events.
   Future<void> unregister(String uid) async {
     if (_local != null) {
-      await _local!.stop();
+      await _local.stop();
       return;
     }
     await _platform!.unregister(uid);
