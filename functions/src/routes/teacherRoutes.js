@@ -10,6 +10,7 @@
 
 const express = require('express');
 const { createMeeting, setStatus } = require('../services/meetingService');
+const { createExam, publishExam, listSubmissions } = require('../services/examService');
 
 function createTeacherRouter() {
   const router = express.Router();
@@ -32,6 +33,40 @@ function createTeacherRouter() {
       const status = req.body?.status;
       const result = await setStatus(req.params.meetingId, status, undefined, req.user);
       res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/teacher/exams — create a draft with the full server-held
+  // question set (including correct_option_index). Ownership of the class is
+  // checked in examService from req.user, never from a body field.
+  router.post('/exams', async (req, res, next) => {
+    try {
+      const exam = await createExam(req.user.uid, req.body ?? {});
+      res.status(200).json(exam);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/teacher/exams/:examId/publish — commit status, then push an
+  // answer-free notification to the class through the injected notifier.
+  router.post('/exams/:examId/publish', async (req, res, next) => {
+    try {
+      const result = await publishExam(req.params.examId, undefined, req.user);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/teacher/exams/:examId/submissions — teacher/admin only (mount
+  // guard) and ownership-scoped in the service. Students are rejected with 403.
+  router.get('/exams/:examId/submissions', async (req, res, next) => {
+    try {
+      const submissions = await listSubmissions(req.params.examId, req.user);
+      res.status(200).json(submissions);
     } catch (err) {
       next(err);
     }

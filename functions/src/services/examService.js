@@ -10,7 +10,8 @@
 // - Students are denied all direct `exams` reads by firestore.rules; this
 //   function is their only exam read path. Rules are deliberately unchanged.
 
-const { FieldValue } = require('firebase-admin/firestore');
+const { randomUUID } = require('node:crypto');
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getFirestore } = require('../config/firebase');
 const { ApiError } = require('../middleware');
 const { toMillis, nowMillis, isWithinWindow } = require('../utils/time');
@@ -20,6 +21,9 @@ const { toMillis, nowMillis, isWithinWindow } = require('../utils/time');
 let firestoreProvider = () => getFirestore();
 // Clock seam: production uses server time; unit tests inject a fixed value.
 let nowProvider = () => nowMillis();
+// Notifier seam: production lazily uses the Plan 02 notification service;
+// tests inject a fake and never call FCM.
+let notifierProvider = null;
 
 function __setFirestoreProvider(provider) {
   firestoreProvider = provider;
@@ -29,9 +33,44 @@ function __setNowProvider(provider) {
   nowProvider = provider;
 }
 
+function __setNotifierProvider(provider) {
+  notifierProvider = provider;
+}
+
 function __resetProviders() {
   firestoreProvider = () => getFirestore();
   nowProvider = () => nowMillis();
+  notifierProvider = null;
+}
+
+function resolveNotifier() {
+  if (typeof notifierProvider === 'function') {
+    return notifierProvider;
+  }
+  // Lazy require keeps FCM out of module import and out of tests that inject.
+  return require('./notificationService').notifyClass;
+}
+
+// Teacher-supplied start_time is accepted as a Firestore Timestamp, epoch
+// millis, or ISO string and is always stored as a Timestamp (D-08).
+function toFirestoreTimestamp(value) {
+  if (value && typeof value.toMillis === 'function') {
+    return value;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Timestamp.fromMillis(value);
+  }
+  if (typeof value === 'string') {
+    const millis = Date.parse(value);
+    if (Number.isFinite(millis)) {
+      return Timestamp.fromMillis(millis);
+    }
+  }
+  throw new ApiError(
+    'INVALID_START_TIME',
+    422,
+    'start_time must be a Firestore Timestamp, epoch millis, or ISO string'
+  );
 }
 
 // Build the ONLY student-visible exam shape. Every field is assigned
@@ -148,11 +187,172 @@ async function submitExam(uid, examId, answers) {
   });
 }
 
+// Preserve the full server-held question set (including correct_option_index)
+// while dropping any unknown client field. Validating the index against the
+// options array prevents an ungradeable exam from ever being published.
+function validateQuestions(questions) {
+  if (!Array.isArray(questions) || questions.length === 0) {
+    throw new ApiError('INVALID_QUESTIONS', 422, 'questions must be a non-empty array');
+  }
+  return questions.map((question, index) => {
+    if (!question || typeof question !== 'object') {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} must be an object`);
+    }
+    const { id, question_text: text, options, correct_option_index: answer, marks } = question;
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs an id`);
+    }
+    if (typeof text !== 'string' || text.length === 0) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs question_text`);
+    }
+    if (
+      !Array.isArray(options) ||
+      options.length < 2 ||
+      !options.every((option) => typeof option === 'string')
+    ) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs at least two string options`);
+    }
+    if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} has an invalid correct_option_index`);
+    }
+    if (typeof marks !== 'number' || !Number.isFinite(marks) || marks < 0) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs non-negative marks`);
+    }
+    return {
+      id,
+      question_text: text,
+      options: [...options],
+      correct_option_index: answer,
+      marks,
+    };
+  });
+}
+
+// A teacher may only act on exams they own; an admin may act on any exam.
+// The actor comes from req.user (verified token), never from the request body.
+function assertTeacherOwner(exam, actor) {
+  if (!actor) {
+    return;
+  }
+  if (actor.role === 'admin') {
+    return;
+  }
+  if (actor.role !== 'teacher' || actor.uid !== exam.teacher_id) {
+    throw new ApiError('FORBIDDEN', 403, 'only the exam teacher may do this');
+  }
+}
+
+// Create an exam as a draft for a class the caller owns. Answer values remain
+// server-held in Firestore; the student projection never exposes them.
+async function createExam(teacherUid, input) {
+  const body = input ?? {};
+  const {
+    class_id: classId,
+    title,
+    duration_minutes: durationMinutes,
+    total_marks: totalMarks,
+  } = body;
+
+  if (typeof classId !== 'string' || classId.length === 0) {
+    throw new ApiError('INVALID_CLASS_ID', 422, 'class_id is required');
+  }
+  if (typeof title !== 'string' || title.length === 0) {
+    throw new ApiError('INVALID_TITLE', 422, 'title is required');
+  }
+  if (
+    typeof durationMinutes !== 'number' ||
+    !Number.isFinite(durationMinutes) ||
+    durationMinutes <= 0
+  ) {
+    throw new ApiError('INVALID_DURATION', 422, 'duration_minutes must be a positive number');
+  }
+  if (typeof totalMarks !== 'number' || !Number.isFinite(totalMarks) || totalMarks < 0) {
+    throw new ApiError('INVALID_TOTAL_MARKS', 422, 'total_marks must be a non-negative number');
+  }
+  const startTime = toFirestoreTimestamp(body.start_time);
+  const questions = validateQuestions(body.questions);
+
+  const db = firestoreProvider();
+  const classSnap = await db.collection('classes').doc(classId).get();
+  if (!classSnap.exists) {
+    throw new ApiError('NOT_FOUND', 404, 'class not found');
+  }
+  if (classSnap.data()?.teacher_id !== teacherUid) {
+    throw new ApiError('FORBIDDEN', 403, 'only the class teacher may create an exam');
+  }
+
+  const exam = {
+    exam_id: randomUUID(),
+    class_id: classId,
+    teacher_id: teacherUid,
+    title,
+    start_time: startTime,
+    duration_minutes: durationMinutes,
+    total_marks: totalMarks,
+    questions,
+    status: 'draft',
+  };
+  await db.collection('exams').doc(exam.exam_id).set(exam);
+  return exam;
+}
+
+// Publish commits the status change FIRST, then calls the injected notifier
+// with a data-only payload carrying the exam ID — never answer data, and never
+// from inside a transaction (T-02-SC / Pitfall 4). Re-publishing is a no-op so a
+// double click cannot send the class two pushes.
+async function publishExam(examId, notifierOverride, actor) {
+  const db = firestoreProvider();
+  const ref = db.collection('exams').doc(examId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new ApiError('NOT_FOUND', 404, 'exam not found');
+  }
+  const exam = snap.data();
+  assertTeacherOwner(exam, actor);
+
+  if (exam.status === 'published') {
+    return { exam_id: examId, status: 'published' };
+  }
+
+  await ref.update({ status: 'published' });
+
+  const notify = notifierOverride || resolveNotifier();
+  await notify(exam.class_id, {
+    kind: 'exam-published',
+    classId: exam.class_id,
+    examId,
+  });
+
+  return { exam_id: examId, status: 'published' };
+}
+
+// Results are ordered by submitted_at descending (A-PLAT-03-ORDER) and scoped
+// to exams the calling teacher owns.
+async function listSubmissions(examId, actor) {
+  const db = firestoreProvider();
+  const examSnap = await db.collection('exams').doc(examId).get();
+  if (!examSnap.exists) {
+    throw new ApiError('NOT_FOUND', 404, 'exam not found');
+  }
+  assertTeacherOwner(examSnap.data(), actor);
+
+  const snap = await db
+    .collection('submissions')
+    .where('exam_id', '==', examId)
+    .orderBy('submitted_at', 'desc')
+    .get();
+  return snap.docs.map((doc) => doc.data());
+}
+
 module.exports = {
   projectExam,
   getExamForStudent,
   submitExam,
+  createExam,
+  publishExam,
+  listSubmissions,
   __setFirestoreProvider,
   __setNowProvider,
+  __setNotifierProvider,
   __resetProviders,
 };
