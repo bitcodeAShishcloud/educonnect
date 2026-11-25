@@ -1,13 +1,13 @@
 // Top-level auth gate (AUTH-01/02, D-02).
 // Exactly three terminal states: unknown, signedOut, signedIn. Role resolution
 // pending is folded into `unknown` so the 40dp indicator covers both Firebase
-// bootstrap and claim decoding.
+// bootstrap and claim decoding. The signed-in branch delegates to RoleRouter.
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/routing/app_router.dart';
 import '../../features/auth/sign_in_screen.dart';
-import '../../features/dashboard/student_dashboard.dart';
 import 'auth_providers.dart';
 
 enum AuthStatus { unknown, signedOut, signedIn }
@@ -47,9 +47,7 @@ class AuthGate extends ConsumerWidget {
         // rather than guessing a role or flashing another role's view.
         final resolved = role.value;
         if (resolved == null) return _pending();
-        // Tracer slice: this is the only dashboard that exists until Task 2,
-        // which wires the plain Navigator RoleRouter into this branch.
-        return StudentDashboard(role: resolved);
+        return RoleRouter(role: resolved);
     }
   }
 }

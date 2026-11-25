@@ -3,6 +3,8 @@
 // in Phase 4; until then the shared empty-state copy is shown (D-09).
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/empty_state.dart';
+
 class StudentDashboard extends StatelessWidget {
   /// The role decoded from the signed claim. Display only — never authority.
   final String role;
@@ -31,29 +33,7 @@ class StudentDashboard extends StatelessWidget {
           ),
         ];
 
-        const body = Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(Icons.inbox_outlined, size: 48),
-                SizedBox(height: 24),
-                Text(
-                  'Nothing here yet',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 16),
-                Text(
-                  "Your classes, meetings, and exams will appear here once they're set up. Check back soon.",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-        );
+        const body = EmptyState();
 
         final title = Text(
           'Student · $role',
