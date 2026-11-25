@@ -23,7 +23,11 @@ class NotificationService {
   bool get isSupported => pushSupportedOnPlatform;
 
   /// Register this device's token for [uid] (Web VAPID, native mobile token).
-  Future<void> register(String uid) => _platform.register(uid);
+  /// Returns `true` only when a token was obtained and written; `false` covers
+  /// denied permission, a missing VAPID key and unsupported platforms, so the
+  /// permission UI can show an accurate non-blocking note (Rule 2, Task 3).
+  Future<bool> register(String uid) async =>
+      await _platform.register(uid) != null;
 
   /// Remove the exact presenting token for [uid]; never clear the whole array.
   Future<void> unregister(String uid) => _platform.unregister(uid);
