@@ -16,7 +16,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 
 - [x] **Phase 1: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails (completed 2026-11-24)
 - [x] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic (completed 2026-11-25)
-- [ ] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest
+- [x] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest (completed 2026-11-25)
 - [ ] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers
 - [ ] **Phase 5: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets
 
@@ -70,7 +70,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   4. On login the app requests permission, registers an FCM token (VAPID on Web), and appends it to `fcm_tokens`; on logout only the current device's token is removed.
   5. On Web, an installable PWA (`manifest.json` + root-served `firebase-messaging-sw.js`) shows a foreground `onMessage` toast and supports iOS 16.4+ Home-Screen push; desktop uses Firestore listeners + local notifications with the native-push limitation stated in-app.
 **Research flags**: Claims-propagation refresh lands here (`getIdToken(true)` + Riverpod role-provider rebuild after provisioning); smoke-test web push/VAPID end-to-end.
-**Plans**: 4/4 plans executed
+**Plans**: 4/4 plans complete
 - [x] 03-01-PLAN.md — Firebase bootstrap, Riverpod auth/role spine, three role-gated Navigator dashboards, Material 3 theme
 - [x] 03-02-PLAN.md — Foreground claims refresh, flag-only response hook, adaptive Material 3 shell at 600/840dp
 - [x] 03-03-PLAN.md
@@ -110,6 +110,6 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 |-------|----------------|--------|-----------|
 | 1. Project Structure & Firebase Foundation | 4/4 | Complete    | 2026-11-24 |
 | 2. Cloud Functions Backend Contract | 5/5 | Complete | 2026-11-25 |
-| 3. Flutter Core — Auth, Routing & Push Client | 4/4 | In Progress | - |
+| 3. Flutter Core — Auth, Routing & Push Client | 4/4 | Complete    | 2026-11-25 |
 | 4. Feature Verticals — Live Class, Exams & Admin | 0/TBD | Not started | - |
 | 5. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |
