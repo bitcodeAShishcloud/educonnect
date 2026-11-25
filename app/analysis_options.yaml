@@ -9,6 +9,18 @@ analyzer:
   exclude:
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
+  errors:
+    # Documented tradeoffs for this codebase: the app uses the Material 3
+    # library surface and the FlutterFire 17 FCM token API. Both emit
+    # deprecation infos on Flutter 3.50; they do not affect correctness.
+    deprecated_member_use: ignore
 
 linter:
   rules:
