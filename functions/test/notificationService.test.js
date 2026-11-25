@@ -89,11 +89,10 @@ test('notify deduplicates tokens and sends two chunks of 500 and 1', async () =>
 });
 
 test('notify prunes only dead-token codes in input order', async () => {
-  const tokens = ['ok-1', 'dead-1', 'ok-2', 'dead-2', 'dead-3'];
+  const tokens = ['ok-1', 'dead-1', 'ok-2', 'dead-2'];
   const deadCodes = {
     'dead-1': 'messaging/registration-token-not-registered',
-    'dead-2': 'UNREGISTERED',
-    'dead-3': 'INVALID_ARGUMENT',
+    'dead-2': 'messaging/invalid-registration-token',
   };
   let calls = 0;
   const fakeSend = async (message) => {
@@ -115,11 +114,11 @@ test('notify prunes only dead-token codes in input order', async () => {
     assert.equal(calls, 1);
     assert.deepEqual(
       pruneUpdates.map((update) => update.token),
-      ['dead-1', 'dead-2', 'dead-3']
+      ['dead-1', 'dead-2']
     );
     assert.deepEqual(
       pruned.map((entry) => entry.token),
-      ['dead-1', 'dead-2', 'dead-3']
+      ['dead-1', 'dead-2']
     );
     for (const update of pruneUpdates) {
       assert.equal(update.uid, 'user-a');
@@ -138,13 +137,17 @@ test('notify prunes only dead-token codes in input order', async () => {
 });
 
 test('notify ignores unrelated send failures', async () => {
-  const tokens = ['ok-1', 'quota-failed'];
+  const tokens = ['ok-1', 'quota-failed', 'shape-failed'];
   const fakeSend = async (message) => ({
-    responses: message.tokens.map((token) =>
-      token === 'quota-failed'
-        ? failedResult('messaging/quota-exceeded')
-        : okResult()
-    ),
+    responses: message.tokens.map((token) => {
+      if (token === 'quota-failed') {
+        return failedResult('messaging/quota-exceeded');
+      }
+      if (token === 'shape-failed') {
+        return failedResult('messaging/invalid-argument');
+      }
+      return okResult();
+    }),
   });
   const { db, pruneUpdates } = fakeFirestore({
     'user-a': { fcm_tokens: tokens },

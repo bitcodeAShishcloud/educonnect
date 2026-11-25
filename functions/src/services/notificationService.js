@@ -9,10 +9,12 @@ const { getMessaging, getFirestore } = require('../config/firebase');
 const { FieldValue } = require('firebase-admin/firestore');
 
 const MAX_TOKENS = 500;
+// Verified against firebase-admin 14: FirebaseMessagingError.code is always a
+// lowercase `messaging/<code>` string. The uppercase/underscore literals never
+// matched, and a substring match would over-prune on unrelated errors (WR-05).
 const DEAD_TOKEN_CODES = Object.freeze([
   'messaging/registration-token-not-registered',
-  'UNREGISTERED',
-  'INVALID_ARGUMENT',
+  'messaging/invalid-registration-token',
 ]);
 
 // Production defaults resolve lazily through the config accessor. Importing
@@ -33,14 +35,12 @@ function __resetProviders() {
   firestoreProvider = () => getFirestore();
 }
 
-// Dead-token codes are matched exactly or as a substring of the SDK error
-// code, so a namespaced variant (e.g. messaging/UNREGISTERED) is still caught
-// while unrelated failures such as quota-exceeded are never pruned (T-02-08).
+// Exact match only: unrelated failures such as messaging/quota-exceeded and
+// messaging/invalid-argument (a message-shape error, not a dead device) must
+// never prune a healthy registration token (T-02-08, WR-05).
 function isDeadTokenError(error) {
   const code = typeof error?.code === 'string' ? error.code : '';
-  return DEAD_TOKEN_CODES.some(
-    (dead) => code === dead || code.includes(dead)
-  );
+  return DEAD_TOKEN_CODES.includes(code);
 }
 
 // Prune by exact token, never by clearing the array. The array-contains
