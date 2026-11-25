@@ -17,6 +17,7 @@ const { ApiError, ALLOWED_ROLES } = require('../middleware');
 const { setRole } = require('../services/claimsService');
 const {
   createAuthUser,
+  deleteAuthUser,
   createUserDocument,
   createClassDocument,
   getDocument,
@@ -128,6 +129,10 @@ function createAdminRouter() {
       if (!(await getDocument('users', req.params.uid))) {
         throw new ApiError('NOT_FOUND', 404, 'user not found');
       }
+      // Revoke the credential FIRST: an orphaned doc is safer than a live
+      // Auth account whose role-bearing token survives the delete (CR-01).
+      // Any failure propagates through next(err) — no misleading success.
+      await deleteAuthUser(req.params.uid);
       await deleteDocument('users', req.params.uid);
       res.status(200).json({ uid: req.params.uid, deleted: true });
     } catch (err) {

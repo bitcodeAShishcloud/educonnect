@@ -32,6 +32,13 @@ async function createAuthUser(email) {
   return getAuth().createUser({ email });
 }
 
+// Deleting a user must revoke the credential, not just the Firestore doc.
+// `deleteUser` throws auth/user-not-found if the account is already gone; the
+// caller treats that as a failure so deletion fails closed.
+async function deleteAuthUser(uid) {
+  await getAuth().deleteUser(uid);
+}
+
 // --- Firestore document helpers (all document-level, no collection scans) --
 
 async function createDocument(collection, docId, data) {
@@ -101,6 +108,7 @@ async function createClassDocument(classId, batchName, teacherId, studentIds) {
 
 module.exports = {
   createAuthUser,
+  deleteAuthUser,
   createDocument,
   getDocument,
   listDocuments,

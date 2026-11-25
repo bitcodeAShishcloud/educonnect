@@ -226,7 +226,7 @@ test('PATCH rejects immutable role, identity and unknown fields with 422', async
   assert.equal((await after.json()).role, 'student');
 });
 
-test('DELETE /api/admin/users/:uid removes the document', async () => {
+test('DELETE /api/admin/users/:uid removes the document and revokes the Auth account', async () => {
   const admin = await createUserWithRole('admin', 'admin');
   const created = await createApiUser(admin.idToken, 'student');
 
@@ -237,6 +237,12 @@ test('DELETE /api/admin/users/:uid removes the document', async () => {
   const missing = await apiRequest('GET', `/admin/users/${created.uid}`, admin.idToken);
   assert.equal(missing.status, 404);
   assertErrorEnvelope(await missing.json());
+
+  // The credential is gone too: no role-bearing token can be minted again.
+  await assert.rejects(
+    () => getAuth().getUser(created.uid),
+    (err) => err.code === 'auth/user-not-found'
+  );
 });
 
 test('POST /api/admin/classes persists the exact locked class schema', async () => {
