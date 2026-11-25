@@ -1,7 +1,8 @@
 ---
 phase: "3"
 slug: "flutter-core-auth-routing-push-client"
-status: draft
+status: approved
+reviewed_at: 2026-11-25T02:27:33Z
 shadcn_initialized: false
 preset: none
 created: "2026-11-25"
