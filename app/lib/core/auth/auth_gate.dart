@@ -2,10 +2,15 @@
 // Exactly three terminal states: unknown, signedOut, signedIn. Role resolution
 // pending is folded into `unknown` so the 40dp indicator covers both Firebase
 // bootstrap and claim decoding. The signed-in branch delegates to RoleRouter.
+// FCM token lifecycle (03-03): sign-in registers the presenting device token,
+// sign-out removes that exact token; both go through the notification facade.
+import 'dart:async' show unawaited;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/notifications/notification_service.dart';
 import '../../core/routing/app_router.dart';
 import '../../features/auth/sign_in_screen.dart';
 import 'auth_providers.dart';
@@ -36,6 +41,26 @@ class AuthGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authStateProvider);
     final role = ref.watch(roleProvider);
+
+    // Token lifecycle follows auth transitions, not UI rebuilds. The exact
+    // presenting token is removed on sign-out (and on account switch) using the
+    // uid captured from the previous stream value — never by clearing the array
+    // (NOTIF-02, T-03-08). A repeated value for the same uid is a no-op.
+    ref.listen<AsyncValue<User?>>(authStateProvider, (previous, next) {
+      final previousUser = previous?.value;
+      final user = next.value;
+      if (user == null) {
+        if (previousUser != null) {
+          unawaited(notificationService.unregister(previousUser.uid));
+        }
+        return;
+      }
+      if (previousUser?.uid == user.uid) return;
+      if (previousUser != null) {
+        unawaited(notificationService.unregister(previousUser.uid));
+      }
+      unawaited(notificationService.register(user.uid));
+    });
 
     switch (_statusOf(auth)) {
       case AuthStatus.unknown:
