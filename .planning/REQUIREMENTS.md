@@ -46,11 +46,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Push Notifications
 
-- [ ] **NOTIF-01**: On login the app requests permission, generates an FCM token (VAPID on Web), and appends it to the user's `fcm_tokens` array
-- [ ] **NOTIF-02**: On logout the app removes only the current device's token from Firestore
+- [x] **NOTIF-01**: On login the app requests permission, generates an FCM token (VAPID on Web), and appends it to the user's `fcm_tokens` array
+- [x] **NOTIF-02**: On logout the app removes only the current device's token from Firestore
 - [x] **NOTIF-03**: Backend notification service uses `sendEachForMulticast()` and automatically cleans up invalid/expired tokens from Firestore
 - [ ] **NOTIF-04**: Push triggers fire for (1) product assigned, (2) meeting created/started, (3) exam published
-- [ ] **NOTIF-05**: Web includes `firebase-messaging-sw.js`, a foreground `onMessage` toast, and a PWA manifest with iOS 16.4+ Add-to-Home-Screen push support
+- [x] **NOTIF-05**: Web includes `firebase-messaging-sw.js`, a foreground `onMessage` toast, and a PWA manifest with iOS 16.4+ Add-to-Home-Screen push support
 - [ ] **NOTIF-06**: Desktop uses a Firestore-listener + local-notification fallback, with the native-push limitation documented honestly
 
 ### Exam Integrity (server-authoritative)
@@ -128,11 +128,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | VID-02 | Phase 4 | Pending |
 | VID-03 | Phase 4 | Pending |
 | VID-04 | Phase 2 | Complete |
-| NOTIF-01 | Phase 3 | Pending |
-| NOTIF-02 | Phase 3 | Pending |
+| NOTIF-01 | Phase 3 | Complete |
+| NOTIF-02 | Phase 3 | Complete |
 | NOTIF-03 | Phase 2 | Complete |
 | NOTIF-04 | Phase 4 | Pending |
-| NOTIF-05 | Phase 3 | Pending |
+| NOTIF-05 | Phase 3 | Complete |
 | NOTIF-06 | Phase 3 | Pending |
 | EXAM-01 | Phase 2 | Complete |
 | EXAM-02 | Phase 2 | Complete |

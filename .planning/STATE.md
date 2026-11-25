@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Flutter Core — Auth, Routing & Push Client
 status: executing
-stopped_at: Completed 03-02-PLAN.md; ready for 03-03
-last_updated: "2026-11-25T04:19:57Z"
+stopped_at: Completed 03-03-PLAN.md; next 03-04
+last_updated: "2026-11-25T04:35:05.446Z"
 last_activity: 2026-11-25
-last_activity_desc: Completed 03-02 claims refresh and adaptive shell (tracer + 2 expansion tasks)
-state_head: 306aab93c8571183ad043b2380453be8d8671aa3
+last_activity_desc: Completed 03-03 push client (FCM token lifecycle, PWA worker, permission UX)
+state_head: e13a5f7286f9ca2785a9f4795bc5d30ea236466d
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 13
-  completed_plans: 11
+  completed_plans: 12
   percent: 40
 ---
 
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 3 (Flutter Core — Auth, Routing & Push Client) — EXECUTING
-Plan: 3 of 4 (03-01 and 03-02 complete; next 03-03)
-Status: Executing Phase 3
-Last activity: 2026-11-25 — Completed 03-02 (claims refresh observer, flag-only hook, adaptive 600/840dp shell)
+Plan: 4 of 4 (03-01, 03-02 and 03-03 complete; next 03-04)
+Status: Executing Phase 3 — ready for 03-04
+Last activity: 2026-11-25 — Completed 03-03 (FCM token lifecycle, Web VAPID, foreground toast, installable PWA and permission UX)
 
 Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 11
+- Total plans completed: 12
 - Average duration: — min
 - Total execution time: 0.0 hours
 
@@ -47,7 +47,7 @@ Progress: [████░░░░░░] 40%
 |-------|-------|-------|----------|
 | 1 | 4 | - | - |
 | 2 | 5 | - | - |
-| 3 | 2 | 9min | 4.5min |
+| 3 | 3 | 14min | 4.7min |
 
 **Recent Trend:**
 - Last 5 plans: none
@@ -69,6 +69,7 @@ Progress: [████░░░░░░] 40%
 | Phase 2 P05 | 6h 14m | 3 tasks | 10 files |
 | Phase 3 P01 | 5min | 3 tasks | 12 files |
 | Phase 3 P02 | 4min | 3 tasks | 11 files |
+| Phase 3 P03 | 5 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -123,6 +124,9 @@ Recent decisions affecting current work:
 - [Phase 3 P02]: Foreground resume and the `tokenRefreshRequired` response flag both funnel through `refreshRole(ref)`; the response body's role/uid fields are ignored so a forged response cannot grant a role
 - [Phase 3 P02]: The observer never ends the session and never persists a decoded role; a failed forced fetch still invalidates so no stale privileged role survives
 - [Phase 3 P02]: One AdaptiveShell owns navigation for all roles at the locked 600/840dp breakpoints; dashboards became content-only bodies to avoid duplicate navigation surfaces
+- [Phase 3]: D-03: FCM tokens are written with client-direct arrayUnion and removed with arrayRemove of only the exact presenting token; other devices survive
+- [Phase 3]: D-08: notification permission is requested from a dedicated post-sign-in control, never from the Sign In gesture (iOS 16.4+)
+- [Phase 3]: Web push compat SDK pin is a flagged PLACEHOLDER token replaced at toolchain time; no version string was invented without verification
 
 ### Pending Todos
 
@@ -139,6 +143,7 @@ None yet.
 - [Phase 1]: Firestore emulator proved 8/8 rules/claims checks including CR-01 runtime denial (docs/EMULATOR-VALIDATION.md)
 - [Phase 3 P01]: Flutter/Dart toolchain absent — runtime sign-in, cross-role navigation and widget tests deferred to end-of-phase UAT on a toolchain-equipped host; Riverpod/Flutter API spellings flagged `[ASSUMED]` in research need compilation there
 - [Phase 3 P02]: Flutter/Dart still absent — foreground role propagation, 600/840dp breakpoint visuals and both Wave 0 refresh/adaptive test files are end-of-phase UAT items; the tracer human-check was recorded as UAT, not bypassed
+- Phase 3/03: Web push needs operator-supplied VAPID, four human-supplied PWA icons and a verified compat SDK pin; Flutter/Dart absent so token lifecycle, installability and push delivery are end-of-phase UAT
 
 ## Deferred Items
 
@@ -156,6 +161,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-25T04:19:57Z
-Stopped at: Completed 03-02-PLAN.md (claims refresh observer, flag-only hook, adaptive 600/840dp shell); next 03-03
+Last session: 2026-11-25T04:34:10.023Z
+Stopped at: Completed 03-03-PLAN.md; next 03-04
 Resume file: None

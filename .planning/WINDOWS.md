@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 17
+open_count: 22
 waived_count: 0
 fixed_count: 1
-total_count: 18
-last_updated: 2026-11-25T04:19:57Z
+total_count: 23
+last_updated: 2026-11-25T04:33:44.293Z
 ---
 
 # Broken Windows Ledger
@@ -33,6 +33,11 @@ last_updated: 2026-11-25T04:19:57Z
 | 16 | 3 | unrun-verify | app/test/claims_refresh_test.dart |  | Wave 0 claims-refresh scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file) | open |  | 2026-11-25T04:19:57Z |  |
 | 17 | 3 | unrun-verify | app/test/adaptive_shell_test.dart |  | Wave 0 adaptive-shell scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file) | open |  | 2026-11-25T04:19:57Z |  |
 | 18 | 3 | stub | app/lib/core/routing/adaptive_shell.dart |  | Destination selection updates the highlight only; panes still show shared empty-state copy until Phase 4 | open |  | 2026-11-25T04:19:57Z |  |
+| 19 | 03 | skipped-test | app/test/notification_service_test.dart |  | Wave 0 token-lifecycle cases carry MISSING sentinels; flutter test deferred to a toolchain-equipped host | open |  | 2026-11-25T04:33:43.527Z |  |
+| 20 | 03 | skipped-test | app/test/notification_permission_test.dart |  | Wave 0 granted/denied/Web-unsupported cases carry MISSING sentinels; flutter test deferred to a toolchain-equipped host | open |  | 2026-11-25T04:33:43.728Z |  |
+| 21 | 03 | stub | app/lib/features/dashboard/student_dashboard.dart | 119 | Toast tap affordance is a no-op; detail destination is a Phase 4 screen (NOTF-01 outside Phase 3) | open |  | 2026-11-25T04:33:43.921Z |  |
+| 22 | 03 | stub | app/web/firebase-messaging-sw.js | 12 | Compat SDK version is PLACEHOLDER_PINNED_SDK_VERSION; replace with the verified toolchain-time pin | open |  | 2026-11-25T04:33:44.108Z |  |
+| 23 | 03 | stub | app/web/icons/ |  | Four binary PWA icon assets are human-supplied and absent; installability check deferred | open |  | 2026-11-25T04:33:44.293Z |  |
 
 ````json
 [
@@ -56,10 +61,10 @@ last_updated: 2026-11-25T04:19:57Z
     "file": "app/lib/main.dart",
     "line": null,
     "description": "Renders only SizedBox.shrink(); Phase 3 owns Firebase init, Riverpod wiring and Material 3 shell",
-    "status": "open",
-    "reason": "",
+    "status": "fixed",
+    "reason": "Resolved by 03-01: Firebase.initializeApp + ProviderScope + Material 3 shell replaced the inert scaffold",
     "recorded_at": "2026-11-24T08:56:14.221Z",
-    "resolved_at": null,
+    "resolved_at": "2026-11-25T04:10:03Z",
     "milestone": null
   },
   {
@@ -267,6 +272,71 @@ last_updated: 2026-11-25T04:19:57Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-25T04:19:57Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 19,
+    "kind": "skipped-test",
+    "phase": "03",
+    "file": "app/test/notification_service_test.dart",
+    "line": null,
+    "description": "Wave 0 token-lifecycle cases carry MISSING sentinels; flutter test deferred to a toolchain-equipped host",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:33:43.527Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 20,
+    "kind": "skipped-test",
+    "phase": "03",
+    "file": "app/test/notification_permission_test.dart",
+    "line": null,
+    "description": "Wave 0 granted/denied/Web-unsupported cases carry MISSING sentinels; flutter test deferred to a toolchain-equipped host",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:33:43.728Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 21,
+    "kind": "stub",
+    "phase": "03",
+    "file": "app/lib/features/dashboard/student_dashboard.dart",
+    "line": 119,
+    "description": "Toast tap affordance is a no-op; detail destination is a Phase 4 screen (NOTF-01 outside Phase 3)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:33:43.921Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 22,
+    "kind": "stub",
+    "phase": "03",
+    "file": "app/web/firebase-messaging-sw.js",
+    "line": 12,
+    "description": "Compat SDK version is PLACEHOLDER_PINNED_SDK_VERSION; replace with the verified toolchain-time pin",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:33:44.108Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 23,
+    "kind": "stub",
+    "phase": "03",
+    "file": "app/web/icons/",
+    "line": null,
+    "description": "Four binary PWA icon assets are human-supplied and absent; installability check deferred",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:33:44.293Z",
     "resolved_at": null,
     "milestone": null
   }
