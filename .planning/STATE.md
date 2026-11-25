@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Flutter Core — Auth, Routing & Push Client
 status: executing
-stopped_at: Phase 2 complete, ready to plan Phase 3
-last_updated: "2026-11-25T04:02:52.569Z"
+stopped_at: Completed 03-01-PLAN.md; ready for 03-02
+last_updated: "2026-11-25T04:10:03Z"
 last_activity: 2026-11-25
-last_activity_desc: Phase 2 complete, transitioned to Phase 3
-state_head: c0b113b6da9171c7066d44806b171466f8b6e0ef
+last_activity_desc: Completed 03-01 auth spine (tracer + 2 expansion tasks)
+state_head: e0938af883fdbdcc1efe1b26926e9183b05b5925
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 13
-  completed_plans: 9
+  completed_plans: 10
   percent: 40
 ---
 
@@ -27,17 +27,17 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 
 ## Current Position
 
-Phase: 3 (Flutter Core — Auth, Routing & Push Client) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-11-25 — Phase 2 complete, transitioned to Phase 3
+Phase: 3 (Flutter Core — Auth, Routing & Push Client) — EXECUTING
+Plan: 2 of 4 (03-01 complete; next 03-02)
+Status: Executing Phase 3
+Last activity: 2026-11-25 — Completed 03-01 (auth spine, role router, Material 3 theme)
 
 Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 9
+- Total plans completed: 10
 - Average duration: — min
 - Total execution time: 0.0 hours
 
@@ -47,6 +47,7 @@ Progress: [████░░░░░░] 40%
 |-------|-------|-------|----------|
 | 1 | 4 | - | - |
 | 2 | 5 | - | - |
+| 3 | 1 | 5min | 5min |
 
 **Recent Trend:**
 - Last 5 plans: none
@@ -66,6 +67,7 @@ Progress: [████░░░░░░] 40%
 | Phase 02-cloud-functions-backend-contract P03 | 3min | 2 tasks | 3 files |
 | Phase 2 P04 | 7min | 2 tasks | 7 files |
 | Phase 2 P05 | 6h 14m | 3 tasks | 10 files |
+| Phase 3 P01 | 5min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -114,6 +116,9 @@ Recent decisions affecting current work:
 - [Phase 2]: submitExam computes the inclusive [start, start + duration + 60s] window from an injected server clock inside runTransaction, with deterministic examId_uid and HTTP 200 replay (D-09, T-02-14/15)
 - [Phase 2]: teacher publish checks exams.teacher_id ownership, commits status before notifying with an answer-free data payload, and makes repeat publish a no-op (Rule 2)
 - [Phase 2]: three emulator suites on demo-educonnect prove no answer key reaches a student, one submission document per pair, and owner-only results without FCM or credentials
+- [Phase 3 P01]: Role is decoded only from a forced Firebase ID-token claim and validated against admin/teacher/student; never from a form field or local cache
+- [Phase 3 P01]: Plain Navigator RoleRouter with three separate dashboard widgets and a fail-closed no-role view; no go_router or HTTP client dependency added
+- [Phase 3 P01]: One approved Material 3 AppTheme palette across all roles; role identity comes from content and labels, not color
 
 ### Pending Todos
 
@@ -128,6 +133,7 @@ None yet.
 - [Phase 4]: Jitsi Web IFrame / desktop webview embedding and public-instance moderator ceiling unverified — spike before promising admit/mute
 - [Phase 1]: Node 24 pinned for Functions (REVIEW-FIX WR-01) — required by firebase-admin 14.5.1 dependency tree; engine-strict=true; verify on a Node 24 host
 - [Phase 1]: Firestore emulator proved 8/8 rules/claims checks including CR-01 runtime denial (docs/EMULATOR-VALIDATION.md)
+- [Phase 3 P01]: Flutter/Dart toolchain absent — runtime sign-in, cross-role navigation and widget tests deferred to end-of-phase UAT on a toolchain-equipped host; Riverpod/Flutter API spellings flagged `[ASSUMED]` in research need compilation there
 
 ## Deferred Items
 
@@ -145,6 +151,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-25T01:47:16.000Z
-Stopped at: Phase 2 complete and verified (14/14), ready to plan Phase 3
+Last session: 2026-11-25T04:10:03Z
+Stopped at: Completed 03-01-PLAN.md (auth spine, role router, Material 3 theme); next 03-02
 Resume file: None
