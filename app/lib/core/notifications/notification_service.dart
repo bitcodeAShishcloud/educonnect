@@ -1,48 +1,77 @@
-// Single notification facade (NOTIF-01/02/05, Pattern 3).
+// Single notification facade (NOTIF-01/02/05/06, Pattern 3).
 //
 // Feature code and AuthGate depend only on this stable surface. The facade
 // resolves a platform implementation internally: mobile/Web delegate to
-// PushPlatform (FCM), desktop is a no-op here because plan 03-04 owns the
-// Firestore-listener/local-notification fallback. No token, key or credential
-// is ever held or committed by the facade itself.
+// PushPlatform (FCM, unchanged from 03-03); Linux/Windows/macOS delegate to
+// LocalPlatform (Firestore listener + local notification, D-05). No token, key
+// or credential is ever held or committed by the facade itself, and no FCM API
+// is reached on desktop (T-03-15).
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'foreground_toast.dart';
+import 'local_platform.dart';
 import 'push_platform.dart';
 
 class NotificationService {
-  NotificationService({PushPlatform? platform, ForegroundToast? toast})
-      : _platform = platform ?? PushPlatform(),
+  NotificationService({
+    PushPlatform? platform,
+    ForegroundToast? toast,
+    LocalPlatform? local,
+  })  : _platform = desktopFallbackSupported ? null : (platform ?? PushPlatform()),
+        _local = desktopFallbackSupported ? (local ?? LocalPlatform()) : null,
         _toast = toast ?? ForegroundToast() {
     // Subscribe to onMessage as soon as the facade is first used (after
-    // Firebase init). Guarded so no FCM API is touched on desktop (03-04 owns
-    // that branch). `start()` is idempotent.
+    // Firebase init). Guarded so no FCM API is touched on desktop — that branch
+    // is owned by LocalPlatform. `start()` is idempotent.
     if (pushSupportedOnPlatform) _toast.start();
   }
 
-  final PushPlatform _platform;
+  final PushPlatform? _platform;
+  final LocalPlatform? _local;
   final ForegroundToast _toast;
 
-  /// Desktop has no native FCM path in Phase 3; the honest fallback lands in
-  // 03-04. Consumers use this to decide whether to show a permission control.
+  /// False on desktop: no native push capability, so no permission control is
+  /// shown there. True on mobile/Web as in 03-03 (unchanged).
   bool get isSupported => pushSupportedOnPlatform;
 
-  /// Register this device's token for [uid] (Web VAPID, native mobile token).
-  /// Returns `true` only when a token was obtained and written; `false` covers
-  /// denied permission, a missing VAPID key and unsupported platforms, so the
-  /// permission UI can show an accurate non-blocking note (Rule 2, Task 3).
-  Future<bool> register(String uid) async =>
-      await _platform.register(uid) != null;
+  /// True when this target uses the honest Firestore-listener fallback.
+  bool get isDesktopFallback => _local != null;
 
-  /// Remove the exact presenting token for [uid]; never clear the whole array.
-  Future<void> unregister(String uid) => _platform.unregister(uid);
+  /// Register this device's token for [uid] on mobile/Web (Web VAPID, native
+  /// mobile token). On desktop it starts the event listener instead and returns
+  /// false because no FCM token exists. `true` from the push branch means a
+  /// token was obtained and written; `false` covers denial, a missing VAPID key
+  /// and unsupported platforms (Rule 2, Task 3).
+  Future<bool> register(String uid) async {
+    if (_local != null) {
+      await _local!.start(uid);
+      return false;
+    }
+    return await _platform!.register(uid) != null;
+  }
+
+  /// Remove the exact presenting token for [uid] on mobile/Web; never clear the
+  /// whole array. On desktop, stop the listener and drop dedupe state so a
+  /// signed-out or switched account cannot keep receiving events.
+  Future<void> unregister(String uid) async {
+    if (_local != null) {
+      await _local!.stop();
+      return;
+    }
+    await _platform!.unregister(uid);
+  }
 
   /// Hand a foreground message to the single-slot plain-text toast presenter.
-  void showInApp(RemoteMessage message) => _toast.show(message);
+  /// No RemoteMessage can arrive on desktop, so the call is a no-op there.
+  void showInApp(RemoteMessage message) {
+    if (pushSupportedOnPlatform) _toast.show(message);
+  }
 
   /// Subscribe to FirebaseMessaging.onMessage once (idempotent; also called
-  /// from the constructor).
-  void startForegroundToasts() => _toast.start();
+  /// from the constructor). Desktop never opens this subscription.
+  void startForegroundToasts() {
+    if (pushSupportedOnPlatform) _toast.start();
+  }
 
   /// Set (or clear) the on-screen presenter for the single foreground toast.
   /// The dashboard attaches a ScaffoldMessenger presenter; there is exactly
@@ -52,7 +81,10 @@ class NotificationService {
 
   void dispose() {
     _toast.stop();
-    _platform.dispose();
+    _platform?.dispose();
+    // Fire-and-forget is safe here: the listener subscription is cancelled by
+    // stop(); dispose is called during teardown, not as an awaitable contract.
+    _local?.stop();
   }
 }
 

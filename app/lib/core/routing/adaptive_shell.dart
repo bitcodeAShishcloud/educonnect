@@ -13,6 +13,8 @@
 // this widget is UX only — server requireRole and Firestore rules authorize.
 import 'package:flutter/material.dart';
 
+import '../notifications/desktop_notice.dart';
+import '../notifications/local_platform.dart';
 import '../theme/app_theme.dart';
 
 /// Compact < 600dp: bottom bar. Medium/expanded >= 600dp: rail.
@@ -105,13 +107,25 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     setState(() => _selected = index);
   }
 
+  // NOTIF-06: desktop targets show the honest only-while-open limitation in
+  // every window class (medium rail and expanded multi-pane included). Mobile
+  // and Web bodies stay exactly as they were — no navigation logic is touched.
+  Widget _decoratedBody(Widget body) {
+    if (!desktopFallbackSupported) return body;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[Flexible(child: body), const DesktopNotice()],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final compact = constraints.maxWidth < kCompactBreakpoint;
         final multiPane = constraints.maxWidth >= kMultiPaneBreakpoint;
-        final body = widget.bodyBuilder(context, multiPane);
+        final body = _decoratedBody(widget.bodyBuilder(context, multiPane));
 
         return Scaffold(
           appBar: AppBar(

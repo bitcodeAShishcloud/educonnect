@@ -1,0 +1,183 @@
+// Desktop notification fallback (NOTIF-06, D-05, T-03-13/14/15).
+//
+// Linux, Windows and macOS have no native FCM path. This implementation listens
+// to the server-written `notification_events` collection (D-07) and presents a
+// real local notification through flutter_local_notifications while the app is
+// open. It deliberately imports no FCM API: getToken/requestPermission/onMessage
+// are never called here. The limitation is stated in-app by desktop_notice.dart.
+//
+// [ASSUMED] Flutter/Dart are absent in this checkout, so the pinned plugin API
+// spellings below must be compiled on a toolchain-equipped host (03-RESEARCH.md,
+// Environment Availability). Project-specific values are taken verbatim from
+// the backend and firestore.rules, not invented.
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+/// True only for the three desktop targets. `kIsWeb` is checked first because
+/// `defaultTargetPlatform` reports the HOST OS for a web build (D-05, T-03-15).
+bool get desktopFallbackSupported {
+  if (kIsWeb) return false;
+  return defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+}
+
+/// The only event kinds the client is allowed to present. Any other kind is
+/// ignored so an injected payload cannot create arbitrary UI (T-03-14).
+const Set<String> knownDesktopEventKinds = <String>{
+  'meeting-created',
+  'meeting-status',
+  'exam-published',
+};
+
+// Keep the window small for the free-tier read quota and dedupe so one event
+// can never produce two notifications.
+const int _eventWindow = 25;
+const int _maxSeenEvents = 100;
+
+const AndroidInitializationSettings _androidInit = AndroidInitializationSettings(
+  '@mipmap/ic_launcher',
+);
+const DarwinInitializationSettings _darwinInit = DarwinInitializationSettings();
+const LinuxNotificationDetails _linuxDetails = LinuxNotificationDetails();
+const WindowsNotificationDetails _windowsDetails = WindowsNotificationDetails();
+const AndroidNotificationDetails _androidDetails = AndroidNotificationDetails(
+  'educonnect_events',
+  'EduConnect notifications',
+  importance: Importance.max,
+  priority: Priority.high,
+);
+const DarwinNotificationDetails _darwinDetails = DarwinNotificationDetails();
+
+class LocalPlatform {
+  LocalPlatform({FlutterLocalNotificationsPlugin? notifications, FirebaseFirestore? firestore})
+      : _notifications = notifications ?? FlutterLocalNotificationsPlugin(),
+        _firestore = firestore;
+
+  final FlutterLocalNotificationsPlugin _notifications;
+  final FirebaseFirestore? _firestore;
+
+  FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
+
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
+  final Set<String> _seenEventIds = <String>{};
+  bool _initialized = false;
+  String? _uid;
+
+  /// Subscribe for [uid]. Recipients are filtered server-side by the rules
+  /// allowance (recipient_uids contains the signed-in UID); the client query
+  /// mirrors it. Restarting cleanly on an account switch prevents a stale UID
+  /// from receiving another user's events.
+  Future<void> start(String uid) async {
+    if (!desktopFallbackSupported || uid.isEmpty) return;
+    await stop();
+    _uid = uid;
+    await _ensureInitialized();
+
+    _subscription = _db
+        .collection('notification_events')
+        .where('recipient_uids', arrayContains: uid)
+        .orderBy('created_at', descending: true)
+        .limit(_eventWindow)
+        .snapshots()
+        .listen(
+          _onSnapshot,
+          onError: (Object _) {
+            // A transient listener error must never surface as a UI crash; the
+            // next snapshot will be handled normally.
+          },
+        );
+  }
+
+  Future<void> _ensureInitialized() async {
+    if (_initialized) return;
+    const InitializationSettings settings = InitializationSettings(
+      android: _androidInit,
+      iOS: _darwinInit,
+      macOS: _darwinInit,
+    );
+    await _notifications.initialize(settings);
+    _initialized = true;
+  }
+
+  void _onSnapshot(QuerySnapshot<Map<String, dynamic>> snapshot) {
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snapshot.docs) {
+      // One notification per event, ever — a re-emitted snapshot cannot repeat.
+      if (!_seenEventIds.add(doc.id)) continue;
+      if (_seenEventIds.length > _maxSeenEvents) {
+        _seenEventIds.remove(_seenEventIds.first);
+      }
+      final Map<String, dynamic> data = doc.data();
+      final Object? kind = data['kind'];
+      if (kind is! String || !knownDesktopEventKinds.contains(kind)) {
+        continue; // unknown kinds are silent (A-NOTIF-06)
+      }
+      final String title = _titleFor(kind);
+      final String body = _bodyFor(kind, data);
+      if (title.isEmpty || body.isEmpty) continue;
+      unawaited(
+        _notifications.show(
+          doc.id.hashCode & 0x7fffffff,
+          title,
+          body,
+          const NotificationDetails(
+            android: _androidDetails,
+            iOS: _darwinDetails,
+            macOS: _darwinDetails,
+            linux: _linuxDetails,
+            windows: _windowsDetails,
+          ),
+        ),
+      );
+    }
+  }
+
+  // Titles and bodies are derived from the event kind and the server-side
+  // whitelist only — never from arbitrary payload text (T-03-14).
+  String _titleFor(String kind) {
+    switch (kind) {
+      case 'meeting-created':
+        return 'New live class';
+      case 'meeting-status':
+        return 'Live class update';
+      case 'exam-published':
+        return 'New exam published';
+      default:
+        return '';
+    }
+  }
+
+  String _bodyFor(String kind, Map<String, dynamic> data) {
+    switch (kind) {
+      case 'meeting-created':
+      case 'meeting-status':
+        final Object? joinUrl = data['joinUrl'];
+        if (joinUrl is String && joinUrl.startsWith('https://meet.jit.si/')) {
+          return 'Open your class: $joinUrl';
+        }
+        return 'Your class has been updated. Open EduConnect to join.';
+      case 'exam-published':
+        final Object? examId = data['examId'];
+        if (examId is String && examId.isNotEmpty) {
+          return 'An exam is ready (ID: $examId). Open EduConnect to view it.';
+        }
+        return 'An exam is ready. Open EduConnect to view it.';
+      default:
+        return '';
+    }
+  }
+
+  /// Cancel the listener and clear dedupe state on logout or account switch.
+  Future<void> stop() async {
+    await _subscription?.cancel();
+    _subscription = null;
+    _seenEventIds.clear();
+    _uid = null;
+  }
+
+  Future<void> dispose() => stop();
+}
