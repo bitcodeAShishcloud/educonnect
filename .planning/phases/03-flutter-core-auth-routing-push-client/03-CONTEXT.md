@@ -21,6 +21,12 @@ Build the Flutter client core: Firebase bootstrap, auth screen, Riverpod auth st
 - [Desktop fallback] Q: "How do desktop targets handle notifications?" → Selected: "Firestore listener for meeting/exam events + `flutter_local_notifications`, with the native-push limitation stated in-app" — cheap to change: one platform facade.
 - [UI anchor] Q: "What is the sign-in focal point?" → Selected: "The accent-filled Sign In button is the primary visual anchor; icon-only controls get `Tooltip`/`Semantics` labels" — cheap to change: styling/accessibility only.
 
+### Research Open Questions (user-resolved)
+- [Desktop event source] Q: "What does the desktop notification fallback listen to?" → Selected: "Server-written client-readable `notification_events` docs with recipient UID arrays, written alongside FCM sends; Firestore rules allow recipient-only reads." **Reversibility:** costly — additive backend write and rules collection; user-approved. Phase 3 must include this backend/rules change.
+- [Router] Q: "Which navigation approach?" → Selected: "Plain `Navigator` + role-aware `AuthGate`; no `go_router` dependency" — cheap to change: routing tree only.
+- [Claims refresh] Q: "When to wire the response hook?" → Selected: "Auth provider exposes invalidate/refresh now; wire the `tokenRefreshRequired` response hook in Phase 4 feature API calls" — cheap to change: one provider method.
+- [iOS permission] Q: "Where to request notification permission?" → Selected: "Dedicated 'Enable notifications' control after sign-in" — cheap to change: one button/flow.
+
 ### the agent's Discretion
 
 Internal folder layout, widget decomposition, and test structure are at the agent's discretion within the approved UI-SPEC and the Phase 2 route contract (`/api/<role>/<resource>`).
