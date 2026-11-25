@@ -51,7 +51,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **NOTIF-03**: Backend notification service uses `sendEachForMulticast()` and automatically cleans up invalid/expired tokens from Firestore
 - [ ] **NOTIF-04**: Push triggers fire for (1) product assigned, (2) meeting created/started, (3) exam published
 - [x] **NOTIF-05**: Web includes `firebase-messaging-sw.js`, a foreground `onMessage` toast, and a PWA manifest with iOS 16.4+ Add-to-Home-Screen push support
-- [ ] **NOTIF-06**: Desktop uses a Firestore-listener + local-notification fallback, with the native-push limitation documented honestly
+- [x] **NOTIF-06**: Desktop uses a Firestore-listener + local-notification fallback, with the native-push limitation documented honestly
 
 ### Exam Integrity (server-authoritative)
 
@@ -133,7 +133,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | NOTIF-03 | Phase 2 | Complete |
 | NOTIF-04 | Phase 4 | Pending |
 | NOTIF-05 | Phase 3 | Complete |
-| NOTIF-06 | Phase 3 | Pending |
+| NOTIF-06 | Phase 3 | Complete |
 | EXAM-01 | Phase 2 | Complete |
 | EXAM-02 | Phase 2 | Complete |
 | EXAM-03 | Phase 2 | Complete |

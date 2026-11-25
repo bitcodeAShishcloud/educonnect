@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 22
+open_count: 24
 waived_count: 0
 fixed_count: 1
-total_count: 23
-last_updated: 2026-11-25T04:33:44.293Z
+total_count: 25
+last_updated: 2026-11-25T06:24:14.704Z
 ---
 
 # Broken Windows Ledger
@@ -38,6 +38,8 @@ last_updated: 2026-11-25T04:33:44.293Z
 | 21 | 03 | stub | app/lib/features/dashboard/student_dashboard.dart | 119 | Toast tap affordance is a no-op; detail destination is a Phase 4 screen (NOTF-01 outside Phase 3) | open |  | 2026-11-25T04:33:43.921Z |  |
 | 22 | 03 | stub | app/web/firebase-messaging-sw.js | 12 | Compat SDK version is PLACEHOLDER_PINNED_SDK_VERSION; replace with the verified toolchain-time pin | open |  | 2026-11-25T04:33:44.108Z |  |
 | 23 | 03 | stub | app/web/icons/ |  | Four binary PWA icon assets are human-supplied and absent; installability check deferred | open |  | 2026-11-25T04:33:44.293Z |  |
+| 24 | 03 | skipped-test | app/test/desktop_notifications_test.dart |  | Wave 0 desktop cases (desktop selection, mobile non-selection, known/unknown kinds, limitation note) carry MISSING sentinels; flutter test deferred to a toolchain-equipped host | open |  | 2026-11-25T06:24:14.495Z |  |
+| 25 | 03 | unrun-verify | app/lib/core/notifications/local_platform.dart |  | Task 3 human-check: desktop local-notification presentation and only-while-open note need a toolchain-equipped desktop host with a recipient UID and a running app | open |  | 2026-11-25T06:24:14.704Z |  |
 
 ````json
 [
@@ -337,6 +339,32 @@ last_updated: 2026-11-25T04:33:44.293Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-25T04:33:44.293Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 24,
+    "kind": "skipped-test",
+    "phase": "03",
+    "file": "app/test/desktop_notifications_test.dart",
+    "line": null,
+    "description": "Wave 0 desktop cases (desktop selection, mobile non-selection, known/unknown kinds, limitation note) carry MISSING sentinels; flutter test deferred to a toolchain-equipped host",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T06:24:14.495Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 25,
+    "kind": "unrun-verify",
+    "phase": "03",
+    "file": "app/lib/core/notifications/local_platform.dart",
+    "line": null,
+    "description": "Task 3 human-check: desktop local-notification presentation and only-while-open note need a toolchain-equipped desktop host with a recipient UID and a running app",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T06:24:14.704Z",
     "resolved_at": null,
     "milestone": null
   }

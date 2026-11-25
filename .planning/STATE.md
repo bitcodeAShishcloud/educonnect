@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Flutter Core — Auth, Routing & Push Client
-status: executing
-stopped_at: Completed 03-03-PLAN.md; next 03-04
-last_updated: "2026-11-25T04:35:05.446Z"
+status: verifying
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-11-25T06:26:15.083Z"
 last_activity: 2026-11-25
-last_activity_desc: Completed 03-03 push client (FCM token lifecycle, PWA worker, permission UX)
-state_head: e13a5f7286f9ca2785a9f4795bc5d30ea236466d
+last_activity_desc: Completed 03-04 desktop notification fallback (server events, recipient-only rules, local notifications)
+state_head: 954a11df6a5b2b0f4ffd252af8288cf6b4b792a1
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 13
-  completed_plans: 12
+  completed_plans: 13
   percent: 40
 ---
 
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 3 (Flutter Core — Auth, Routing & Push Client) — EXECUTING
-Plan: 4 of 4 (03-01, 03-02 and 03-03 complete; next 03-04)
-Status: Executing Phase 3 — ready for 03-04
-Last activity: 2026-11-25 — Completed 03-03 (FCM token lifecycle, Web VAPID, foreground toast, installable PWA and permission UX)
+Plan: 4 of 4 (03-01 through 03-04 complete; next: phase verification)
+Status: Phase complete — ready for verification
+Last activity: 2026-11-25 — Completed 03-04 (server-written notification events, recipient-only rules and desktop fallback)
 
 Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 12
+- Total plans completed: 13
 - Average duration: — min
 - Total execution time: 0.0 hours
 
@@ -47,7 +47,7 @@ Progress: [████░░░░░░] 40%
 |-------|-------|-------|----------|
 | 1 | 4 | - | - |
 | 2 | 5 | - | - |
-| 3 | 3 | 14min | 4.7min |
+| 3 | 4 | 1h 58min | 29.5min |
 
 **Recent Trend:**
 - Last 5 plans: none
@@ -70,6 +70,7 @@ Progress: [████░░░░░░] 40%
 | Phase 3 P01 | 5min | 3 tasks | 12 files |
 | Phase 3 P02 | 4min | 3 tasks | 11 files |
 | Phase 3 P03 | 5 min | 3 tasks | 13 files |
+| Phase 03 P04 | 1h 44m | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -127,6 +128,9 @@ Recent decisions affecting current work:
 - [Phase 3]: D-03: FCM tokens are written with client-direct arrayUnion and removed with arrayRemove of only the exact presenting token; other devices survive
 - [Phase 3]: D-08: notification permission is requested from a dedicated post-sign-in control, never from the Sign In gesture (iOS 16.4+)
 - [Phase 3]: Web push compat SDK pin is a flagged PLACEHOLDER token replaced at toolchain time; no version string was invented without verification
+- [Phase 03]: D-07: server-written notification_events docs with recipient UID arrays and recipient-only reads; client writes denied; recorded as costly and not re-gated because 03-CONTEXT.md:25 already settled it
+- [Phase 03]: D-05: desktop uses a Firestore listener plus flutter_local_notifications with an honest only-while-open note; no FCM API is called on Linux/Windows/macOS
+- [Phase 03]: notification_events is built field-by-field from a strict whitelist and unknown event kinds are ignored, so no answer key or injected payload can create client UI
 
 ### Pending Todos
 
@@ -144,6 +148,7 @@ None yet.
 - [Phase 3 P01]: Flutter/Dart toolchain absent — runtime sign-in, cross-role navigation and widget tests deferred to end-of-phase UAT on a toolchain-equipped host; Riverpod/Flutter API spellings flagged `[ASSUMED]` in research need compilation there
 - [Phase 3 P02]: Flutter/Dart still absent — foreground role propagation, 600/840dp breakpoint visuals and both Wave 0 refresh/adaptive test files are end-of-phase UAT items; the tracer human-check was recorded as UAT, not bypassed
 - Phase 3/03: Web push needs operator-supplied VAPID, four human-supplied PWA icons and a verified compat SDK pin; Flutter/Dart absent so token lifecycle, installability and push delivery are end-of-phase UAT
+- Phase 3/03-04: Desktop local-notification presentation and the only-while-open note need a toolchain-equipped desktop host; non-recipient rule enforcement remains a Phase 5 adversarial-test item (recorded in WINDOWS.md)
 
 ## Deferred Items
 
@@ -161,6 +166,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-25T04:34:10.023Z
-Stopped at: Completed 03-03-PLAN.md; next 03-04
+Last session: 2026-11-25T06:25:48.997Z
+Stopped at: Completed 03-04-PLAN.md
 Resume file: None
