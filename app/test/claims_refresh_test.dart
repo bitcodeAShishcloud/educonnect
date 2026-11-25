@@ -9,7 +9,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/core/auth/auth_providers.dart';
-import '../lib/core/auth/token_refresh_hook.dart';
 
 void main() {
   group('claims refresh (Wave 0 scaffold)', () {
