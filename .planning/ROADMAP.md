@@ -15,7 +15,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 - Decimal phases (e.g., 2.1): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails (completed 2026-11-24)
-- [ ] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic
+- [x] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic (completed 2026-11-25)
 - [ ] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest
 - [ ] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers
 - [ ] **Phase 5: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets
@@ -52,7 +52,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   4. A submission posted before `start_time` or after `start_time + duration + 1 minute` is rejected using server time; a valid one is auto-graded and saved idempotently (one doc per exam/student) with `marks_obtained` and `auto_submitted`.
   5. The notification service sends via `sendEachForMulticast()` and automatically deletes invalid/expired tokens from `fcm_tokens` after a failed send.
 **Research flags**: Design the sanitized-exam projection against the fixed schema (deny student reads; never ship `if true` / blanket `auth != null`); use server time for all grading; research Gen 2 cold-start controls and emulator setup.
-**Plans**: 5/5 plans executed
+**Plans**: 5/5 plans complete
 - [x] 02-01-PLAN.md
 - [x] 02-02-PLAN.md
 - [x] 02-03-PLAN.md

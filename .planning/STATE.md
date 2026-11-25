@@ -1,13 +1,13 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 2
-current_phase_name: Cloud Functions Backend Contract
-status: executing
-stopped_at: Completed 02-05-PLAN.md
-last_updated: "2026-11-25T01:47:16.000Z"
+current_phase: 3
+current_phase_name: Flutter Core — Auth, Routing & Push Client
+status: planning
+stopped_at: Phase 2 complete, ready to plan Phase 3
+last_updated: "2026-11-25T02:22:59.225Z"
 last_activity: 2026-11-25
-last_activity_desc: Phase 2 execution complete
-state_head: c81331bc8fb9dc577671932d1f6cd47ea3f5ff7a
+last_activity_desc: Phase 2 complete, transitioned to Phase 3
+state_head: de17c0e4054acd113505b29bd9f8546456514e42
 progress:
   total_phases: 5
   completed_phases: 2
@@ -20,24 +20,24 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-24)
+See: .planning/PROJECT.md (updated 2026-11-25)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 2 — Cloud Functions Backend Contract
+**Current focus:** Phase 3 — Flutter Core — Auth, Routing & Push Client
 
 ## Current Position
 
-Phase: 2 (Cloud Functions Backend Contract) — COMPLETE
-Plan: 5 of 5 (final plan complete)
-Status: Phase 2 complete — awaiting user go-ahead before Phase 3
-Last activity: 2026-11-25 — exam vertical executed and emulator-verified
+Phase: 3 — Flutter Core — Auth, Routing & Push Client
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-25 — Phase 2 complete, transitioned to Phase 3
 
 Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 4
+- Total plans completed: 9
 - Average duration: — min
 - Total execution time: 0.0 hours
 
@@ -46,6 +46,7 @@ Progress: [████░░░░░░] 40%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1 | 4 | - | - |
+| 2 | 5 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: none
@@ -145,5 +146,5 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-25T01:47:16.000Z
-Stopped at: Completed 02-05-PLAN.md
+Stopped at: Phase 2 complete and verified (14/14), ready to plan Phase 3
 Resume file: None
