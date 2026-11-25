@@ -136,10 +136,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             ),
           ),
           bottomNavigationBar: compact
-              ? NavigationBar(
-                  selectedIndex: _safeIndex,
-                  onDestinationSelected: _select,
-                  theme: NavigationBarThemeData(
+              ? NavigationBarTheme(
+                  data: NavigationBarThemeData(
                     indicatorColor: AppTheme.accent,
                     iconTheme: WidgetStateProperty.resolveWith<IconThemeData>((
                       states,
@@ -151,10 +149,14 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                       );
                     }),
                   ),
-                  destinations:
-                      widget.destinations
-                          .map((d) => d.asNavigationDestination)
-                          .toList(),
+                  child: NavigationBar(
+                    selectedIndex: _safeIndex,
+                    onDestinationSelected: _select,
+                    destinations:
+                        widget.destinations
+                            .map((d) => d.asNavigationDestination)
+                            .toList(),
+                  ),
                 )
               : null,
           body: compact
@@ -162,12 +164,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    NavigationRail(
-                      selectedIndex: _safeIndex,
-                      onDestinationSelected: _select,
-                      labelType: NavigationRailLabelType.all,
-                      useIndicator: true,
-                      theme: NavigationRailThemeData(
+                    NavigationRailTheme(
+                      data: NavigationRailThemeData(
                         indicatorColor: AppTheme.accent,
                         selectedIconTheme: const IconThemeData(
                           color: AppTheme.accent,
@@ -186,10 +184,16 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                           fontWeight: FontWeight.w400,
                         ),
                       ),
-                      destinations:
-                          widget.destinations
-                              .map((d) => d.asNavigationRailDestination)
-                              .toList(),
+                      child: NavigationRail(
+                        selectedIndex: _safeIndex,
+                        onDestinationSelected: _select,
+                        labelType: NavigationRailLabelType.all,
+                        useIndicator: true,
+                        destinations:
+                            widget.destinations
+                                .map((d) => d.asNavigationRailDestination)
+                                .toList(),
+                      ),
                     ),
                     const VerticalDivider(width: 1),
                     Expanded(child: body),
