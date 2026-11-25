@@ -10,3 +10,11 @@ node_modules/
 build/
 .dart_tool/
 *.log
+.flutter-plugins-dependencies
+local.properties
+**/GeneratedPluginRegistrant.*
+**/generated_plugin_registrant.*
+**/generated_plugins.cmake
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
