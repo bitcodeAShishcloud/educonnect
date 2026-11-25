@@ -1,6 +1,9 @@
 // Email/password sign-in (AUTH-01, D-06, T-03-01).
 // Credentials go straight to FirebaseAuth and are never stored, logged, or
 // pre-filled. Failure renders the UI-SPEC generic copy only — no SDK payload.
+// Error copy contract: "We couldn't sign you in. Check your email and password, then try again."
+// The literal lives once in error_banner.dart (kSignInErrorCopy) and is rendered
+// there as plain text above the form action.
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
