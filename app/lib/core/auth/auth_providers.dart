@@ -41,6 +41,12 @@ final FutureProvider<String?> roleProvider = FutureProvider<String?>((ref) {
 /// `tokenRefreshRequired: true` response hook both call this method.
 /// Forces `getIdToken(true)`, then invalidates the role provider so the gate
 /// re-routes with no manual sign-out. The role is never cached to disk.
+///
+/// In-flight rule (A-AUTH-03): every call invalidates after its own forced
+/// fetch resolves, so the last refresh to COMPLETE determines the final role;
+/// no decoded value is retained between refreshes. A failed refresh still
+/// invalidates, which re-decodes from the current (possibly rolled-back) token
+/// rather than leaving a stale privileged value on screen.
 Future<void> refreshRole(Ref ref) async {
   final user = FirebaseAuth.instance.currentUser;
   if (user != null) {
