@@ -69,8 +69,8 @@ const List<AdaptiveDestination> kAdminDestinations = <AdaptiveDestination>[
   ),
   AdaptiveDestination(
     label: 'Overview',
-    icon: Icons.monitoring_outlined,
-    selectedIcon: Icons.monitoring,
+    icon: Icons.insights_outlined,
+    selectedIcon: Icons.insights,
   ),
 ];
 
@@ -129,7 +129,9 @@ class RoleRouter extends ConsumerWidget {
           title: 'Student · $value',
           destinations: kStudentDestinations,
           bodyBuilder: (context, multiPane) => StudentDashboard(
-            role: value,
+            // The matching case already identifies this role; `value` stays
+            // nullable because the accept-list is matched by equality.
+            role: 'student',
             multiPane: multiPane,
           ),
         );
