@@ -60,6 +60,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // notification_events: server-written delivery events (NOTIF-06, D-07).
+    // The Admin SDK writes one notification_events doc per class fan-out; a
+    // signed-in recipient may read only an event that names their UID. There is
+    // no client write path and deliberately no catch-all match.
+    match /notification_events/{eventId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.recipient_uids;
+      allow write: if false;
+    }
+
     // Deliberately no catch-all document match, no unconditional allow, and no
     // write path gated only on sign-in. Fail closed by default.
   }
