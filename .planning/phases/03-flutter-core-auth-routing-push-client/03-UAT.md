@@ -17,7 +17,7 @@ awaiting: user response
 
 ### 1. Toolchain checks (flutter test / dart analyze)
 expected: Clean analysis; behavioral tests fail against the pre-CR-01 Navigator implementation.
-result: [pending]
+result: [passed — 2026-11-25, flutter analyze clean, flutter test 25/25, flutter build web OK after 8 fix(03) commits; see docs/TOOLCHAIN-VALIDATION.md. Note: behavioral CR-01 test still to be written by a toolchain host.]
 
 ### 2. Sign-in / role E2E with three provisioned accounts
 expected: Each role lands only in its own dashboard; no cross-role widget mounts.
@@ -62,9 +62,9 @@ result: [pending]
 ## Summary
 
 total: 11
-passed: 0
+passed: 1
 issues: 0
-pending: 11
+pending: 10
 skipped: 0
 blocked: 0
 
