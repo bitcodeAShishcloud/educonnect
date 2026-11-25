@@ -6,10 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/auth_providers.dart';
-
-/// Verbatim UI-SPEC error copy. Plain text only; no rich-HTML rendering path.
-const String kSignInErrorCopy =
-    "We couldn't sign you in. Check your email and password, then try again.";
+import '../../shared/widgets/error_banner.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
@@ -114,23 +111,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Color(0xFFFFFFFF),
-                        border: Border.all(color: const Color(0xFFB3261E)),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w400,
-                          color: Color(0xFFB3261E),
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
+                    child: ErrorBanner(message: _error),
                   ),
                 if (pending)
                   const Padding(
