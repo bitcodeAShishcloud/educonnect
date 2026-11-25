@@ -18,6 +18,7 @@ const { setRole } = require('../services/claimsService');
 const {
   createAuthUser,
   deleteAuthUser,
+  updateAuthUser,
   createUserDocument,
   createClassDocument,
   getDocument,
@@ -112,10 +113,21 @@ function createAdminRouter() {
       if (keys.length === 0) {
         throw new ApiError('EMPTY_UPDATE', 422, 'no updatable fields supplied');
       }
+      if (
+        patch.email !== undefined &&
+        (typeof patch.email !== 'string' || patch.email.length === 0)
+      ) {
+        throw new ApiError('INVALID_EMAIL', 422, 'email must be a non-empty string');
+      }
       if (!(await getDocument('users', req.params.uid))) {
         throw new ApiError('NOT_FOUND', 404, 'user not found');
       }
       // req.user is never assigned from the request body (T-02-17).
+      // Auth is the sign-in identity: mirror the email there before writing the
+      // Firestore copy so the two cannot diverge (WR-04).
+      if (patch.email !== undefined) {
+        await updateAuthUser(req.params.uid, { email: patch.email });
+      }
       await updateDocument('users', req.params.uid, patch);
       res.status(200).json(await getDocument('users', req.params.uid));
     } catch (err) {

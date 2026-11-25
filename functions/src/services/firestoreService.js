@@ -39,6 +39,13 @@ async function deleteAuthUser(uid) {
   await getAuth().deleteUser(uid);
 }
 
+// The Auth account is the sign-in identity, so an email patch must mirror to
+// it before the Firestore copy is written (WR-04). An invalid/duplicate email
+// throws here and leaves the Firestore doc untouched.
+async function updateAuthUser(uid, fields) {
+  await getAuth().updateUser(uid, fields);
+}
+
 // --- Firestore document helpers (all document-level, no collection scans) --
 
 async function createDocument(collection, docId, data) {
@@ -109,6 +116,7 @@ async function createClassDocument(classId, batchName, teacherId, studentIds) {
 module.exports = {
   createAuthUser,
   deleteAuthUser,
+  updateAuthUser,
   createDocument,
   getDocument,
   listDocuments,

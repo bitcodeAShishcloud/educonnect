@@ -200,6 +200,10 @@ test('PATCH /api/admin/users/:uid updates only whitelisted fields', async () => 
   assert.equal(body.name, 'Updated Name');
   assert.equal(body.email, 'updated@example.test');
   assert.equal(body.role, 'student');
+
+  // The Auth sign-in email follows the persisted email; no divergence.
+  const authUser = await getAuth().getUser(created.uid);
+  assert.equal(authUser.email, 'updated@example.test');
 });
 
 test('PATCH rejects immutable role, identity and unknown fields with 422', async () => {
@@ -211,6 +215,8 @@ test('PATCH rejects immutable role, identity and unknown fields with 422', async
     { uid: 'ATTACKER' },
     { callerRole: 'admin', isAdmin: true },
     { created_at: 'now' },
+    { email: 42 },
+    { email: '' },
   ]) {
     const response = await apiRequest(
       'PATCH',
