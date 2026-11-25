@@ -9,17 +9,54 @@ const assert = require('node:assert/strict');
 const { FieldValue } = require('firebase-admin/firestore');
 const {
   notify,
+  notifyClass,
   __setMessagingProvider,
   __setFirestoreProvider,
   __resetProviders,
 } = require('../src/services/notificationService');
 
-function fakeFirestore(usersByUid) {
+function fakeFirestore(usersByUid, classesById = {}) {
   const pruneUpdates = [];
+  const eventWrites = [];
+  let eventCounter = 0;
   const db = {
     collection(name) {
+      // D-07: the desktop event write uses an auto-generated server doc ID.
+      if (name === 'notification_events') {
+        return {
+          doc() {
+            const id = `event-${String(++eventCounter).padStart(3, '0')}`;
+            return {
+              id,
+              async set(data) {
+                eventWrites.push({ id, data });
+              },
+            };
+          },
+        };
+      }
+      if (name === 'classes') {
+        return {
+          doc(id) {
+            return {
+              async get() {
+                const data = classesById[id];
+                return { exists: data !== undefined, data: () => data };
+              },
+            };
+          },
+        };
+      }
       assert.equal(name, 'users');
       return {
+        doc(id) {
+          return {
+            async get() {
+              const data = usersByUid[id];
+              return { exists: data !== undefined, data: () => data };
+            },
+          };
+        },
         where(field, op, token) {
           assert.equal(field, 'fcm_tokens');
           assert.equal(op, 'array-contains');
@@ -45,7 +82,7 @@ function fakeFirestore(usersByUid) {
       };
     },
   };
-  return { db, pruneUpdates };
+  return { db, pruneUpdates, eventWrites };
 }
 
 function okResult() {
@@ -69,7 +106,7 @@ test('notify deduplicates tokens and sends two chunks of 500 and 1', async () =>
     calls.push(message);
     return { responses: message.tokens.map(okResult) };
   };
-  const { db, pruneUpdates } = fakeFirestore({});
+  const { db, pruneUpdates, eventWrites } = fakeFirestore({});
   __setFirestoreProvider(() => db);
 
   try {
@@ -83,6 +120,7 @@ test('notify deduplicates tokens and sends two chunks of 500 and 1', async () =>
       assert.deepEqual(call.data, { kind: 'exam-published' });
     }
     assert.deepEqual(pruneUpdates, []);
+    assert.deepEqual(eventWrites, [], 'three-argument callers write no event');
   } finally {
     __resetProviders();
   }
@@ -176,6 +214,147 @@ test('notify sends nothing for an empty token union', async () => {
     assert.equal(calls, 0);
     assert.deepEqual(pruned, []);
     assert.deepEqual(pruneUpdates, []);
+  } finally {
+    __resetProviders();
+  }
+});
+
+// D-07: the server-written desktop event is proving that the client-readable
+// collection exists and carries only recipient UIDs and whitelisted strings.
+test('notify persists exactly one event with exact recipients and a server timestamp', async () => {
+  const fakeSend = async (message) => ({
+    responses: message.tokens.map(okResult),
+  });
+  const { db, eventWrites } = fakeFirestore({});
+  __setFirestoreProvider(() => db);
+
+  try {
+    const payload = { kind: 'meeting-created', classId: 'class-1' };
+    await notify(['tok-1'], payload, fakeSend, ['uid-a', 'uid-b']);
+
+    assert.equal(eventWrites.length, 1, 'one event per recipient fan-out');
+    const { id, data } = eventWrites[0];
+    assert.ok(id.startsWith('event-'), 'auto-generated server doc ID');
+    assert.deepEqual(data.recipient_uids, ['uid-a', 'uid-b']);
+    assert.ok(
+      data.created_at.isEqual(FieldValue.serverTimestamp()),
+      'created_at must be FieldValue.serverTimestamp()'
+    );
+    assert.equal(data.kind, 'meeting-created');
+    assert.equal(data.classId, 'class-1');
+  } finally {
+    __resetProviders();
+  }
+});
+
+test('notify event copies only whitelisted fields and never an answer key', async () => {
+  const fakeSend = async (message) => ({
+    responses: message.tokens.map(okResult),
+  });
+  const { db, eventWrites } = fakeFirestore({});
+  __setFirestoreProvider(() => db);
+
+  try {
+    const payload = {
+      kind: 'meeting-created',
+      classId: 'class-1',
+      meetingId: 'meeting-1',
+      joinUrl: 'https://meet.jit.si/secret-room',
+      // Fields a client could try to smuggle in; none may reach the event.
+      roomName: 'secret-room',
+      title: 'Class',
+      correct_option_index: 2,
+      answer: 'B',
+      answerKey: { q1: 2 },
+      role: 'admin',
+      uid: 'spoofed-uid',
+    };
+    await notify(['tok-1'], payload, fakeSend, ['uid-a']);
+
+    assert.equal(eventWrites.length, 1);
+    const data = eventWrites[0].data;
+    assert.deepEqual(Object.keys(data).sort(), [
+      'classId',
+      'created_at',
+      'joinUrl',
+      'kind',
+      'meetingId',
+      'recipient_uids',
+    ]);
+    assert.equal(data.joinUrl, 'https://meet.jit.si/secret-room');
+    for (const key of [
+      'roomName',
+      'title',
+      'correct_option_index',
+      'answer',
+      'answerKey',
+      'role',
+      'uid',
+      'examId',
+    ]) {
+      assert.ok(!(key in data), `${key} must never be copied into the event`);
+    }
+  } finally {
+    __resetProviders();
+  }
+});
+
+test('notify writes no event when recipients are absent, empty or non-string', async () => {
+  const fakeSend = async (message) => ({
+    responses: message.tokens.map(okResult),
+  });
+  const { db, eventWrites } = fakeFirestore({});
+  __setFirestoreProvider(() => db);
+
+  try {
+    const payload = { kind: 'exam-published', classId: 'class-1' };
+    await notify(['tok-1'], payload, fakeSend); // absent
+    await notify(['tok-1'], payload, fakeSend, []); // empty
+    await notify(['tok-1'], payload, fakeSend, ['uid-a', 42]); // non-string
+    await notify(['tok-1'], payload, fakeSend, 'uid-a'); // not an array
+    assert.deepEqual(eventWrites, []);
+  } finally {
+    __resetProviders();
+  }
+});
+
+test('notifyClass persists one event for deduplicated existing recipients', async () => {
+  const uidA = 'uid-a';
+  const uidB = 'uid-b';
+  const { db, eventWrites } = fakeFirestore(
+    {
+      [uidA]: { fcm_tokens: ['tok-a'] },
+      [uidB]: { fcm_tokens: [] },
+    },
+    { 'class-1': { student_ids: [uidA, uidB, uidA, 'uid-missing'] } }
+  );
+  __setFirestoreProvider(() => db);
+
+  try {
+    const calls = [];
+    const fakeSend = async (message) => {
+      calls.push(message);
+      return { responses: message.tokens.map(okResult) };
+    };
+    await notifyClass(
+      'class-1',
+      { kind: 'exam-published', classId: 'class-1', examId: 'exam-1' },
+      fakeSend
+    );
+
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].tokens, ['tok-a']);
+    assert.equal(eventWrites.length, 1, 'one event regardless of token count');
+    const data = eventWrites[0].data;
+    assert.deepEqual(data.recipient_uids, [uidA, uidB], 'deduped, existing users only');
+    assert.deepEqual(Object.keys(data).sort(), [
+      'classId',
+      'created_at',
+      'examId',
+      'kind',
+      'recipient_uids',
+    ]);
+    assert.equal(data.examId, 'exam-1');
   } finally {
     __resetProviders();
   }
