@@ -301,30 +301,39 @@ async function createExam(teacherUid, input) {
   return exam;
 }
 
-// Publish commits the status change FIRST, then calls the injected notifier
-// with a data-only payload carrying the exam ID — never answer data, and never
-// from inside a transaction (T-02-SC / Pitfall 4). Re-publishing is a no-op so a
-// double click cannot send the class two pushes.
+// Publish claims the status change atomically, then calls the injected
+// notifier with a data-only payload carrying the exam ID — never answer data,
+// and never from inside a transaction (T-02-SC / Pitfall 4). Only the caller
+// that won the draft -> published claim notifies, so neither a sequential
+// re-publish nor concurrent double-publish can send two pushes (WR-03).
 async function publishExam(examId, notifierOverride, actor) {
   const db = firestoreProvider();
   const ref = db.collection('exams').doc(examId);
-  const snap = await ref.get();
-  if (!snap.exists) {
-    throw new ApiError('NOT_FOUND', 404, 'exam not found');
-  }
-  const exam = snap.data();
-  assertTeacherOwner(exam, actor);
 
-  if (exam.status === 'published') {
+  const claim = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
+    const exam = snap.data();
+    assertTeacherOwner(exam, actor);
+    if (exam.status === 'published') {
+      return { claimed: false, classId: exam.class_id };
+    }
+    tx.update(ref, { status: 'published' });
+    return { claimed: true, classId: exam.class_id };
+  });
+
+  // Nothing outside the transaction commits on a lost claim; the notifier is
+  // the externally visible side effect and must run exactly once, after commit.
+  if (!claim.claimed) {
     return { exam_id: examId, status: 'published' };
   }
 
-  await ref.update({ status: 'published' });
-
   const notify = notifierOverride || resolveNotifier();
-  await notify(exam.class_id, {
+  await notify(claim.classId, {
     kind: 'exam-published',
-    classId: exam.class_id,
+    classId: claim.classId,
     examId,
   });
 

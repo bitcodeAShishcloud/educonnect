@@ -174,6 +174,46 @@ test('submitExam replays the saved grade for a duplicate and creates no second d
   assert.equal(result.auto_submitted, true);
 });
 
+test('publishExam claims the status in a transaction and notifies only once', async () => {
+  let status = 'draft';
+  const updates = [];
+  const ref = { __path: 'exams/ex1' };
+  const db = {
+    collection: () => ({ doc: () => ref }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async () => ({
+          exists: true,
+          data: () => ({
+            exam_id: 'ex1',
+            class_id: 'c1',
+            teacher_id: 'teacher1',
+            status,
+          }),
+        }),
+        update: (_ref, patch) => {
+          updates.push(patch);
+          status = patch.status;
+        },
+      };
+      return fn(tx);
+    },
+  };
+  examService.__setFirestoreProvider(() => db);
+  const notifications = [];
+  const notifier = async () => {
+    notifications.push(1);
+  };
+  const actor = { uid: 'teacher1', role: 'teacher' };
+
+  await examService.publishExam('ex1', notifier, actor);
+  await examService.publishExam('ex1', notifier, actor);
+
+  assert.equal(updates.length, 1, 'only one caller wins the status claim');
+  assert.equal(notifications.length, 1, 're-publish must not send a second push');
+  assert.equal(status, 'published');
+});
+
 test('isWithinWindow uses inclusive bounds with a server-only 60s grace', () => {
   assert.equal(isWithinWindow(START - 1, START, DURATION, GRACE), false);
   assert.equal(isWithinWindow(START, START, DURATION, GRACE), true);
