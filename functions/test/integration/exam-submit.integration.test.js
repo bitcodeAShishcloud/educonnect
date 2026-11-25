@@ -26,6 +26,7 @@ const CLASS_ID = `class-exam-submit-${SUFFIX}`;
 const EXAM_ID = `exam-submit-${SUFFIX}`;
 const EARLY_EXAM_ID = `exam-submit-early-${SUFFIX}`;
 const LATE_EXAM_ID = `exam-submit-late-${SUFFIX}`;
+const DRAFT_EXAM_ID = `exam-submit-draft-${SUFFIX}`;
 const DURATION = 30;
 const GRACE_MS = 60_000;
 
@@ -191,6 +192,21 @@ test('an early submission is rejected with 422 and writes nothing', async () => 
   assert.equal(response.status, 422);
   assertErrorEnvelope(await response.json());
   assert.equal((await submissionsFor(EARLY_EXAM_ID, student.uid)).length, 0);
+});
+
+test('submitting a draft exam is rejected as not found and writes nothing', async () => {
+  const teacher = await createUserWithRole('teacher', 'teacher');
+  const student = await createUserWithRole('student', 'student');
+  await seedClass(teacher.uid, [student.uid]);
+  await getFirestore()
+    .collection('exams')
+    .doc(DRAFT_EXAM_ID)
+    .set({ ...buildExam(DRAFT_EXAM_ID, Date.now() - 60 * 1000), status: 'draft' });
+
+  const response = await submit(student.idToken, hostileBody(DRAFT_EXAM_ID));
+  assert.equal(response.status, 404, 'a draft must be indistinguishable from a missing exam');
+  assertErrorEnvelope(await response.json());
+  assert.equal((await submissionsFor(DRAFT_EXAM_ID, student.uid)).length, 0);
 });
 
 test('a submission past deadline plus grace is rejected with 422', async () => {

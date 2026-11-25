@@ -132,6 +132,17 @@ test('submitExam rejects an early submission with 422 and writes nothing', async
   assert.equal(writes.length, 0);
 });
 
+test('submitExam rejects a draft exam with 404 and writes nothing', async () => {
+  const { db, writes } = makeFakeFirestore({ exam: { ...makeExam(), status: 'draft' } });
+  useInjectedDeps(db, START + 1000);
+
+  await assert.rejects(
+    () => examService.submitExam(ENROLLED, 'ex1', { q1: 2 }),
+    (err) => err.code === 'NOT_FOUND' && err.status === 404
+  );
+  assert.equal(writes.length, 0, 'a draft must never produce a graded submission');
+});
+
 test('submitExam rejects a submission past deadline plus grace with 422', async () => {
   const { db, writes } = makeFakeFirestore();
   useInjectedDeps(db, DEADLINE + 1);

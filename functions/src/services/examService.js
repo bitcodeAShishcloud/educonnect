@@ -150,6 +150,11 @@ async function submitExam(uid, examId, answers) {
     }
 
     const exam = examSnap.data();
+    // Publish is the release gate. A draft is reported exactly like a missing
+    // exam so its existence is not disclosed to an enrolled student (WR-01).
+    if (exam.status !== 'published') {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
     const classSnap = await transaction.get(db.collection('classes').doc(exam.class_id));
     const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
     if (!studentIds.includes(uid)) {
