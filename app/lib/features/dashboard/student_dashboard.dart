@@ -4,10 +4,12 @@
 // Data views arrive in Phase 4; until then the shared empty-state copy is shown.
 // 03-03 hosts the dedicated iOS permission control and its non-blocking note
 // here (student-only; no notification center, no second navigation surface).
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/auth_providers.dart';
+import '../../core/notifications/foreground_toast.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../features/auth/enable_notifications_button.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -49,31 +51,77 @@ class _StudentDashboardState extends ConsumerState<StudentDashboard> {
           )
         : const EmptyState();
 
-    return Semantics(
-      label: 'Student dashboard for ${widget.role}',
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            if (uid != null)
-              EnableNotificationsButton(
-                uid: uid,
-                onResult: (granted) {
-                  if (!mounted) return;
-                  setState(() => _permissionGranted = granted);
-                },
+    return _ForegroundToastPresenter(
+      child: Semantics(
+        label: 'Student dashboard for ${widget.role}',
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (uid != null)
+                EnableNotificationsButton(
+                  uid: uid,
+                  onResult: (granted) {
+                    if (!mounted) return;
+                    setState(() => _permissionGranted = granted);
+                  },
+                ),
+              const SizedBox(height: 8),
+              PermissionNote(
+                denied: _permissionGranted == false,
+                unavailable: !notificationService.isSupported,
               ),
-            const SizedBox(height: 8),
-            PermissionNote(
-              denied: _permissionGranted == false,
-              unavailable: !notificationService.isSupported,
-            ),
-            const SizedBox(height: 24),
-            Expanded(child: content),
-          ],
+              const SizedBox(height: 24),
+              Expanded(child: content),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Attaches the facade's single `onMessage` toast to a visible presenter.
+/// ScaffoldMessenger replaces the current snack bar on each new message, which
+/// gives the required 0-or-1 latest-wins behaviour. No notification center.
+class _ForegroundToastPresenter extends StatefulWidget {
+  const _ForegroundToastPresenter({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ForegroundToastPresenter> createState() =>
+      _ForegroundToastPresenterState();
+}
+
+class _ForegroundToastPresenterState extends State<_ForegroundToastPresenter> {
+  @override
+  void initState() {
+    super.initState();
+    notificationService.setPresenter(_present);
+  }
+
+  @override
+  void dispose() {
+    notificationService.setPresenter(null);
+    super.dispose();
+  }
+
+  void _present(RemoteMessage message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: ForegroundToastBanner(
+          message: message,
+          // Detail destination is a Phase 4 feature screen (NOTF-01 is out of
+          // this phase); the tap affordance and semantics are already present.
+          onOpenDetail: () {},
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

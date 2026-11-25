@@ -13,7 +13,12 @@ import 'push_platform.dart';
 class NotificationService {
   NotificationService({PushPlatform? platform, ForegroundToast? toast})
       : _platform = platform ?? PushPlatform(),
-        _toast = toast ?? ForegroundToast();
+        _toast = toast ?? ForegroundToast() {
+    // Subscribe to onMessage as soon as the facade is first used (after
+    // Firebase init). Guarded so no FCM API is touched on desktop (03-04 owns
+    // that branch). `start()` is idempotent.
+    if (pushSupportedOnPlatform) _toast.start();
+  }
 
   final PushPlatform _platform;
   final ForegroundToast _toast;
@@ -35,8 +40,15 @@ class NotificationService {
   /// Hand a foreground message to the single-slot plain-text toast presenter.
   void showInApp(RemoteMessage message) => _toast.show(message);
 
-  /// Subscribe to FirebaseMessaging.onMessage once.
+  /// Subscribe to FirebaseMessaging.onMessage once (idempotent; also called
+  /// from the constructor).
   void startForegroundToasts() => _toast.start();
+
+  /// Set (or clear) the on-screen presenter for the single foreground toast.
+  /// The dashboard attaches a ScaffoldMessenger presenter; there is exactly
+  /// one subscription, so a new message replaces the current snack bar.
+  void setPresenter(void Function(RemoteMessage message)? presenter) =>
+      _toast.onShow = presenter;
 
   void dispose() {
     _toast.stop();

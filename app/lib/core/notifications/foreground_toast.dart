@@ -18,7 +18,7 @@ class ForegroundToast {
 
   /// Optional presenter seam (e.g. ScaffoldMessenger.showSnackBar). Replacing
   // the current snack bar gives the same latest-wins behaviour on screen.
-  final void Function(RemoteMessage message)? onShow;
+  void Function(RemoteMessage message)? onShow;
 
   StreamSubscription<RemoteMessage>? _subscription;
   RemoteMessage? _current;
