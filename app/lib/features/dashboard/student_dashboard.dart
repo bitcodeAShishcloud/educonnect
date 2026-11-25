@@ -70,7 +70,11 @@ class _StudentDashboardState extends ConsumerState<StudentDashboard> {
               const SizedBox(height: 8),
               PermissionNote(
                 denied: _permissionGranted == false,
-                unavailable: !notificationService.isSupported,
+                // Desktop already renders DesktopNotice with the honest
+                // "only while the app is open" limitation; a second "not
+                // available" note here would contradict it (WR-02).
+                unavailable: !notificationService.isDesktopFallback &&
+                    !notificationService.isSupported,
               ),
               const SizedBox(height: 24),
               Expanded(child: content),
