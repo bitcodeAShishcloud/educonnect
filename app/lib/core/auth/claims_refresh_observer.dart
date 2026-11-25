@@ -21,6 +21,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_providers.dart';
 
+/// The refresh seam takes a provider-side [Ref]; a widget cannot pass its
+/// [WidgetRef] there. Reading this provider yields the stable `Ref` of its own
+/// element, which `refreshRole` uses only to invalidate `roleProvider`.
+final Provider<Ref> _providerRef = Provider<Ref>((ref) => ref);
+
 /// Mount above [AuthGate] (see main.dart) so the observer lives for the whole
 /// app lifetime, including the signed-out state.
 class ClaimsRefreshObserver extends ConsumerStatefulWidget {
@@ -58,7 +63,7 @@ class _ClaimsRefreshObserverState extends ConsumerState<ClaimsRefreshObserver>
     // the provider rebuild is driven by Riverpod, not by this callback. If a
     // second resume arrives while one is in flight, the last completed refresh
     // wins (assumption A-AUTH-03).
-    refreshRole(ref);
+    refreshRole(ref.read(_providerRef));
   }
 
   @override
