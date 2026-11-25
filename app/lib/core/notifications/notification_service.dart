@@ -50,6 +50,15 @@ class NotificationService {
     return await _platform!.register(uid) != null;
   }
 
+  /// Start only the desktop event listener for [uid] on sign-in / account
+  /// switch. Desktop needs no permission gesture, so this is safe from the auth
+  /// transition. On mobile/Web this is a no-op — FCM permission is requested
+  /// ONLY from the dedicated EnableNotificationsButton gesture (WR-01,
+  /// A-RESEARCH-A7 / T-03-09). No token or credential is touched here.
+  Future<void> startDesktopListener(String uid) async {
+    await _local?.start(uid);
+  }
+
   /// Remove the exact presenting token for [uid] on mobile/Web; never clear the
   /// whole array. On desktop, stop the listener and drop dedupe state so a
   /// signed-out or switched account cannot keep receiving events.

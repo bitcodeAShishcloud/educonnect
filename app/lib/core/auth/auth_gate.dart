@@ -2,8 +2,9 @@
 // Exactly three terminal states: unknown, signedOut, signedIn. Role resolution
 // pending is folded into `unknown` so the 40dp indicator covers both Firebase
 // bootstrap and claim decoding. The signed-in branch delegates to RoleRouter.
-// FCM token lifecycle (03-03): sign-in registers the presenting device token,
-// sign-out removes that exact token; both go through the notification facade.
+// Notification lifecycle: desktop starts its event listener on sign-in (no
+// permission gesture needed); FCM permission/token registration belongs ONLY to
+// the dedicated button. Sign-out removes the exact remembered token/listener.
 import 'dart:async' show unawaited;
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -45,7 +46,8 @@ class AuthGate extends ConsumerWidget {
     // Token lifecycle follows auth transitions, not UI rebuilds. The exact
     // presenting token is removed on sign-out (and on account switch) using the
     // uid captured from the previous stream value — never by clearing the array
-    // (NOTIF-02, T-03-08). A repeated value for the same uid is a no-op.
+    // (NOTIF-02, T-03-08). A repeated value for the same uid is a no-op. Only
+    // the permission-free desktop listener may start here (WR-01).
     ref.listen<AsyncValue<User?>>(authStateProvider, (previous, next) {
       final previousUser = previous?.value;
       final user = next.value;
@@ -59,7 +61,11 @@ class AuthGate extends ConsumerWidget {
       if (previousUser != null) {
         unawaited(notificationService.unregister(previousUser.uid));
       }
-      unawaited(notificationService.register(user.uid));
+      // No FCM register() here: iOS 16.4+ Home-Screen web push needs a dedicated
+      // user gesture, so permission is requested only from the
+      // EnableNotificationsButton. Desktop needs no prompt, so its Firestore
+      // listener starts here via the permission-free seam (WR-01, A7/T-03-09).
+      unawaited(notificationService.startDesktopListener(user.uid));
     });
 
     switch (_statusOf(auth)) {
