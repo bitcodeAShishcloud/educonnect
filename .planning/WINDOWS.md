@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 14
+open_count: 17
 waived_count: 0
 fixed_count: 1
-total_count: 15
-last_updated: 2026-11-25T04:10:03Z
+total_count: 18
+last_updated: 2026-11-25T04:19:57Z
 ---
 
 # Broken Windows Ledger
@@ -30,6 +30,9 @@ last_updated: 2026-11-25T04:10:03Z
 | 13 | 3 | stub | app/lib/shared/widgets/empty_state.dart |  | Dashboards intentionally render verbatim empty-state copy with no data source; real data views land in Phase 4 | open |  | 2026-11-25T04:10:03Z |  |
 | 14 | 3 | unrun-verify | app/test/auth_flow_test.dart |  | Wave 0 auth-flow scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file) | open |  | 2026-11-25T04:10:03Z |  |
 | 15 | 3 | stub | app/lib/core/routing/app_router.dart |  | Navigation destinations are display-only (onDestinationSelected no-ops); feature screens arrive in Phase 4 | open |  | 2026-11-25T04:10:03Z |  |
+| 16 | 3 | unrun-verify | app/test/claims_refresh_test.dart |  | Wave 0 claims-refresh scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file) | open |  | 2026-11-25T04:19:57Z |  |
+| 17 | 3 | unrun-verify | app/test/adaptive_shell_test.dart |  | Wave 0 adaptive-shell scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file) | open |  | 2026-11-25T04:19:57Z |  |
+| 18 | 3 | stub | app/lib/core/routing/adaptive_shell.dart |  | Destination selection updates the highlight only; panes still show shared empty-state copy until Phase 4 | open |  | 2026-11-25T04:19:57Z |  |
 
 ````json
 [
@@ -186,6 +189,84 @@ last_updated: 2026-11-25T04:10:03Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-24T09:06:47.409Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 13,
+    "kind": "stub",
+    "phase": "3",
+    "file": "app/lib/shared/widgets/empty_state.dart",
+    "line": null,
+    "description": "Dashboards intentionally render verbatim empty-state copy with no data source; real data views land in Phase 4",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:10:03Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 14,
+    "kind": "unrun-verify",
+    "phase": "3",
+    "file": "app/test/auth_flow_test.dart",
+    "line": null,
+    "description": "Wave 0 auth-flow scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:10:03Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 15,
+    "kind": "stub",
+    "phase": "3",
+    "file": "app/lib/core/routing/app_router.dart",
+    "line": null,
+    "description": "Navigation destinations are display-only (onDestinationSelected no-ops); feature screens arrive in Phase 4",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:10:03Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 16,
+    "kind": "unrun-verify",
+    "phase": "3",
+    "file": "app/test/claims_refresh_test.dart",
+    "line": null,
+    "description": "Wave 0 claims-refresh scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:19:57Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 17,
+    "kind": "unrun-verify",
+    "phase": "3",
+    "file": "app/test/adaptive_shell_test.dart",
+    "line": null,
+    "description": "Wave 0 adaptive-shell scaffold committed; flutter test execution deferred to a toolchain-equipped host (MISSING sentinels in file)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:19:57Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 18,
+    "kind": "stub",
+    "phase": "3",
+    "file": "app/lib/core/routing/adaptive_shell.dart",
+    "line": null,
+    "description": "Destination selection updates the highlight only; panes still show shared empty-state copy until Phase 4",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-25T04:19:57Z",
     "resolved_at": null,
     "milestone": null
   }

@@ -11,8 +11,8 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [x] **AUTH-01**: User can sign in with email/password and receive a role claim (`admin`|`teacher`|`student`) issued by the backend
 - [x] **AUTH-02**: User is routed to a role-specific dashboard with no cross-role data leakage
-- [ ] **AUTH-03**: User's role claim refreshes after an admin changes their role, without a manual sign-out (client `getIdToken(true)` + role-provider rebuild)
-- [ ] **AUTH-04**: User sees a responsive Material 3 interface with adaptive navigation (bottom bar on mobile, navigation rail on desktop/web) and phone/tablet/desktop breakpoints
+- [x] **AUTH-03**: User's role claim refreshes after an admin changes their role, without a manual sign-out (client `getIdToken(true)` + role-provider rebuild)
+- [x] **AUTH-04**: User sees a responsive Material 3 interface with adaptive navigation (bottom bar on mobile, navigation rail on desktop/web) and phone/tablet/desktop breakpoints
 
 ### Administration
 
@@ -108,8 +108,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 |-------------|-------|--------|
 | AUTH-01 | Phase 3 (03-01) | Complete |
 | AUTH-02 | Phase 3 (03-01) | Complete |
-| AUTH-03 | Phase 3 | Pending |
-| AUTH-04 | Phase 3 | Pending |
+| AUTH-03 | Phase 3 | Complete |
+| AUTH-04 | Phase 3 | Complete |
 | ADMIN-01 | Phase 4 | Pending |
 | ADMIN-02 | Phase 4 | Pending |
 | ADMIN-03 | Phase 4 | Pending |

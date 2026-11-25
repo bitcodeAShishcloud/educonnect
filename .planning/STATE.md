@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 3
 current_phase_name: Flutter Core — Auth, Routing & Push Client
 status: executing
-stopped_at: Completed 03-01-PLAN.md; ready for 03-02
-last_updated: "2026-11-25T04:10:03Z"
+stopped_at: Completed 03-02-PLAN.md; ready for 03-03
+last_updated: "2026-11-25T04:19:57Z"
 last_activity: 2026-11-25
-last_activity_desc: Completed 03-01 auth spine (tracer + 2 expansion tasks)
-state_head: e0938af883fdbdcc1efe1b26926e9183b05b5925
+last_activity_desc: Completed 03-02 claims refresh and adaptive shell (tracer + 2 expansion tasks)
+state_head: 306aab93c8571183ad043b2380453be8d8671aa3
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 13
-  completed_plans: 10
+  completed_plans: 11
   percent: 40
 ---
 
@@ -28,16 +28,16 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 3 (Flutter Core — Auth, Routing & Push Client) — EXECUTING
-Plan: 2 of 4 (03-01 complete; next 03-02)
+Plan: 3 of 4 (03-01 and 03-02 complete; next 03-03)
 Status: Executing Phase 3
-Last activity: 2026-11-25 — Completed 03-01 (auth spine, role router, Material 3 theme)
+Last activity: 2026-11-25 — Completed 03-02 (claims refresh observer, flag-only hook, adaptive 600/840dp shell)
 
 Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 10
+- Total plans completed: 11
 - Average duration: — min
 - Total execution time: 0.0 hours
 
@@ -47,7 +47,7 @@ Progress: [████░░░░░░] 40%
 |-------|-------|-------|----------|
 | 1 | 4 | - | - |
 | 2 | 5 | - | - |
-| 3 | 1 | 5min | 5min |
+| 3 | 2 | 9min | 4.5min |
 
 **Recent Trend:**
 - Last 5 plans: none
@@ -68,6 +68,7 @@ Progress: [████░░░░░░] 40%
 | Phase 2 P04 | 7min | 2 tasks | 7 files |
 | Phase 2 P05 | 6h 14m | 3 tasks | 10 files |
 | Phase 3 P01 | 5min | 3 tasks | 12 files |
+| Phase 3 P02 | 4min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -119,6 +120,9 @@ Recent decisions affecting current work:
 - [Phase 3 P01]: Role is decoded only from a forced Firebase ID-token claim and validated against admin/teacher/student; never from a form field or local cache
 - [Phase 3 P01]: Plain Navigator RoleRouter with three separate dashboard widgets and a fail-closed no-role view; no go_router or HTTP client dependency added
 - [Phase 3 P01]: One approved Material 3 AppTheme palette across all roles; role identity comes from content and labels, not color
+- [Phase 3 P02]: Foreground resume and the `tokenRefreshRequired` response flag both funnel through `refreshRole(ref)`; the response body's role/uid fields are ignored so a forged response cannot grant a role
+- [Phase 3 P02]: The observer never ends the session and never persists a decoded role; a failed forced fetch still invalidates so no stale privileged role survives
+- [Phase 3 P02]: One AdaptiveShell owns navigation for all roles at the locked 600/840dp breakpoints; dashboards became content-only bodies to avoid duplicate navigation surfaces
 
 ### Pending Todos
 
@@ -134,6 +138,7 @@ None yet.
 - [Phase 1]: Node 24 pinned for Functions (REVIEW-FIX WR-01) — required by firebase-admin 14.5.1 dependency tree; engine-strict=true; verify on a Node 24 host
 - [Phase 1]: Firestore emulator proved 8/8 rules/claims checks including CR-01 runtime denial (docs/EMULATOR-VALIDATION.md)
 - [Phase 3 P01]: Flutter/Dart toolchain absent — runtime sign-in, cross-role navigation and widget tests deferred to end-of-phase UAT on a toolchain-equipped host; Riverpod/Flutter API spellings flagged `[ASSUMED]` in research need compilation there
+- [Phase 3 P02]: Flutter/Dart still absent — foreground role propagation, 600/840dp breakpoint visuals and both Wave 0 refresh/adaptive test files are end-of-phase UAT items; the tracer human-check was recorded as UAT, not bypassed
 
 ## Deferred Items
 
@@ -151,6 +156,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-25T04:10:03Z
-Stopped at: Completed 03-01-PLAN.md (auth spine, role router, Material 3 theme); next 03-02
+Last session: 2026-11-25T04:19:57Z
+Stopped at: Completed 03-02-PLAN.md (claims refresh observer, flag-only hook, adaptive 600/840dp shell); next 03-03
 Resume file: None
