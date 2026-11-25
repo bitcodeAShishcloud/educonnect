@@ -14,24 +14,43 @@ final StreamProvider<User?> authStateProvider = StreamProvider<User?>((ref) {
   return FirebaseAuth.instance.authStateChanges();
 });
 
-/// Resolve the role claim from a forced ID-token result.
-/// Unknown/missing/non-string claims fail closed to `null` (no role).
+/// Last successfully decoded role, retained across provider invalidations so a
+/// transient token-read failure cannot strand a signed-in user with no role.
+/// UX only: Firestore Rules and requireRole() still authorize from the signed
+/// claim, so a cached client role never grants access (WR-03).
+String? _lastResolvedRole;
+
+/// Resolve the role claim from the cached ID-token result. The ONLY forced
+/// network refresh is in refreshRole(); a second forced fetch here made an
+/// offline/transient failure drop a validly signed-in user to no role (WR-03).
+/// Unknown/missing/non-string claims fail closed to `null`; a transient read
+/// failure keeps the last validly decoded role instead of hanging in pending.
 Future<String?> _resolveRole() async {
   final user = FirebaseAuth.instance.currentUser;
-  if (user == null) return null;
-  try {
-    final result = await user.getIdTokenResult(true); // forced refresh
-    final Object? claim = result.claims?['role'];
-    if (claim is String && allowedRoles.contains(claim)) return claim;
-  } on Object {
-    // A token/claim failure must never fabricate a privileged role.
+  if (user == null) {
+    _lastResolvedRole = null;
     return null;
   }
-  return null;
+  try {
+    final result = await user.getIdTokenResult(); // cached, non-forced
+    final Object? claim = result.claims?['role'];
+    if (claim is String && allowedRoles.contains(claim)) {
+      _lastResolvedRole = claim;
+      return claim;
+    }
+    // The read succeeded: honour the signed claim even when it carries no role.
+    _lastResolvedRole = null;
+    return null;
+  } on Object {
+    // Transient failure: keep the last valid role rather than dropping to a
+    // perpetual pending state. Authorization stays server-enforced.
+    return _lastResolvedRole;
+  }
 }
 
 /// Rebuildable role state. Watches auth so a sign-out drops the role, and
-/// re-resolves with a forced refresh on every rebuild.
+/// re-resolves from the cached token on every rebuild; refreshRole() is the
+/// only forced-refresh trigger.
 final FutureProvider<String?> roleProvider = FutureProvider<String?>((ref) {
   ref.watch(authStateProvider);
   return _resolveRole();
@@ -39,14 +58,14 @@ final FutureProvider<String?> roleProvider = FutureProvider<String?>((ref) {
 
 /// Single refresh seam for plan 03-02: a foreground observer and the
 /// `tokenRefreshRequired: true` response hook both call this method.
-/// Forces `getIdToken(true)`, then invalidates the role provider so the gate
-/// re-routes with no manual sign-out. The role is never cached to disk.
+/// Forces `getIdToken(true)` exactly once, then invalidates the role provider
+/// so the gate re-routes with no manual sign-out. The role is never cached to
+/// disk; `_resolveRole()` reads the now-current cached token.
 ///
 /// In-flight rule (A-AUTH-03): every call invalidates after its own forced
-/// fetch resolves, so the last refresh to COMPLETE determines the final role;
-/// no decoded value is retained between refreshes. A failed refresh still
-/// invalidates, which re-decodes from the current (possibly rolled-back) token
-/// rather than leaving a stale privileged value on screen.
+/// fetch resolves, so the last refresh to COMPLETE determines the final role.
+/// A failed refresh still invalidates, which re-decodes the current cached
+/// token rather than leaving an obsolete privileged value on screen (WR-03).
 Future<void> refreshRole(Ref ref) async {
   final user = FirebaseAuth.instance.currentUser;
   if (user != null) {
