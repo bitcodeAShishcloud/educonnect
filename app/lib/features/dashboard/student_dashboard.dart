@@ -1,82 +1,42 @@
-// Student role dashboard (first vertical slice of AUTH-02).
-// A real standalone widget, not a re-skinned shared shell. Data views arrive
-// in Phase 4; until then the shared empty-state copy is shown (D-09).
+// Student role dashboard (AUTH-02, D-09) — mobile-first content body.
+// Navigation is owned by the shared AdaptiveShell wired in app_router.dart;
+// keeping this widget content-only avoids two competing navigation surfaces.
+// Data views arrive in Phase 4; until then the shared empty-state copy is shown.
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets/empty_state.dart';
 
 class StudentDashboard extends StatelessWidget {
-  /// The role decoded from the signed claim. Display only — never authority.
+  /// The role decoded from the signed claim. Display/accessibility only — never
+  /// an authorization input.
+  const StudentDashboard({
+    super.key,
+    this.role = 'student',
+    this.multiPane = false,
+  });
+
   final String role;
 
-  const StudentDashboard({super.key, this.role = 'student'});
+  /// True at the 840dp expanded breakpoint supplied by AdaptiveShell.
+  final bool multiPane;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final destinations = <NavigationDestination>[
-          const NavigationDestination(
-            icon: Icon(Icons.school_outlined),
-            selectedIcon: Icon(Icons.school),
-            label: 'Classes',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.videocam_off_outlined),
-            selectedIcon: Icon(Icons.videocam),
-            label: 'Meetings',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.assignment_outlined),
-            selectedIcon: Icon(Icons.assignment),
-            label: 'Exams',
-          ),
-        ];
-
-        const body = EmptyState();
-
-        final title = Text(
-          'Student · $role',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        );
-
-        if (constraints.maxWidth >= 600) {
-          return Scaffold(
-            appBar: AppBar(title: title),
-            body: Row(
-              children: <Widget>[
-                NavigationRail(
-                  selectedIndex: 0,
-                  onDestinationSelected: (_) {},
-                  labelType: NavigationRailLabelType.all,
-                  destinations: destinations
-                      .map(
-                        (d) => NavigationRailDestination(
-                          icon: d.icon,
-                          selectedIcon: d.selectedIcon ?? d.icon,
-                          label: d.label,
-                        ),
-                      )
-                      .toList(),
-                ),
-                const VerticalDivider(width: 1),
-                const Expanded(child: body),
-              ],
-            ),
-          );
-        }
-
-        return Scaffold(
-          appBar: AppBar(title: title),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: 0,
-            onDestinationSelected: (_) {},
-            destinations: destinations,
-          ),
-          body: body,
-        );
-      },
+    return Semantics(
+      label: 'Student dashboard for $role',
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: multiPane
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const <Widget>[
+                  Expanded(child: EmptyState()),
+                  SizedBox(width: 32),
+                  Expanded(child: EmptyState()),
+                ],
+              )
+            : const EmptyState(),
+      ),
     );
   }
 }

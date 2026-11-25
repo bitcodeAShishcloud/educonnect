@@ -1,6 +1,8 @@
-// Role router (AUTH-02, D-02, D-08/A-RESEARCH-A8).
+// Role router (AUTH-02/04, D-02, D-08/A-RESEARCH-A8).
 // A plain Navigator branch — no go_router dependency. The role comes ONLY
 // from the signed claim (passed by AuthGate, or read from roleProvider).
+// Each of the three role branches is wrapped by the shared AdaptiveShell with
+// its own destination list: no cross-role destination is ever constructed.
 // An unknown/missing role resolves to a safe view with no privileged nav.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,68 @@ import '../../features/dashboard/admin_dashboard.dart';
 import '../../features/dashboard/student_dashboard.dart';
 import '../../features/dashboard/teacher_dashboard.dart';
 import '../auth/auth_providers.dart';
+import 'adaptive_shell.dart';
+
+// Role-appropriate destinations. The verbatim three-role allow-list is the only
+// source of role identity; these lists contain no cross-role entry.
+const List<AdaptiveDestination> kStudentDestinations = <AdaptiveDestination>[
+  AdaptiveDestination(
+    label: 'Classes',
+    icon: Icons.school_outlined,
+    selectedIcon: Icons.school,
+  ),
+  AdaptiveDestination(
+    label: 'Meetings',
+    icon: Icons.videocam_off_outlined,
+    selectedIcon: Icons.videocam,
+  ),
+  AdaptiveDestination(
+    label: 'Exams',
+    icon: Icons.assignment_outlined,
+    selectedIcon: Icons.assignment,
+  ),
+];
+
+const List<AdaptiveDestination> kTeacherDestinations = <AdaptiveDestination>[
+  AdaptiveDestination(
+    label: 'Meetings',
+    icon: Icons.videocam_off_outlined,
+    selectedIcon: Icons.videocam,
+  ),
+  AdaptiveDestination(
+    label: 'Exams',
+    icon: Icons.quiz_outlined,
+    selectedIcon: Icons.quiz,
+  ),
+  AdaptiveDestination(
+    label: 'Classes',
+    icon: Icons.class_outlined,
+    selectedIcon: Icons.class_,
+  ),
+];
+
+const List<AdaptiveDestination> kAdminDestinations = <AdaptiveDestination>[
+  AdaptiveDestination(
+    label: 'Users',
+    icon: Icons.people_outline,
+    selectedIcon: Icons.people,
+  ),
+  AdaptiveDestination(
+    label: 'Classes',
+    icon: Icons.class_outlined,
+    selectedIcon: Icons.class_,
+  ),
+  AdaptiveDestination(
+    label: 'Products',
+    icon: Icons.inventory_2_outlined,
+    selectedIcon: Icons.inventory_2,
+  ),
+  AdaptiveDestination(
+    label: 'Overview',
+    icon: Icons.monitoring_outlined,
+    selectedIcon: Icons.monitoring,
+  ),
+];
 
 /// No-role fallback: renders no privileged destination and no dashboard.
 class NoRoleView extends StatelessWidget {
@@ -47,11 +111,28 @@ class RoleRouter extends ConsumerWidget {
   Widget _destinationFor(String? value) {
     switch (value) {
       case 'admin':
-        return const AdminDashboard();
+        return AdaptiveShell(
+          title: AdminDashboard.roleLabel,
+          destinations: kAdminDestinations,
+          bodyBuilder: (context, multiPane) =>
+              AdminDashboard(multiPane: multiPane),
+        );
       case 'teacher':
-        return const TeacherDashboard();
+        return AdaptiveShell(
+          title: TeacherDashboard.roleLabel,
+          destinations: kTeacherDestinations,
+          bodyBuilder: (context, multiPane) =>
+              TeacherDashboard(multiPane: multiPane),
+        );
       case 'student':
-        return const StudentDashboard();
+        return AdaptiveShell(
+          title: 'Student · $value',
+          destinations: kStudentDestinations,
+          bodyBuilder: (context, multiPane) => StudentDashboard(
+            role: value,
+            multiPane: multiPane,
+          ),
+        );
       default:
         return const NoRoleView();
     }
