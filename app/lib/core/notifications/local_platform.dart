@@ -44,6 +44,15 @@ const AndroidInitializationSettings _androidInit = AndroidInitializationSettings
   '@mipmap/ic_launcher',
 );
 const DarwinInitializationSettings _darwinInit = DarwinInitializationSettings();
+const LinuxInitializationSettings _linuxInit = LinuxInitializationSettings(
+  defaultActionName: 'Open EduConnect',
+);
+// Stable activation GUID required by the Windows plugin; not a credential.
+const WindowsInitializationSettings _windowsInit = WindowsInitializationSettings(
+  appName: 'EduConnect',
+  appUserModelId: 'EduConnect.EduConnect',
+  guid: '{2C6E7C9A-3F1B-4D6E-9A44-6B1F0C7D2E55}',
+);
 const LinuxNotificationDetails _linuxDetails = LinuxNotificationDetails();
 const WindowsNotificationDetails _windowsDetails = WindowsNotificationDetails();
 const AndroidNotificationDetails _androidDetails = AndroidNotificationDetails(
@@ -67,7 +76,6 @@ class LocalPlatform {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
   final Set<String> _seenEventIds = <String>{};
   bool _initialized = false;
-  String? _uid;
 
   /// Subscribe for [uid]. Recipients are filtered server-side by the rules
   /// allowance (recipient_uids contains the signed-in UID); the client query
@@ -76,7 +84,6 @@ class LocalPlatform {
   Future<void> start(String uid) async {
     if (!desktopFallbackSupported || uid.isEmpty) return;
     await stop();
-    _uid = uid;
     await _ensureInitialized();
 
     _subscription = _db
@@ -110,8 +117,10 @@ class LocalPlatform {
       android: _androidInit,
       iOS: _darwinInit,
       macOS: _darwinInit,
+      linux: _linuxInit,
+      windows: _windowsInit,
     );
-    await _notifications.initialize(settings);
+    await _notifications.initialize(settings: settings);
     _initialized = true;
   }
 
@@ -132,10 +141,10 @@ class LocalPlatform {
       if (title.isEmpty || body.isEmpty) continue;
       unawaited(
         _notifications.show(
-          doc.id.hashCode & 0x7fffffff,
-          title,
-          body,
-          const NotificationDetails(
+          id: doc.id.hashCode & 0x7fffffff,
+          title: title,
+          body: body,
+          notificationDetails: const NotificationDetails(
             android: _androidDetails,
             iOS: _darwinDetails,
             macOS: _darwinDetails,
@@ -187,7 +196,6 @@ class LocalPlatform {
     await _subscription?.cancel();
     _subscription = null;
     _seenEventIds.clear();
-    _uid = null;
   }
 
   Future<void> dispose() => stop();
