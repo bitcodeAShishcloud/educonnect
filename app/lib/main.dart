@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/auth/auth_gate.dart';
+import 'core/auth/claims_refresh_observer.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
 
@@ -25,7 +26,9 @@ class EduConnectApp extends StatelessWidget {
       title: 'EduConnect',
       useMaterial3: true,
       theme: AppTheme.theme,
-      home: const AuthGate(),
+      // The lifecycle observer sits above the auth gate so a role change is
+      // picked up on foreground resume for the whole app lifetime (AUTH-03).
+      home: const ClaimsRefreshObserver(child: AuthGate()),
     );
   }
 }
