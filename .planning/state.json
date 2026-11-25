@@ -1,0 +1,38 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Project Structure & Firebase Foundation",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Cloud Functions Backend Contract",
+      "status": "complete"
+    },
+    {
+      "number": "3",
+      "name": "Flutter Core — Auth, Routing & Push Client",
+      "status": "in_progress"
+    },
+    {
+      "number": "4",
+      "name": "Feature Verticals — Live Class, Exams & Admin",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "Rules Final, Build Docs & Tests",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step (verify)",
+    "reason": "Phase 3 of 5 · 40% · ready to verify"
+  },
+  "updated_at": "2026-11-25T06:25:47.780Z"
+}
