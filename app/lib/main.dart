@@ -24,7 +24,6 @@ class EduConnectApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'EduConnect',
-      useMaterial3: true,
       theme: AppTheme.theme,
       // The lifecycle observer sits above the auth gate so a role change is
       // picked up on foreground resume for the whole app lifetime (AUTH-03).
