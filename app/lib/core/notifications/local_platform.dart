@@ -11,6 +11,7 @@
 // Environment Availability). Project-specific values are taken verbatim from
 // the backend and firestore.rules, not invented.
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart'
@@ -86,9 +87,19 @@ class LocalPlatform {
         .snapshots()
         .listen(
           _onSnapshot,
-          onError: (Object _) {
-            // A transient listener error must never surface as a UI crash; the
-            // next snapshot will be handled normally.
+          onError: (Object error, StackTrace stackTrace) {
+            // CR-02: a failed desktop listener must be observable — never
+            // indistinguishable from "no notifications". In a deployed project
+            // this fires as FAILED_PRECONDITION when the composite index on
+            // recipient_uids (CONTAINS) + created_at (DESCENDING) is missing.
+            // Logging keeps the failure visible without crashing the UI; a later
+            // successful snapshot is still handled normally.
+            developer.log(
+              'notification_events listener failed',
+              name: 'educonnect.desktop',
+              error: error,
+              stackTrace: stackTrace,
+            );
           },
         );
   }
