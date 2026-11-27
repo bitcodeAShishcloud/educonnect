@@ -28,7 +28,12 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if isOwner(uid) || roleIs('admin');             // TODO Phase 5: teacher roster reads
       allow create: if roleIs('admin');                           // role assignment is Admin SDK only
-      allow update: if isOwner(uid) && roleUnchanged();           // TODO Phase 2: restrict to fcm_tokens only
+      // A client owns exactly one field: its own FCM token array. Product
+      // assignment, email, role and created_at are server-owned (WR-01).
+      allow update: if isOwner(uid)
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['fcm_tokens'])
+                    && roleUnchanged();
       allow delete: if roleIs('admin');
     }
 
