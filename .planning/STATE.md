@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-11-27T07:35:20.553Z"
+stopped_at: Completed 04-05-PLAN.md
+last_updated: "2026-11-27T08:25:13.168Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: d267a7ab5f95c3746a606d3bc3bf07f125437973
+state_head: 3687aa85057f00213c4079473ecf0a8509854673
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 15
+  completed_plans: 16
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 3 of 10
+Plan: 4 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -73,6 +73,7 @@ Progress: [██████░░░░] 60%
 | Phase 03 P04 | 1h 44m | 3 tasks | 9 files |
 | Phase 4 P01 | 8min | 2 tasks | 6 files |
 | Phase 4 P02 | 9min | 2 tasks | 5 files |
+| Phase 04-feature-verticals-live-class-exams-admin P05 | 42 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -141,6 +142,9 @@ Recent decisions affecting current work:
 - [Phase 4]: Admin Overview owns index 3 and renders the three Plan 01 metric cards once at every width; Users/Classes/Products keep a heading plus the shared EmptyState until Plans 03/04 replace them — The plan requires shared placeholders, not blank containers; the two-pane Row shape stays intact and the second pane retains the EmptyState so the Overview cards are never duplicated at 840dp
 - [Phase 4]: Riverpod 3.5.0 exposes legacy StateProvider only from package:flutter_riverpod/legacy.dart; no package was added or upgraded — Keeping the existing pinned Riverpod version avoids a new dependency and the blocking-human package gate; the legacy provider is writable and observable without a BuildContext
 - [Phase 4]: No notification-center navigation destination was added; NOTF-01 remains a v2 item — 04-UI-SPEC.md leaves the notification center unresolved and the plan assumes push/toast delivery only in Phase 4
+- [Phase 04]: Jitsi platform facade checks kIsWeb before defaultTargetPlatform, so the mobile SDK path is unreachable from Web and desktop (A-23, D-03)
+- [Phase 04]: The Web JitsiMeetExternalAPI bridge is conditionally imported so dart:js_interop never enters a native compile; blocked IFrame degrades to exact Open in browser copy (D-02)
+- [Phase 04]: Linux/Windows and macOS paths load only the server-provided meet.jit.si join URL; off-base URLs are rejected and no room name is constructed on the client (T-04-24)
 
 ### Pending Todos
 
@@ -176,6 +180,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T07:35:20.235Z
-Stopped at: Completed 04-02-PLAN.md
+Last session: 2026-11-27T08:25:00.661Z
+Stopped at: Completed 04-05-PLAN.md
 Resume file: None
