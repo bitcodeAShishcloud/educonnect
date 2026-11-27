@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-01-PLAN.md
-last_updated: "2026-11-27T07:18:56.446Z"
+stopped_at: Completed 04-02-PLAN.md
+last_updated: "2026-11-27T07:35:20.553Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: faf34273fb73d7e34fe300b54b043f7c8301fe37
+state_head: d267a7ab5f95c3746a606d3bc3bf07f125437973
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 14
+  completed_plans: 15
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 2 of 10
+Plan: 3 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -72,6 +72,7 @@ Progress: [██████░░░░] 60%
 | Phase 3 P03 | 5 min | 3 tasks | 13 files |
 | Phase 03 P04 | 1h 44m | 3 tasks | 9 files |
 | Phase 4 P01 | 8min | 2 tasks | 6 files |
+| Phase 4 P02 | 9min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -136,6 +137,10 @@ Recent decisions affecting current work:
 - [Phase 04]: One ApiClient is the only HTTP seam; token re-read from FirebaseAuth per request so no token or role is cached (T-04-01)
 - [Phase 04]: Disabled Riverpod 3 default auto-retry on adminDashboardProvider so a failed dashboard fetch stays a bounded single request with explicit Retry (T-04-05)
 - [Phase 04]: Authority-field guard rejects client role/uid/marks/timestamp/answer key in bodies, with a per-route allowed set for a validated target role
+- [Phase 4]: One AdaptiveShell onSectionChanged callback publishes the selected destination to roleSectionProvider; no nested Navigator, router package or second navigation surface — Section index stays UX-only (T-04-04): requireRole and Firestore rules authorize, so a forged index reveals no privileged data; claims refresh still rebuilds the role branch
+- [Phase 4]: Admin Overview owns index 3 and renders the three Plan 01 metric cards once at every width; Users/Classes/Products keep a heading plus the shared EmptyState until Plans 03/04 replace them — The plan requires shared placeholders, not blank containers; the two-pane Row shape stays intact and the second pane retains the EmptyState so the Overview cards are never duplicated at 840dp
+- [Phase 4]: Riverpod 3.5.0 exposes legacy StateProvider only from package:flutter_riverpod/legacy.dart; no package was added or upgraded — Keeping the existing pinned Riverpod version avoids a new dependency and the blocking-human package gate; the legacy provider is writable and observable without a BuildContext
+- [Phase 4]: No notification-center navigation destination was added; NOTF-01 remains a v2 item — 04-UI-SPEC.md leaves the notification center unresolved and the plan assumes push/toast delivery only in Phase 4
 
 ### Pending Todos
 
@@ -171,6 +176,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T07:18:56.132Z
-Stopped at: Completed 04-01-PLAN.md
+Last session: 2026-11-27T07:35:20.235Z
+Stopped at: Completed 04-02-PLAN.md
 Resume file: None
