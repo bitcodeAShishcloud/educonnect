@@ -20,6 +20,33 @@ class AppTheme {
   static const double space2Xl = 48;
   static const double space3Xl = 64;
 
+  // Approved type scale (04-UI-SPEC.md): only 400/600 weights and
+  // 16/14/20/28px sizes. Several screens reference the M3 roles
+  // `headlineSmall` and `bodyMedium`, which were never mapped here and fell
+  // back to 24/400 and 14/400 — outside the declared scale. Map those roles
+  // onto the approved tokens so every rendered surface stays in-scale without
+  // giving any screen a second, divergent type system.
+  static const TextStyle _bodyToken = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w400,
+    height: 1.5,
+  );
+  static const TextStyle _labelToken = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    height: 1.4,
+  );
+  static const TextStyle _headingToken = TextStyle(
+    fontSize: 20,
+    fontWeight: FontWeight.w600,
+    height: 1.3,
+  );
+  static const TextStyle _displayToken = TextStyle(
+    fontSize: 28,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  );
+
   static ThemeData get theme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: accent,
@@ -36,26 +63,14 @@ class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: surface,
       textTheme: const TextTheme(
-        bodyLarge: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w400,
-          height: 1.5,
-        ),
-        labelLarge: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          height: 1.4,
-        ),
-        titleLarge: TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w600,
-          height: 1.3,
-        ),
-        displaySmall: TextStyle(
-          fontSize: 28,
-          fontWeight: FontWeight.w600,
-          height: 1.2,
-        ),
+        bodyLarge: _bodyToken,
+        // Unmapped M3 roles used by Phase 4 screens resolve to the same
+        // approved tokens: body copy is 16/400, titles are 20/600.
+        bodyMedium: _bodyToken,
+        labelLarge: _labelToken,
+        titleLarge: _headingToken,
+        headlineSmall: _headingToken,
+        displaySmall: _displayToken,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -63,6 +78,12 @@ class AppTheme {
           foregroundColor: surface,
           minimumSize: const Size(48, 48),
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        // Material 3 defaults TextButton to a 40dp hit region. Contract line 45
+        // requires >=48x48dp for every tappable element, including secondary
+        // text actions; widget-level styles may still override foregroundColor.
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: container,
