@@ -57,6 +57,27 @@ int remainingMillis({
     durationMinutes * 60000 -
     (deviceNow + offsetMillis);
 
+/// Human-readable HH:mm used only for the server-provided window copy.
+String formatClockTime(int millis) {
+  final local = DateTime.fromMillisecondsSinceEpoch(millis);
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
+}
+
+/// Fills the UI-SPEC placeholders from server values only. No client value can
+/// widen the window; this is display copy for a server-rejected fetch/submit.
+String outsideWindowText(int startTimeMillis, int durationMinutes) {
+  // A fetch rejected before the projection arrives has no times to interpolate.
+  if (startTimeMillis <= 0) {
+    return "This exam isn't available right now. Check the exam schedule and try again.";
+  }
+  final end = startTimeMillis + durationMinutes * 60000 + kServerGraceMillis;
+  return "This exam isn't available right now. It opens at "
+      "${formatClockTime(startTimeMillis)} and closes at "
+      "${formatClockTime(end)}.";
+}
+
 /// mm:ss with tabular digits; a negative remaining time clamps to zero.
 String formatCountdown(int millis) {
   final seconds = (millis <= 0 ? 0 : millis) ~/ 1000;
@@ -465,7 +486,12 @@ class _ExamAttemptScreenState extends ConsumerState<ExamAttemptScreen> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
-                  controller.errorCopy ?? kAttemptLoadErrorCopy,
+                  controller.phase == ExamAttemptPhase.outsideWindow
+                      ? outsideWindowText(
+                          controller.startTimeMillis,
+                          controller.durationMinutes,
+                        )
+                      : controller.errorCopy ?? kAttemptLoadErrorCopy,
                   textAlign: TextAlign.center,
                 ),
               ],
