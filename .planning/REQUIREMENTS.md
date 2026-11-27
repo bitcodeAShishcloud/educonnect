@@ -33,15 +33,15 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Students
 
 - [x] **STUD-01**: Student can view enrolled classes, assigned products, upcoming meetings, and scheduled exams
-- [ ] **STUD-02**: Student can join a live class INSIDE the app via the platform-appropriate Jitsi integration (native SDK on Android/iOS, IFrame API on Web, webview/external launch on desktop)
+- [x] **STUD-02**: Student can join a live class INSIDE the app via the platform-appropriate Jitsi integration (native SDK on Android/iOS, IFrame API on Web, webview/external launch on desktop)
 - [x] **STUD-03**: Student can attempt a published exam only within its server-enforced window, with a live countdown timer, per-student question shuffle, and auto-submit at zero
 - [x] **STUD-04**: Student can view their graded result immediately after submission
 
 ### Live Video
 
-- [ ] **VID-01**: A reusable `JitsiMeetingRoom` widget provides screen share, chat, hand-raise, and audio/video controls
-- [ ] **VID-02**: Live classes are P2P with ZERO server-side video recording or storage
-- [ ] **VID-03**: Web uses the Jitsi IFrame API; macOS uses a webview; Linux/Windows use an external-launch fallback
+- [x] **VID-01**: A reusable `JitsiMeetingRoom` widget provides screen share, chat, hand-raise, and audio/video controls
+- [x] **VID-02**: Live classes are P2P with ZERO server-side video recording or storage
+- [x] **VID-03**: Web uses the Jitsi IFrame API; macOS uses a webview; Linux/Windows use an external-launch fallback
 - [x] **VID-04**: Room names are generated server-side and are hard to guess
 
 ### Push Notifications
@@ -121,12 +121,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TEACH-05 | Phase 4 | Complete |
 | TEACH-06 | Phase 4 | Complete |
 | STUD-01 | Phase 4 | Complete |
-| STUD-02 | Phase 4 | Pending |
+| STUD-02 | Phase 4 | Complete |
 | STUD-03 | Phase 4 | Complete |
 | STUD-04 | Phase 4 | Complete |
-| VID-01 | Phase 4 | Pending |
-| VID-02 | Phase 4 | Pending |
-| VID-03 | Phase 4 | Pending |
+| VID-01 | Phase 4 | Complete |
+| VID-02 | Phase 4 | Complete |
+| VID-03 | Phase 4 | Complete |
 | VID-04 | Phase 2 | Complete |
 | NOTIF-01 | Phase 3 | Complete |
 | NOTIF-02 | Phase 3 | Complete |

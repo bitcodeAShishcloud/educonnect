@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
-status: executing
-stopped_at: Completed 04-09-PLAN.md
-last_updated: "2026-11-27T18:13:06.386Z"
+status: verifying
+stopped_at: Completed 04-10-PLAN.md
+last_updated: "2026-11-27T18:36:34.643Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: 7aa57dc51c7fca73f64a1a8c304dec0c760301d1
+state_head: 1e3b81366e7b57925615296f1e973330e03496c1
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 22
+  completed_plans: 23
   percent: 60
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
 Plan: 10 of 10
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-27 — Phase 4 execution started
 
 Progress: [██████░░░░] 60%
@@ -80,6 +80,7 @@ Progress: [██████░░░░] 60%
 | Phase 4 P07 | 14min | 2 tasks | 4 files |
 | Phase 4 P08 | 8min | 2 tasks | 6 files |
 | Phase 04 P09 | 1h 58min | 2 tasks | 7 files |
+| Phase 04 P10 | 16min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -179,6 +180,9 @@ Recent decisions affecting current work:
 - [Phase 04]: The countdown offset is recomputed from serverTime on every fetch/reconnect and a tampered device clock cannot change remaining time (D-09, T-04-16).
 - [Phase 04]: Question order uses a stable FNV-1a examId+uid seed and answers stay keyed by question id; the server still enforces the window and grades (D-08).
 - [Phase 04]: The submit body carries only examId, answers and a non-authoritative autoSubmitted hint; the graded result derives only from the submit response with no reconstructed answer key (D-06, A-20).
+- [Phase 04]: 04-10: the meeting join is GET-only through ApiClient so no role, uid, marks or answer key can be smuggled into the join request (D-06, T-04-29)
+- [Phase 04]: 04-10: room name and join URL are opaque server capabilities projected field by field and handed to JitsiMeetingRoom unchanged; 403 throws before projection (D-03)
+- [Phase 04]: 04-10: Meetings rows pass only the meeting id to the join screen; the room secret is fetched server-side, never from a list document or route argument
 
 ### Pending Todos
 
@@ -214,6 +218,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T18:13:05.895Z
-Stopped at: Completed 04-09-PLAN.md
+Last session: 2026-11-27T18:36:34.335Z
+Stopped at: Completed 04-10-PLAN.md
 Resume file: None
