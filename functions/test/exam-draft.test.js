@@ -58,6 +58,13 @@ function makeFake({ exams = [], classes = [], submissions = {} } = {}) {
     submissions: new Map(Object.entries(submissions)),
   };
 
+  // A set is durable in the fake store as well as recorded, so an idempotent
+  // replay sees the saved grade exactly as a real Firestore transaction would.
+  function put(collection, id, data) {
+    raw[collection].set(id, { ...data });
+    writes.push({ collection, id, data: { ...data } });
+  }
+
   function docRef(collection, id) {
     return {
       __collection: collection,
@@ -67,7 +74,7 @@ function makeFake({ exams = [], classes = [], submissions = {} } = {}) {
         return { exists: data != null, data: () => data };
       },
       set(data) {
-        writes.push({ collection, id, data: { ...data } });
+        put(collection, id, data);
       },
     };
   }
@@ -109,11 +116,7 @@ function makeFake({ exams = [], classes = [], submissions = {} } = {}) {
       const tx = {
         get: async (ref) => ref.get(),
         set: (ref, data) => {
-          writes.push({
-            collection: ref.__collection,
-            id: ref.__id,
-            data: { ...data },
-          });
+          put(ref.__collection, ref.__id, data);
         },
       };
       return fn(tx);

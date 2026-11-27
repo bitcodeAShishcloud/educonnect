@@ -10,16 +10,37 @@
 // body is never an authority source for identity, timing, or marks.
 
 const express = require('express');
-const { submitExam } = require('../services/examService');
+const { submitExam, saveDraft } = require('../services/examService');
 
 function createExamRouter() {
   const router = express.Router();
+
+  // POST /api/exams/draft — server-written autosave (D-01). Only examId and
+  // answers are forwarded; identity comes from the verified token. No marks,
+  // role, timestamp or answer key from the body can reach the draft.
+  router.post('/draft', async (req, res, next) => {
+    try {
+      const body = req.body ?? {};
+      const examId = body.examId ?? body.exam_id;
+      const saved = await saveDraft(req.user.uid, examId, body.answers);
+      res.status(200).json({ ...saved, saved: true });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.post('/submit', async (req, res, next) => {
     try {
       const body = req.body ?? {};
       const examId = body.examId ?? body.exam_id;
-      const result = await submitExam(req.user.uid, examId, body.answers);
+      // autoSubmitted is a non-authoritative hint; the service copies it only
+      // after the server window check and it never changes marks or the deadline.
+      const result = await submitExam(
+        req.user.uid,
+        examId,
+        body.answers,
+        body.autoSubmitted === true
+      );
       // A duplicate is an idempotent replay of the saved grade, not a 409 (D-09).
       res.status(200).json(result);
     } catch (err) {

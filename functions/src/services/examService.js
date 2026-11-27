@@ -129,6 +129,92 @@ async function listTeacherExams(actor) {
   return snap.docs.map((doc) => projectExamMetadata(doc.data()));
 }
 
+// Student-facing list of published exams in classes the verified uid is
+// enrolled in (G8, T-04-18). Two narrow Admin SDK queries — classes by the
+// uid's array membership and exams by published status — need no new composite
+// index. Both the query and the in-memory filter enforce the published gate,
+// and projectExamMetadata is the same field-by-field whitelist the teacher
+// list uses: no questions, correct_option_index or unknown field can cross.
+async function listStudentExams(uid) {
+  if (!uid) {
+    throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+  }
+
+  const db = firestoreProvider();
+  const classesSnap = await db
+    .collection('classes')
+    .where('student_ids', 'array-contains', uid)
+    .get();
+  const enrolledClassIds = new Set(
+    classesSnap.docs
+      .map((doc) => doc.data()?.class_id ?? doc.id)
+      .filter((classId) => typeof classId === 'string' && classId.length > 0)
+  );
+
+  const examsSnap = await db.collection('exams').where('status', '==', 'published').get();
+  const exams = examsSnap.docs
+    .map((doc) => doc.data())
+    .filter(
+      (exam) => exam && exam.status === 'published' && enrolledClassIds.has(exam.class_id)
+    )
+    .map((exam) => projectExamMetadata(exam));
+  exams.sort((a, b) => a.start_time - b.start_time || a.examId.localeCompare(b.examId));
+  return exams;
+}
+
+// Persist only selected option indices for real question ids. A client cannot
+// smuggle marks, an answer key or an arbitrary field into the draft through the
+// answers map (T-04-18). The draft is never an authority source for grading.
+function projectDraftAnswers(exam, answers) {
+  const clean = {};
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+    return clean;
+  }
+  const byId = new Map((exam.questions ?? []).map((question) => [question.id, question]));
+  for (const [questionId, value] of Object.entries(answers)) {
+    const question = byId.get(questionId);
+    if (!question) {
+      continue;
+    }
+    const optionCount = Array.isArray(question.options) ? question.options.length : 0;
+    if (Number.isInteger(value) && value >= 0 && value < optionCount) {
+      clean[questionId] = value;
+    }
+  }
+  return clean;
+}
+
+// Server-written autosave (D-01). The Admin SDK is the sole writer; the
+// deterministic examId_uid id makes debounced repeated saves overwrite ONE
+// document. Published status and enrollment are re-checked on every write
+// (T-04-17), and only student_id, answers and a server timestamp are stored —
+// never marks, a question or an answer key (T-04-18).
+async function saveDraft(uid, examId, answers) {
+  if (!uid || !examId) {
+    throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+  }
+
+  const db = firestoreProvider();
+  const examSnap = await db.collection('exams').doc(examId).get();
+  if (!examSnap.exists || examSnap.data()?.status !== 'published') {
+    throw new ApiError('NOT_FOUND', 404, 'exam not found');
+  }
+  const exam = examSnap.data();
+  const classSnap = await db.collection('classes').doc(exam.class_id).get();
+  const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+  if (!studentIds.includes(uid)) {
+    throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+  }
+
+  const draftId = `${examId}_${uid}`;
+  await db.collection('exam_drafts').doc(draftId).set({
+    student_id: uid,
+    answers: projectDraftAnswers(exam, answers),
+    updated_at: FieldValue.serverTimestamp(),
+  });
+  return { draftId, examId };
+}
+
 // Read an exam on behalf of an enrolled student. Authorization order:
 // exam exists + published -> caller is in class.student_ids -> server clock is
 // at or after start_time. A draft exam is reported as not found so its
@@ -165,12 +251,16 @@ async function getExamForStudent(uid, examId) {
 // idempotency contract. The transaction only reads/writes Firestore — no FCM,
 // no logging, no external side effect — so a Firestore retry cannot duplicate
 // anything. An existing submission is replayed as-is (HTTP 200 per D-09).
-async function submitExam(uid, examId, answers) {
+async function submitExam(uid, examId, answers, autoSubmittedHint) {
   const db = firestoreProvider();
   const examRef = db.collection('exams').doc(examId);
   const submissionId = `${examId}_${uid}`;
   const submissionRef = db.collection('submissions').doc(submissionId);
   const now = nowProvider();
+  // Non-authoritative client hint (04-CONTEXT.md research Q2). A strict boolean
+  // check fails closed on any other value. It is copied into the result only
+  // after the window check below passes and never feeds marks or the deadline.
+  const autoSubmitted = autoSubmittedHint === true;
 
   return db.runTransaction(async (transaction) => {
     const examSnap = await transaction.get(examRef);
@@ -217,7 +307,7 @@ async function submitExam(uid, examId, answers) {
       student_id: uid,
       answers: selected,
       marks_obtained: marks,
-      auto_submitted: false,
+      auto_submitted: autoSubmitted,
     };
     transaction.set(submissionRef, {
       ...result,
@@ -397,6 +487,8 @@ module.exports = {
   projectExam,
   projectExamMetadata,
   listTeacherExams,
+  listStudentExams,
+  saveDraft,
   getExamForStudent,
   submitExam,
   createExam,

@@ -9,10 +9,21 @@
 // establish enrollment, role, or timing.
 
 const express = require('express');
-const { getExamForStudent } = require('../services/examService');
+const { getExamForStudent, listStudentExams } = require('../services/examService');
 
 function createStudentRouter() {
   const router = express.Router();
+
+  // GET /api/student/exams — metadata-only list of published exams for classes
+  // the verified uid is enrolled in (G8). Identity comes only from req.user.
+  router.get('/exams', async (req, res, next) => {
+    try {
+      const exams = await listStudentExams(req.user.uid);
+      res.status(200).json(exams);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // GET /api/student/exams/:examId — sanitized projection only, gated by
   // enrollment and server time in examService.
