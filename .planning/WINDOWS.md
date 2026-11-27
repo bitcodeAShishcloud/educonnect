@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 27
+open_count: 26
 waived_count: 0
-fixed_count: 3
+fixed_count: 4
 total_count: 30
-last_updated: 2026-11-27T09:06:15.967Z
+last_updated: 2026-11-27T15:48:37.288Z
 ---
 
 # Broken Windows Ledger
@@ -44,7 +44,7 @@ last_updated: 2026-11-27T09:06:15.967Z
 | 27 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Users section is an intentional shared-EmptyState placeholder until the admin account CRUD plan lands | fixed |  | 2026-11-27T07:32:33.034Z | 2026-11-27T08:44:00.328Z |
 | 28 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Classes section is an intentional shared-EmptyState placeholder until the class management plan lands | fixed |  | 2026-11-27T07:32:40.734Z | 2026-11-27T08:44:00.528Z |
 | 29 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Products section is an intentional shared-EmptyState placeholder until the product assignment plan lands | open |  | 2026-11-27T07:32:56.551Z |  |
-| 30 | 4 | stub | app/lib/features/dashboard/teacher_dashboard.dart | 44 | Teacher Exams section is an intentional shared-EmptyState placeholder until the exam builder and results plan lands | open |  | 2026-11-27T09:06:15.967Z |  |
+| 30 | 4 | stub | app/lib/features/dashboard/teacher_dashboard.dart | 44 | Teacher Exams section is an intentional shared-EmptyState placeholder until the exam builder and results plan lands | fixed |  | 2026-11-27T09:06:15.967Z | 2026-11-27T15:48:37.288Z |
 
 ````json
 [
@@ -432,10 +432,10 @@ last_updated: 2026-11-27T09:06:15.967Z
     "file": "app/lib/features/dashboard/teacher_dashboard.dart",
     "line": 44,
     "description": "Teacher Exams section is an intentional shared-EmptyState placeholder until the exam builder and results plan lands",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-27T09:06:15.967Z",
-    "resolved_at": null,
+    "resolved_at": "2026-11-27T15:48:37.288Z",
     "milestone": null
   }
 ]

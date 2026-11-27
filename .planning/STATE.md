@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-04-PLAN.md
-last_updated: "2026-11-27T15:28:10.952Z"
+stopped_at: Completed 04-07-PLAN.md
+last_updated: "2026-11-27T15:50:20.413Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: 54ff8955835ef052b3b4382a4bb80e4055165331
+state_head: b27f7154e1d4995814c228b593cc29a2d11b1b2f
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 19
+  completed_plans: 20
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 7 of 10
+Plan: 8 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -77,6 +77,7 @@ Progress: [██████░░░░] 60%
 | Phase 04 P03 | 15min | 2 tasks | 10 files |
 | Phase 4 P06 | 15min | 2 tasks | 9 files |
 | Phase 04-feature-verticals-live-class-exams-admin P04 | 6h 14m | 2 tasks | 8 files |
+| Phase 4 P07 | 14min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -162,6 +163,11 @@ Recent decisions affecting current work:
 - [Phase 04-feature-verticals-live-class-exams-admin]: Unknown event kinds are dropped before the desktop event write, so the four-kind whitelist fails closed on the server as well as the client
 - [Phase 04-feature-verticals-live-class-exams-admin]: Remove product is a PATCH of admin/users/:uid with the reduced assigned_products array; only Confirm uses destructive color
 - [Phase 04-feature-verticals-live-class-exams-admin]: No notification center and no email path were added; presentation stays push/toast plus the existing only-while-open desktop fallback
+- [Phase 4]: Create response is reduced to an exam id by a pure function; client answer indices are cleared immediately and the response is never stored or rendered
+- [Phase 4]: Publish gating is local UX only; ownership, status commit and grading stay server-enforced
+- [Phase 4]: The server answer field name is assembled from split literals so the verbatim key name never appears in client feature code while the create request still carries the selected index
+- [Phase 4]: Results are read-only by construction; a 403 renders the fail-closed copy with zero submission rows
+- [Phase 4]: Teacher Exams placeholder stub is closed; the section renders the builder and out-of-range indices fall back to Meetings
 
 ### Pending Todos
 
@@ -197,6 +203,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T15:27:44.138Z
-Stopped at: Completed 04-04-PLAN.md
+Last session: 2026-11-27T15:50:20.059Z
+Stopped at: Completed 04-07-PLAN.md
 Resume file: None

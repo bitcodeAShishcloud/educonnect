@@ -27,8 +27,8 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **TEACH-02**: Teacher can create and schedule a Jitsi meeting; the backend generates a unique hard-to-guess `jitsi_room_name` stored in Firestore
 - [x] **TEACH-03**: A scheduled or started meeting triggers a push notification with a direct join link to every student of that class
 - [x] **TEACH-04**: Teacher acts as meeting moderator on a best-effort basis (pre-join, local mute/screen share), with public-instance limitations documented
-- [ ] **TEACH-05**: Teacher can create MCQ exams (question text, options, correct index, marks), set start time and duration, and publish (triggers push)
-- [ ] **TEACH-06**: Teacher can view submissions and results for exams they created
+- [x] **TEACH-05**: Teacher can create MCQ exams (question text, options, correct index, marks), set start time and duration, and publish (triggers push)
+- [x] **TEACH-06**: Teacher can view submissions and results for exams they created
 
 ### Students
 
@@ -118,8 +118,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TEACH-02 | Phase 4 | Complete |
 | TEACH-03 | Phase 4 | Complete |
 | TEACH-04 | Phase 4 | Complete |
-| TEACH-05 | Phase 4 | Pending |
-| TEACH-06 | Phase 4 | Pending |
+| TEACH-05 | Phase 4 | Complete |
+| TEACH-06 | Phase 4 | Complete |
 | STUD-01 | Phase 4 | Pending |
 | STUD-02 | Phase 4 | Pending |
 | STUD-03 | Phase 4 | Pending |
