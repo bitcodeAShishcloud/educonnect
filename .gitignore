@@ -21,3 +21,4 @@ local.properties
 **/Flutter/flutter_export_environment.sh
 .planning/state.json
 .planning/research/.cache/
+.planning/ui-reviews/
