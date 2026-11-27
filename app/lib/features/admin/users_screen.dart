@@ -145,7 +145,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       // the token. `uid` is never accepted from the form (T-02-17).
       await _api.postJson(
         'admin/users',
-        <String, dynamic>{'email': email, 'role': _newRole},
+        <String, dynamic>{
+          'email': email,
+          'role': _newRole,
+          'name': _name.text.trim(),
+        },
         allowed: const <String>{'role'},
       );
       _email.clear();

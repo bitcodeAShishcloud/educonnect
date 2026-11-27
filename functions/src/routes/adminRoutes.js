@@ -52,11 +52,19 @@ function createAdminRouter() {
   // claim to the merge-safe claims service, then persist the locked schema.
   router.post('/users', async (req, res, next) => {
     try {
-      const { email, role } = req.body ?? {};
+      const { email, role, name } = req.body ?? {};
 
       if (typeof email !== 'string' || email.length === 0) {
         throw new ApiError('INVALID_EMAIL', 422, 'email is required');
       }
+      // Optional display name: an operator-entered value must survive the
+      // create request instead of being silently dropped (WR-08). Blank is
+      // treated as absent; only a non-string is invalid.
+      if (name !== undefined && typeof name !== 'string') {
+        throw new ApiError('INVALID_NAME', 422, 'name must be a string');
+      }
+      const displayName =
+        typeof name === 'string' && name.trim().length > 0 ? name.trim() : undefined;
       if (!ALLOWED_ROLES.includes(role)) {
         throw new ApiError(
           'INVALID_ROLE',
@@ -66,11 +74,11 @@ function createAdminRouter() {
       }
 
       // All Admin SDK access lives in the services; the handler stays thin.
-      const userRecord = await createAuthUser(email);
+      const userRecord = await createAuthUser(email, displayName);
       const uid = userRecord.uid;
       // setRole validates the role again and merges existing claims (D-05).
       const claim = await setRole(uid, role);
-      await createUserDocument(uid, email, role);
+      await createUserDocument(uid, email, role, displayName);
 
       res.status(200).json({ ...claim, email });
     } catch (err) {

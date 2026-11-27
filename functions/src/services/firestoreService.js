@@ -28,9 +28,13 @@ function db() {
 
 // --- Auth (Admin SDK) -----------------------------------------------------
 
-async function createAuthUser(email) {
+async function createAuthUser(email, name) {
   // Admin creates the Auth account; no client-supplied uid/role is honoured.
-  return getAuth().createUser({ email });
+  // An optional operator-entered display name is mirrored to Auth (WR-08).
+  return getAuth().createUser({
+    email,
+    ...(typeof name === 'string' && name.length > 0 ? { displayName: name } : {}),
+  });
 }
 
 // Deleting a user must revoke the credential, not just the Firestore doc.
@@ -83,9 +87,9 @@ async function countCollection(collection) {
 
 // --- Domain-specific schema writers --------------------------------------
 
-function buildUserDoc(uid, email, role) {
+function buildUserDoc(uid, email, role, name) {
   // Exact locked users schema (PROJECT.md) plus server time — never client time.
-  return {
+  const doc = {
     uid,
     email,
     role,
@@ -93,10 +97,14 @@ function buildUserDoc(uid, email, role) {
     assigned_products: [],
     created_at: FieldValue.serverTimestamp(),
   };
+  // The field is additive and only present when supplied, so existing docs and
+  // the locked-schema shape stay unchanged (WR-08).
+  if (typeof name === 'string' && name.length > 0) doc.name = name;
+  return doc;
 }
 
-async function createUserDocument(uid, email, role) {
-  return createDocument('users', uid, buildUserDoc(uid, email, role));
+async function createUserDocument(uid, email, role, name) {
+  return createDocument('users', uid, buildUserDoc(uid, email, role, name));
 }
 
 function buildClassDoc(classId, batchName, teacherId, studentIds) {
