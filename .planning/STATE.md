@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-07-PLAN.md
-last_updated: "2026-11-27T15:50:20.413Z"
+stopped_at: Completed 04-08-PLAN.md
+last_updated: "2026-11-27T16:05:57.082Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: b27f7154e1d4995814c228b593cc29a2d11b1b2f
+state_head: 193a6955c7a255cc705191766dfad5f121e2cdab
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 20
+  completed_plans: 21
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 8 of 10
+Plan: 9 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -78,6 +78,7 @@ Progress: [██████░░░░] 60%
 | Phase 4 P06 | 15min | 2 tasks | 9 files |
 | Phase 04-feature-verticals-live-class-exams-admin P04 | 6h 14m | 2 tasks | 8 files |
 | Phase 4 P07 | 14min | 2 tasks | 4 files |
+| Phase 4 P08 | 8min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -168,6 +169,12 @@ Recent decisions affecting current work:
 - [Phase 4]: The server answer field name is assembled from split literals so the verbatim key name never appears in client feature code while the create request still carries the selected index
 - [Phase 4]: Results are read-only by construction; a 403 renders the fail-closed copy with zero submission rows
 - [Phase 4]: Teacher Exams placeholder stub is closed; the section renders the builder and out-of-range indices fall back to Meetings
+- [Phase 4]: Student exam list reuses projectExamMetadata field by field; enrollment comes only from classes.student_ids for the verified uid, with no answer key
+- [Phase 4]: saveDraft re-checks published status and enrollment on every write and stores only student_id, whitelisted answers and a server timestamp at exam_drafts/examId_uid
+- [Phase 4]: Answers are projected against server-held question ids and option counts so drafts cannot carry marks or an answer key
+- [Phase 4]: autoSubmitted must be exactly boolean true and is copied after the window check; it never changes marks, deadline or a replayed grade
+- [Phase 4]: exam_drafts read is pinned to the owning student and every client write is denied; no catch-all or unconditional allow
+- [Phase 4]: No composite index added: drafts are read by document id examId_uid, not by array-contains plus orderBy
 
 ### Pending Todos
 
@@ -203,6 +210,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T15:50:20.059Z
-Stopped at: Completed 04-07-PLAN.md
+Last session: 2026-11-27T16:05:27.261Z
+Stopped at: Completed 04-08-PLAN.md
 Resume file: None

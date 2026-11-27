@@ -22,8 +22,9 @@ None. No new account is required for public Jitsi rooms.
   - Confirm: the no-recording notice and, for teachers, the best-effort moderator notice are visible and non-dismissible on every target. No "admit students" or "mute everyone" guarantee is promised in copy.
 
 - [ ] **Cloud Run functions spend cap before a live publish** (service: `firebase`)
-  - Location: Firebase Console → Usage and billing.
+  - Location: Firebase Console → Usage and billing; Firebase Console → Firestore → Indexes.
   - Confirm the configured spend cap / `maxInstances` guardrail is still in place before a live publish pushes students a meeting-created, meeting-status or exam-published notification. Reminder: a budget alert only notifies; it is not a hard stop.
+  - Confirm the existing `notification_events` composite index (`recipient_uids` array-contains + `created_at` descending) is still present. Plan 08 adds no new index: drafts are read by document id `examId_uid`, not by a query.
 
 - [ ] **Product-assignment push fan-out** (service: `firebase`)
   - Location: Firebase Console → Usage and billing, then the admin Products screen on a real project.
