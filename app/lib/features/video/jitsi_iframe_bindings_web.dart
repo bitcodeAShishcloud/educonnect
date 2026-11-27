@@ -23,6 +23,12 @@ extension type _JitsiExternalApi._(JSObject _) implements JSObject {
 @JS('JSON.parse')
 external JSObject _parseJson(String source);
 
+// Flutter Web's platformViewRegistry asserts on a duplicate viewType. A meeting
+// screen can rejoin (Retry/Rejoin) and mount a fresh controller with the same
+// room-derived elementId, so register each factory exactly once for the app's
+// lifetime instead of treating a repeat registration as a blocked browser.
+final Set<String> _registeredViewTypes = <String>{};
+
 abstract class JitsiIframeController {
   void executeCommand(String command);
   void dispose();
@@ -34,13 +40,15 @@ Future<JitsiIframeController> createJitsiIframeController(
 ) async {
   await _ensureExternalApiLoaded();
 
-  ui_web.platformViewRegistry.registerViewFactory(elementId, (int viewId) {
-    final div = web.document.createElement('div') as web.HTMLDivElement;
-    div.id = elementId;
-    div.style.width = '100%';
-    div.style.height = '100%';
-    return div;
-  });
+  if (_registeredViewTypes.add(elementId)) {
+    ui_web.platformViewRegistry.registerViewFactory(elementId, (int viewId) {
+      final div = web.document.createElement('div') as web.HTMLDivElement;
+      div.id = elementId;
+      div.style.width = '100%';
+      div.style.height = '100%';
+      return div;
+    });
+  }
 
   // parentNode is the registered DOM id; the room name is the server's secret
   // and is never logged. public meet.jit.si needs no key or JWT (D-03).
