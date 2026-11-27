@@ -4,9 +4,7 @@
 // blocked fallback, the two persistent notices and the 48dp control bar.
 // No Firebase credentials, platform SDK invocation or network is involved.
 import 'package:educonnect/core/theme/app_theme.dart';
-import 'package:educonnect/features/video/jitsi_iframe_platform.dart';
 import 'package:educonnect/features/video/jitsi_meeting_room.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,6 +38,13 @@ Future<void> _pumpRoom(
         isWebOverride: isWeb,
         platformOverride: platform,
         onCommand: commands?.add,
+        // Keep widget tests free of real SDK channel calls.
+        nativeJoin: ({
+          required roomName,
+          required joinUrl,
+          required title,
+          required isTeacher,
+        }) async {},
         iframeFactory: iframeFactory ?? (_, __) => _ThrowingIframeController(),
       ),
     ),
@@ -135,7 +140,10 @@ void main() {
     ];
     for (final icon in icons) {
       final button = find.byWidgetPredicate(
-        (widget) => widget is IconButton && widget.icon == icon,
+        (widget) =>
+            widget is IconButton &&
+            widget.icon is Icon &&
+            (widget.icon as Icon).icon == icon,
       );
       expect(button, findsOneWidget, reason: 'missing control $icon');
       final IconButton actual = tester.widget(button);
