@@ -1,0 +1,267 @@
+// 04-06 Task 1 (TDD RED): teacher roster ownership, meeting scheduling with a
+// server-only room name, and the Start class status PATCH that fires the second
+// push. No Firebase, network or credentials — providers and the http client are
+// injected with fakes.
+import 'dart:convert';
+
+import 'package:educonnect/core/api/api_client.dart';
+import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/routing/section_provider.dart';
+import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/dashboard/teacher_dashboard.dart';
+import 'package:educonnect/features/teacher/meetings_screen.dart';
+import 'package:educonnect/features/teacher/roster_screen.dart';
+import 'package:educonnect/shared/widgets/error_banner.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+class _Recorded {
+  _Recorded(this.method, this.path, this.body);
+
+  final String method;
+  final String path;
+  final String? body;
+}
+
+class _StubClient extends http.BaseClient {
+  _StubClient({
+    this.postStatus = 200,
+    this.postBody = '{}',
+    this.patchStatus = 200,
+    this.patchBody = '{}',
+  });
+
+  final int postStatus;
+  final String postBody;
+  final int patchStatus;
+  final String patchBody;
+  final List<_Recorded> requests = <_Recorded>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body = request is http.Request ? request.body : null;
+    requests.add(_Recorded(request.method, request.url.path, body));
+
+    var status = 200;
+    var payload = '[]';
+    if (request.method == 'POST') {
+      status = postStatus;
+      payload = postBody;
+    } else if (request.method == 'PATCH') {
+      status = patchStatus;
+      payload = patchBody;
+    }
+    return http.StreamedResponse(
+      Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
+      status,
+      request: request,
+    );
+  }
+}
+
+Future<_StubClient> pumpTeacher(
+  WidgetTester tester,
+  Widget child, {
+  String uid = 't1',
+  int section = 0,
+  List<TeacherClass> classes = const <TeacherClass>[],
+  List<TeacherMeeting> meetings = const <TeacherMeeting>[],
+  _StubClient? client,
+}) async {
+  final stub = client ?? _StubClient();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(
+          ApiClient(
+            baseUrl: 'http://localhost:5001',
+            httpClient: stub,
+            getIdToken: () async => 'test-token',
+          ),
+        ),
+        teacherUidProvider.overrideWithValue(uid),
+        teacherClassesProvider.overrideWithValue(AsyncValue.data(classes)),
+        teacherMeetingsProvider.overrideWithValue(AsyncValue.data(meetings)),
+        roleSectionProvider.overrideWithValue(section),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.theme,
+        home: Scaffold(body: child),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return stub;
+}
+
+final TeacherClass ownedClass = TeacherClass(
+  classId: 'c1',
+  batchName: 'Batch A',
+  teacherId: 't1',
+  studentIds: <String>['s1', 's2'],
+);
+
+final TeacherClass otherClass = TeacherClass(
+  classId: 'c2',
+  batchName: 'Batch B',
+  teacherId: 't2',
+  studentIds: <String>['s3'],
+);
+
+final TeacherMeeting scheduledMeeting = TeacherMeeting(
+  meetingId: 'm1',
+  classId: 'c1',
+  title: 'Algebra',
+  scheduledTime: 1800000000000,
+  roomName: 'ec-secret-room',
+  joinUrl: 'https://meet.jit.si/ec-secret-room',
+  status: 'scheduled',
+);
+
+void main() {
+  testWidgets('roster lists only classes owned by the signed-in teacher',
+      (tester) async {
+    await pumpTeacher(
+      tester,
+      const RosterScreen(),
+      classes: <TeacherClass>[ownedClass, otherClass],
+    );
+
+    expect(find.text('Batch A'), findsOneWidget);
+    expect(find.text('Batch B'), findsNothing);
+    expect(find.textContaining('s1'), findsWidgets);
+  });
+
+  testWidgets('empty roster renders the teacher-specific empty copy',
+      (tester) async {
+    await pumpTeacher(tester, const RosterScreen());
+
+    expect(find.text(kTeacherRosterEmptyBody), findsOneWidget);
+  });
+
+  testWidgets('empty title or class disables Schedule Meeting with a reason',
+      (tester) async {
+    await pumpTeacher(tester, const MeetingsScreen(), classes: <TeacherClass>[ownedClass]);
+
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Schedule Meeting'),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.text(kScheduleDisabledReason), findsOneWidget);
+  });
+
+  testWidgets('schedule posts only allowed fields and renders the server room name',
+      (tester) async {
+    final stub = _StubClient(
+      postBody: jsonEncode(<String, dynamic>{
+        'meeting_id': 'm2',
+        'class_id': 'c1',
+        'title': 'Geometry',
+        'scheduled_time': 1800000000000,
+        'jitsi_room_name': 'ec-new-room',
+        'join_url': 'https://meet.jit.si/ec-new-room',
+        'status': 'scheduled',
+      }),
+    );
+    await pumpTeacher(tester, const MeetingsScreen(), client: stub);
+
+    await tester.enterText(find.byKey(const Key('meeting-title')), 'Geometry');
+    await tester.enterText(find.byKey(const Key('meeting-class-id')), 'c1');
+    await tester.tap(find.widgetWithText(FilledButton, 'Schedule Meeting'));
+    await tester.pumpAndSettle();
+
+    final posts = stub.requests
+        .where((r) => r.method == 'POST' && r.path == '/api/teacher/meetings')
+        .toList();
+    expect(posts, hasLength(1));
+    final body = jsonDecode(posts.single.body!) as Map<String, dynamic>;
+    final keys = body.keys.toList()..sort();
+    expect(keys, <String>['class_id', 'scheduled_time', 'title']);
+    expect(keys.where((k) => k.toLowerCase().contains('room')), isEmpty);
+    expect(find.text('ec-new-room'), findsOneWidget);
+  });
+
+  testWidgets('Start class PATCHes ongoing and renders the live chip',
+      (tester) async {
+    final stub = _StubClient(
+      patchBody: jsonEncode(<String, dynamic>{'meeting_id': 'm1', 'status': 'ongoing'}),
+    );
+    await pumpTeacher(
+      tester,
+      const MeetingsScreen(),
+      meetings: <TeacherMeeting>[scheduledMeeting],
+      client: stub,
+    );
+
+    await tester.tap(find.byKey(const Key('start-m1')));
+    await tester.pumpAndSettle();
+
+    final patches = stub.requests
+        .where(
+          (r) =>
+              r.method == 'PATCH' &&
+              r.path == '/api/teacher/meetings/m1/status',
+        )
+        .toList();
+    expect(patches, hasLength(1));
+    final body = jsonDecode(patches.single.body!) as Map<String, dynamic>;
+    expect(body, <String, dynamic>{'status': 'ongoing'});
+    expect(find.text('live'), findsOneWidget);
+  });
+
+  testWidgets('schedule failure keeps the draft and shows canonical error + Retry',
+      (tester) async {
+    final stub = _StubClient(
+      postStatus: 500,
+      postBody: jsonEncode(<String, dynamic>{
+        'error': <String, dynamic>{'code': 'INTERNAL', 'message': 'boom'},
+      }),
+    );
+    await pumpTeacher(tester, const MeetingsScreen(), client: stub);
+
+    await tester.enterText(find.byKey(const Key('meeting-title')), 'Draft title');
+    await tester.enterText(find.byKey(const Key('meeting-class-id')), 'c1');
+    await tester.tap(find.widgetWithText(FilledButton, 'Schedule Meeting'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kTeacherMeetingsErrorCopy), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+    final titleField = tester.widget<TextField>(find.byKey(const Key('meeting-title')));
+    expect(titleField.controller!.text, 'Draft title');
+  });
+
+  testWidgets('teacher dashboard switches between meetings, exams and roster',
+      (tester) async {
+    await pumpTeacher(
+      tester,
+      const TeacherDashboard(),
+      classes: <TeacherClass>[ownedClass],
+      meetings: <TeacherMeeting>[scheduledMeeting],
+    );
+    expect(find.byType(MeetingsScreen), findsOneWidget);
+    expect(find.text('Algebra'), findsOneWidget);
+
+    await pumpTeacher(
+      tester,
+      const TeacherDashboard(),
+      section: 2,
+      classes: <TeacherClass>[ownedClass],
+      meetings: <TeacherMeeting>[scheduledMeeting],
+    );
+    expect(find.byType(RosterScreen), findsOneWidget);
+    expect(find.text('Batch A'), findsOneWidget);
+
+    await pumpTeacher(
+      tester,
+      const TeacherDashboard(),
+      section: 1,
+      classes: <TeacherClass>[ownedClass],
+      meetings: <TeacherMeeting>[scheduledMeeting],
+    );
+    expect(find.byType(MeetingsScreen), findsNothing);
+    expect(find.byType(RosterScreen), findsNothing);
+  });
+}
