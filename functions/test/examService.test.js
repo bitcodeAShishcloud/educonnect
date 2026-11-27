@@ -223,3 +223,114 @@ test('isWithinWindow uses inclusive bounds with a server-only 60s grace', () => 
   assert.equal(isWithinWindow(START + DURATION * 60_000 + 60_000, START, DURATION), true);
   assert.equal(isWithinWindow(START + DURATION * 60_000 + 60_001, START, DURATION), false);
 });
+
+// --- 04-06 Task 2: metadata-only teacher exam list -------------------------
+
+test('projectExamMetadata builds a new object and drops questions and answer key', () => {
+  const source = {
+    ...makeExam(),
+    answer_key: 'DO-NOT-LEAK',
+    student_ids: ['uid1'],
+  };
+  const meta = examService.projectExamMetadata(source);
+
+  assert.deepEqual(Object.keys(meta).sort(), [
+    'classId',
+    'duration_minutes',
+    'examId',
+    'start_time',
+    'status',
+    'title',
+    'total_marks',
+  ]);
+  assert.equal(meta.examId, 'ex1');
+  assert.equal(meta.classId, 'c1');
+  assert.equal(meta.start_time, START);
+  assert.equal(meta.status, 'published');
+  const raw = JSON.stringify(meta);
+  assert.equal(raw.includes('questions'), false);
+  assert.equal(raw.includes('correct_option_index'), false);
+  assert.equal(raw.includes('DO-NOT-LEAK'), false);
+
+  // A NEW object field by field: mutating the projection cannot touch the doc.
+  meta.title = 'changed';
+  assert.equal(source.title, 'Unit Exam');
+});
+
+function examListFirestore(exams) {
+  return {
+    collection(name) {
+      assert.equal(name, 'exams');
+      return {
+        where(field, op, value) {
+          assert.equal(op, '==');
+          assert.equal(field, 'teacher_id');
+          return {
+            orderBy() {
+              return {
+                async get() {
+                  return {
+                    docs: exams
+                      .filter((item) => item.teacher_id === value)
+                      .map((item) => ({ data: () => ({ ...item }) })),
+                  };
+                },
+              };
+            },
+          };
+        },
+        orderBy() {
+          return {
+            async get() {
+              return {
+                docs: exams.map((item) => ({ data: () => ({ ...item }) })),
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+test('listTeacherExams scopes a teacher to owned exams and an admin to all', async () => {
+  const exams = [
+    { ...makeExam(), exam_id: 'ex1', teacher_id: 'teacher1' },
+    { ...makeExam(), exam_id: 'ex2', teacher_id: 'teacher2' },
+  ];
+  examService.__setFirestoreProvider(() => examListFirestore(exams));
+  try {
+    const teacher = await examService.listTeacherExams({
+      uid: 'teacher1',
+      role: 'teacher',
+    });
+    assert.deepEqual(
+      teacher.map((item) => item.examId),
+      ['ex1']
+    );
+    const admin = await examService.listTeacherExams({ uid: 'admin', role: 'admin' });
+    assert.deepEqual(
+      admin.map((item) => item.examId).sort(),
+      ['ex1', 'ex2']
+    );
+    for (const item of [...teacher, ...admin]) {
+      assert.equal('questions' in item, false);
+      assert.equal('correct_option_index' in item, false);
+    }
+  } finally {
+    examService.__resetProviders();
+  }
+});
+
+test('listTeacherExams returns an empty list when the teacher owns nothing', async () => {
+  examService.__setFirestoreProvider(() => examListFirestore([]));
+  try {
+    const result = await examService.listTeacherExams({
+      uid: 'teacher9',
+      role: 'teacher',
+    });
+    assert.deepEqual(result, []);
+  } finally {
+    examService.__resetProviders();
+  }
+});
