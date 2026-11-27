@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 28
+open_count: 26
 waived_count: 0
-fixed_count: 1
+fixed_count: 3
 total_count: 29
-last_updated: 2026-11-27T07:32:56.551Z
+last_updated: 2026-11-27T08:44:00.528Z
 ---
 
 # Broken Windows Ledger
@@ -41,8 +41,8 @@ last_updated: 2026-11-27T07:32:56.551Z
 | 24 | 03 | skipped-test | app/test/desktop_notifications_test.dart |  | Wave 0 desktop cases (desktop selection, mobile non-selection, known/unknown kinds, limitation note) carry MISSING sentinels; flutter test deferred to a toolchain-equipped host | open |  | 2026-11-25T06:24:14.495Z |  |
 | 25 | 03 | unrun-verify | app/lib/core/notifications/local_platform.dart |  | Task 3 human-check: desktop local-notification presentation and only-while-open note need a toolchain-equipped desktop host with a recipient UID and a running app | open |  | 2026-11-25T06:24:14.704Z |  |
 | 26 | 04 | deviation | app/lib/core/api/api_providers.dart |  | Riverpod 3 async providers auto-retry failed fetches by default; disabled on adminDashboardProvider to keep the failed dashboard fetch a bounded single request with explicit Retry (T-04-05) | open |  | 2026-11-27T07:17:39.552Z |  |
-| 27 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Users section is an intentional shared-EmptyState placeholder until the admin account CRUD plan lands | open |  | 2026-11-27T07:32:33.034Z |  |
-| 28 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Classes section is an intentional shared-EmptyState placeholder until the class management plan lands | open |  | 2026-11-27T07:32:40.734Z |  |
+| 27 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Users section is an intentional shared-EmptyState placeholder until the admin account CRUD plan lands | fixed |  | 2026-11-27T07:32:33.034Z | 2026-11-27T08:44:00.328Z |
+| 28 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Classes section is an intentional shared-EmptyState placeholder until the class management plan lands | fixed |  | 2026-11-27T07:32:40.734Z | 2026-11-27T08:44:00.528Z |
 | 29 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Products section is an intentional shared-EmptyState placeholder until the product assignment plan lands | open |  | 2026-11-27T07:32:56.551Z |  |
 
 ````json
@@ -392,10 +392,10 @@ last_updated: 2026-11-27T07:32:56.551Z
     "file": "app/lib/features/dashboard/admin_dashboard.dart",
     "line": 49,
     "description": "Admin Users section is an intentional shared-EmptyState placeholder until the admin account CRUD plan lands",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-27T07:32:33.034Z",
-    "resolved_at": null,
+    "resolved_at": "2026-11-27T08:44:00.328Z",
     "milestone": null
   },
   {
@@ -405,10 +405,10 @@ last_updated: 2026-11-27T07:32:56.551Z
     "file": "app/lib/features/dashboard/admin_dashboard.dart",
     "line": 49,
     "description": "Admin Classes section is an intentional shared-EmptyState placeholder until the class management plan lands",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-11-27T07:32:40.734Z",
-    "resolved_at": null,
+    "resolved_at": "2026-11-27T08:44:00.528Z",
     "milestone": null
   },
   {

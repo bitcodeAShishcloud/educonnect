@@ -16,8 +16,8 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Administration
 
-- [ ] **ADMIN-01**: Admin can create, read, update, and delete teacher and student accounts
-- [ ] **ADMIN-02**: Admin can create classes/batches and assign teachers and students to them
+- [x] **ADMIN-01**: Admin can create, read, update, and delete teacher and student accounts
+- [x] **ADMIN-02**: Admin can create classes/batches and assign teachers and students to them
 - [ ] **ADMIN-03**: Admin can assign a digital product/course to a student by email, which triggers a push notification to the student (no email sent)
 - [x] **ADMIN-04**: Admin can view a monitoring dashboard with total users, active meetings, and scheduled exams
 
@@ -110,8 +110,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-02 | Phase 3 (03-01) | Complete |
 | AUTH-03 | Phase 3 | Complete |
 | AUTH-04 | Phase 3 | Complete |
-| ADMIN-01 | Phase 4 | Pending |
-| ADMIN-02 | Phase 4 | Pending |
+| ADMIN-01 | Phase 4 | Complete |
+| ADMIN-02 | Phase 4 | Complete |
 | ADMIN-03 | Phase 4 | Pending |
 | ADMIN-04 | Phase 4 | Complete |
 | TEACH-01 | Phase 4 | Pending |

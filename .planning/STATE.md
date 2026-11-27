@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-05-PLAN.md
-last_updated: "2026-11-27T08:25:13.168Z"
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-11-27T08:46:25.499Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: 3687aa85057f00213c4079473ecf0a8509854673
+state_head: b731fc1de9ff51b3d82dc7d004e583ce0ef5bf6c
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 16
+  completed_plans: 17
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 4 of 10
+Plan: 5 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -74,6 +74,7 @@ Progress: [██████░░░░] 60%
 | Phase 4 P01 | 8min | 2 tasks | 6 files |
 | Phase 4 P02 | 9min | 2 tasks | 5 files |
 | Phase 04-feature-verticals-live-class-exams-admin P05 | 42 min | 2 tasks | 10 files |
+| Phase 04 P03 | 15min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -145,6 +146,9 @@ Recent decisions affecting current work:
 - [Phase 04]: Jitsi platform facade checks kIsWeb before defaultTargetPlatform, so the mobile SDK path is unreachable from Web and desktop (A-23, D-03)
 - [Phase 04]: The Web JitsiMeetExternalAPI bridge is conditionally imported so dart:js_interop never enters a native compile; blocked IFrame degrades to exact Open in browser copy (D-02)
 - [Phase 04]: Linux/Windows and macOS paths load only the server-provided meet.jit.si join URL; off-base URLs are rejected and no room name is constructed on the client (T-04-24)
+- [Phase 04]: Role changes are exclusively POST auth/claims with { uid, role }; role is immutable on PATCH admin/users/:uid (T-04-06)
+- [Phase 04]: Class PATCH unions student_ids inside runTransaction with a fresh read, so concurrent writers cannot drop a member (A-03, T-04-07)
+- [Phase 04]: New admin class routes stay in createAdminRouter so the mount-time requireRole guard applies structurally (D-06)
 
 ### Pending Todos
 
@@ -180,6 +184,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T08:25:00.661Z
-Stopped at: Completed 04-05-PLAN.md
+Last session: 2026-11-27T08:46:25.137Z
+Stopped at: Completed 04-03-PLAN.md
 Resume file: None
