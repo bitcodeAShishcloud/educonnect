@@ -21,6 +21,10 @@ None. No new account is required for public Jitsi rooms.
   - Confirm: the response supplies the server-generated `jitsi_room_name` and `join_url`; the client never constructs a room name.
   - Confirm: the no-recording notice and, for teachers, the best-effort moderator notice are visible and non-dismissible on every target. No "admit students" or "mute everyone" guarantee is promised in copy.
 
+- [ ] **Cloud Run functions spend cap before a live publish** (service: `firebase`)
+  - Location: Firebase Console → Usage and billing.
+  - Confirm the configured spend cap / `maxInstances` guardrail is still in place before a live publish pushes students a meeting-created, meeting-status or exam-published notification. Reminder: a budget alert only notifies; it is not a hard stop.
+
 - [ ] **Six-target build and join matrix** (service: `platform-sdks`)
   - Location: CI or a toolchain-equipped host (Android, iOS, Web, macOS, Windows, Linux)
   - Confirm: each target builds with Flutter 3.50.1; join one room per target and exercise screen share, chat, hand-raise and audio/video.

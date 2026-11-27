@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-03-PLAN.md
-last_updated: "2026-11-27T08:46:25.499Z"
+stopped_at: Completed 04-06-PLAN.md
+last_updated: "2026-11-27T09:09:22.828Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: b731fc1de9ff51b3d82dc7d004e583ce0ef5bf6c
+state_head: 89ff0ba6171dff06583e050cc548a2c748ff6981
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 17
+  completed_plans: 18
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 5 of 10
+Plan: 6 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -75,6 +75,7 @@ Progress: [██████░░░░] 60%
 | Phase 4 P02 | 9min | 2 tasks | 5 files |
 | Phase 04-feature-verticals-live-class-exams-admin P05 | 42 min | 2 tasks | 10 files |
 | Phase 04 P03 | 15min | 2 tasks | 10 files |
+| Phase 4 P06 | 15min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -149,6 +150,11 @@ Recent decisions affecting current work:
 - [Phase 04]: Role changes are exclusively POST auth/claims with { uid, role }; role is immutable on PATCH admin/users/:uid (T-04-06)
 - [Phase 04]: Class PATCH unions student_ids inside runTransaction with a fresh read, so concurrent writers cannot drop a member (A-03, T-04-07)
 - [Phase 04]: New admin class routes stay in createAdminRouter so the mount-time requireRole guard applies structurally (D-06)
+- [Phase 4]: teacherUidProvider reads the auth stream (overrideable, fail-closed) and RosterScreen applies a second ownership filter at the render boundary
+- [Phase 4]: Schedule body forwards exactly class_id, title and scheduled_time; the room name is displayed only from the server response
+- [Phase 4]: Start class PATCHes status=ongoing so the meeting-status push fires; the status chip derives from the server value
+- [Phase 4]: projectExamMetadata builds a new field-by-field object so questions and answer keys cannot leak and firestore.rules exams stays deny-all
+- [Phase 4]: listTeacherExams filters by the verified uid unless the actor is an admin, inside the role-guarded teacher router
 
 ### Pending Todos
 
@@ -184,6 +190,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T08:46:25.137Z
-Stopped at: Completed 04-03-PLAN.md
+Last session: 2026-11-27T09:09:10.882Z
+Stopped at: Completed 04-06-PLAN.md
 Resume file: None
