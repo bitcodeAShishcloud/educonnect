@@ -86,11 +86,12 @@ Future<void> pumpHome(
   WidgetTester tester, {
   StudentHomeSource? source,
   Widget? child,
+  bool settle = true,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: <Override>[
+      overrides: [
         studentUidProvider.overrideWithValue('s1'),
         studentHomeSourceProvider.overrideWithValue(
           source ?? _FakeSource(),
@@ -102,7 +103,13 @@ Future<void> pumpHome(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  // A pending section keeps an indeterminate LinearProgressIndicator animating,
+  // so pumpAndSettle never settles; the loading test pumps a single frame.
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }
 
 void main() {
@@ -157,10 +164,17 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget, reason: '$label heading');
     }
-    expect(find.text(kStudentClassesEmptyBody), findsOneWidget);
-    expect(find.text(kStudentMeetingsEmptyBody), findsOneWidget);
-    expect(find.text(kStudentProductsEmptyBody), findsOneWidget);
-    expect(find.text(kStudentExamsEmptyBody), findsOneWidget);
+    for (final entry in <MapEntry<String, String>>[
+      MapEntry<String, String>('classes', kStudentClassesEmptyBody),
+      MapEntry<String, String>('meetings', kStudentMeetingsEmptyBody),
+      MapEntry<String, String>('products', kStudentProductsEmptyBody),
+      MapEntry<String, String>('exams', kStudentExamsEmptyBody),
+    ]) {
+      final empty = tester.widget<Text>(
+        find.byKey(Key('home-empty-${entry.key}')),
+      );
+      expect(empty.data, entry.value, reason: '${entry.key} empty copy');
+    }
     // No answer-key string is ever rendered in the home surface.
     expect(find.textContaining('correct_option_index'), findsNothing);
   });
@@ -194,10 +208,11 @@ void main() {
   testWidgets('a pending section shows its skeleton until data arrives',
       (tester) async {
     final source = _FakeSource(pending: true);
-    await pumpHome(tester, source: source);
+    await pumpHome(tester, source: source, settle: false);
     // pumpAndSettle stops on the pending future; the skeleton stays visible.
     expect(find.byKey(const Key('home-skeleton-classes')), findsOneWidget);
-    expect(find.byKey(const Key('home-skeleton-exams')), findsOneWidget);
+    // Independent sections: exams already settled while classes stayed pending.
+    expect(find.byKey(const Key('home-empty-exams')), findsOneWidget);
   });
 
   testWidgets('a failed section shows canonical error copy with Retry',
