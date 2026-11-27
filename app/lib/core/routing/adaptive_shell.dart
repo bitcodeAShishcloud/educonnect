@@ -107,12 +107,19 @@ class AdaptiveShell extends StatefulWidget {
     required this.title,
     required this.destinations,
     required this.bodyBuilder,
+    this.onSectionChanged,
     this.onSignOut,
   });
 
   final String title;
   final List<AdaptiveDestination> destinations;
   final AdaptiveBodyBuilder bodyBuilder;
+
+  /// Optional seam that publishes the selected role-destination index. Called
+  /// only for role destinations; the trailing Sign out destination opens the
+  /// confirmation instead and never writes a section. The owning dashboard
+  /// watches the provider, so this stays UX state and never an authority input.
+  final ValueChanged<int>? onSectionChanged;
 
   /// Overridable logout seam for tests. Defaults to [signOut], the Firebase
   /// Auth call that drives the NOTIF-02 token-removal listener in AuthGate.
@@ -131,8 +138,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   }
 
   void _select(int index) {
+    // The trailing sign-out destination is outside the role range, so it can
+    // never reach this callback (or the provider) - it only confirms logout.
     if (index < 0 || index >= widget.destinations.length) return;
     setState(() => _selected = index);
+    widget.onSectionChanged?.call(index);
   }
 
   // Sign out is a trailing nav destination in BOTH window classes, in addition
