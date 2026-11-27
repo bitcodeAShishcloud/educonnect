@@ -66,7 +66,7 @@ Future<_StubClient> pumpUsers(
       ],
       child: MaterialApp(
         theme: AppTheme.theme,
-        home: const UsersScreen(),
+        home: const Scaffold(body: UsersScreen()),
       ),
     ),
   );

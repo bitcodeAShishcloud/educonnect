@@ -9,6 +9,7 @@
 
 const { getAuth, getFirestore } = require('../config/firebase');
 const { FieldValue } = require('firebase-admin/firestore');
+const { ApiError } = require('../middleware');
 
 // Injectable only for unit tests; production always resolves lazily.
 let firestoreProvider = () => getFirestore();
@@ -113,6 +114,52 @@ async function createClassDocument(classId, batchName, teacherId, studentIds) {
   return createDocument('classes', classId, buildClassDoc(classId, batchName, teacherId, studentIds));
 }
 
+// --- Class assignment helpers (04-03, A-02/A-03, T-04-07) ------------------
+
+async function listClasses() {
+  return listDocuments('classes');
+}
+
+async function getClass(classId) {
+  return getDocument('classes', classId);
+}
+
+async function deleteClass(classId) {
+  return deleteDocument('classes', classId);
+}
+
+// Membership is merged, never replaced, inside a transaction. Firestore
+// re-runs the callback on contention, so each attempt re-reads the current
+// document: a student committed by a concurrent writer survives our write
+// (A-03). `created_at` is carried over from the stored doc — client time is
+// never accepted (D-06).
+async function patchClassInTransaction(classId, patch) {
+  const firestore = db();
+  return firestore.runTransaction(async (transaction) => {
+    const ref = firestore.collection('classes').doc(classId);
+    const snap = await transaction.get(ref);
+    if (!snap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'class not found');
+    }
+    const current = snap.data() ?? {};
+    const merged = { ...current };
+
+    if (Object.prototype.hasOwnProperty.call(patch, 'batch_name')) {
+      merged.batch_name = patch.batch_name;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'teacher_id')) {
+      merged.teacher_id = patch.teacher_id;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'student_ids')) {
+      const existing = Array.isArray(current.student_ids) ? current.student_ids : [];
+      merged.student_ids = [...new Set([...existing, ...patch.student_ids])];
+    }
+
+    transaction.update(ref, merged);
+    return merged;
+  });
+}
+
 module.exports = {
   createAuthUser,
   deleteAuthUser,
@@ -127,6 +174,10 @@ module.exports = {
   createUserDocument,
   buildClassDoc,
   createClassDocument,
+  listClasses,
+  getClass,
+  deleteClass,
+  patchClassInTransaction,
   __setFirestoreProvider,
   __resetFirestoreProvider,
 };

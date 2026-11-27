@@ -11,6 +11,7 @@ import 'package:educonnect/core/routing/adaptive_shell.dart';
 import 'package:educonnect/core/routing/app_router.dart';
 import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/admin/classes_screen.dart';
 import 'package:educonnect/features/admin/users_screen.dart';
 import 'package:educonnect/features/dashboard/admin_dashboard.dart';
 import 'package:educonnect/shared/widgets/empty_state.dart';
@@ -287,7 +288,7 @@ void main() {
     }
   });
 
-  testWidgets('Users renders its 04-03 screen; remaining placeholders keep the shared EmptyState', (
+  testWidgets('Users and Classes render their 04-03 screens; Products keeps the shared EmptyState', (
     tester,
   ) async {
     await pumpRoleRouter(tester, role: 'admin', width: 599);
@@ -299,17 +300,22 @@ void main() {
     expect(find.byType(UsersScreen), findsOneWidget);
     expect(find.text('Total users'), findsNothing);
 
-    for (final label in const <String>['Classes', 'Products']) {
-      await tester.tap(
-        find.descendant(of: roleNav(tester), matching: find.text(label)),
-      );
-      await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: roleNav(tester), matching: find.text('Classes')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ClassesScreen), findsOneWidget);
+    expect(find.text('Total users'), findsNothing);
 
-      expect(sectionHeading(label), findsOneWidget, reason: label);
-      expect(find.byType(EmptyState), findsOneWidget, reason: label);
-      expect(find.text(kEmptyStateHeading), findsOneWidget, reason: label);
-      expect(find.text('Total users'), findsNothing, reason: label);
-    }
+    await tester.tap(
+      find.descendant(of: roleNav(tester), matching: find.text('Products')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(sectionHeading('Products'), findsOneWidget);
+    expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.text(kEmptyStateHeading), findsOneWidget);
+    expect(find.text('Total users'), findsNothing);
   });
 
   testWidgets('teacher and student dashboards still render their content', (

@@ -154,6 +154,8 @@ void main() {
     );
     teacher.onChanged!('t2');
     await tester.enterText(find.byKey(const Key('students-c1')), 's1, s4');
+    await tester.ensureVisible(find.byKey(const Key('assign-c1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('assign-c1')));
     await tester.pumpAndSettle();
 

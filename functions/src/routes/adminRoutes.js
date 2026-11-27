@@ -26,7 +26,15 @@ const {
   updateDocument,
   deleteDocument,
   countCollection,
+  listClasses,
+  getClass,
+  deleteClass,
+  patchClassInTransaction,
 } = require('../services/firestoreService');
+
+// Only these fields may be changed on an existing class. `class_id` and
+// `created_at` are immutable; membership merges happen in the transaction.
+const CLASS_MUTABLE_FIELDS = new Set(['batch_name', 'teacher_id', 'student_ids']);
 
 const IMMUTABLE_USER_FIELDS = new Set(['uid', 'role', 'created_at']);
 const MUTABLE_USER_FIELDS = new Set([
@@ -171,6 +179,67 @@ function createAdminRouter() {
 
       await createClassDocument(class_id, batch_name, teacher_id, student_ids);
       res.status(200).json({ class_id, batch_name, teacher_id, student_ids });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/classes — an empty collection is [] (never an error).
+  router.get('/classes', async (_req, res, next) => {
+    try {
+      res.status(200).json(await listClasses());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // PATCH /api/admin/classes/:classId — membership merges inside runTransaction
+  // so two concurrent assignments cannot lose a member (A-03, T-04-07).
+  router.patch('/classes/:classId', async (req, res, next) => {
+    try {
+      const patch = req.body ?? {};
+      const keys = Object.keys(patch);
+      const invalid = keys.filter((key) => !CLASS_MUTABLE_FIELDS.has(key));
+      if (invalid.length > 0) {
+        throw new ApiError('INVALID_FIELD', 422, `unknown field(s): ${invalid.join(', ')}`);
+      }
+      if (keys.length === 0) {
+        throw new ApiError('EMPTY_UPDATE', 422, 'no updatable fields supplied');
+      }
+      if (
+        patch.batch_name !== undefined &&
+        (typeof patch.batch_name !== 'string' || patch.batch_name.length === 0)
+      ) {
+        throw new ApiError('INVALID_BATCH_NAME', 422, 'batch_name must be a non-empty string');
+      }
+      if (
+        patch.teacher_id !== undefined &&
+        (typeof patch.teacher_id !== 'string' || patch.teacher_id.length === 0)
+      ) {
+        throw new ApiError('INVALID_TEACHER_ID', 422, 'teacher_id must be a non-empty string');
+      }
+      if (
+        patch.student_ids !== undefined &&
+        (!Array.isArray(patch.student_ids) || !patch.student_ids.every((id) => typeof id === 'string'))
+      ) {
+        throw new ApiError('INVALID_STUDENT_IDS', 422, 'student_ids must be an array of UIDs');
+      }
+
+      await patchClassInTransaction(req.params.classId, patch);
+      res.status(200).json(await getClass(req.params.classId));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // DELETE /api/admin/classes/:classId — removes access for the class members.
+  router.delete('/classes/:classId', async (req, res, next) => {
+    try {
+      if (!(await getClass(req.params.classId))) {
+        throw new ApiError('NOT_FOUND', 404, 'class not found');
+      }
+      await deleteClass(req.params.classId);
+      res.status(200).json({ class_id: req.params.classId, deleted: true });
     } catch (err) {
       next(err);
     }
