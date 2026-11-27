@@ -29,7 +29,7 @@ class _RecordingClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     lastMethod = request.method;
     lastPath = request.url.path;
-    lastBody = request.body;
+    lastBody = (request as http.Request).body;
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
       status,
