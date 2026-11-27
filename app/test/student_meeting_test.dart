@@ -5,11 +5,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
+import 'package:educonnect/core/auth/auth_providers.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/dashboard/student_dashboard.dart';
 import 'package:educonnect/features/student/home_screen.dart';
 import 'package:educonnect/features/student/meeting_screen.dart';
 import 'package:educonnect/features/video/jitsi_meeting_room.dart';
+import 'package:educonnect/shared/widgets/permission_note.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -185,4 +190,155 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(JitsiMeetingRoom), findsNothing);
   });
+
+  // ---- Task 2: Meetings section wiring -----------------------------------
+
+  testWidgets('Meetings section shows upcoming meetings with a Join Class CTA',
+      (tester) async {
+    await _pumpDashboard(
+      tester,
+      source: _DashboardSource(
+        meetings: <StudentMeetingInfo>[
+          const StudentMeetingInfo(
+              id: 'm1', title: 'Algebra live', status: 'scheduled'),
+          const StudentMeetingInfo(
+              id: 'm2', title: 'Geometry live', status: 'scheduled'),
+        ],
+      ),
+    );
+
+    expect(find.text('Algebra live'), findsOneWidget);
+    expect(find.text('Geometry live'), findsOneWidget);
+    expect(find.byKey(const Key('join-meeting-m1')), findsOneWidget);
+    expect(find.byKey(const Key('join-meeting-m2')), findsOneWidget);
+    expect(find.byKey(const Key('meetings-join-placeholder')), findsNothing);
+    expect(find.byKey(const Key('student-meetings-placeholder')), findsNothing);
+  });
+
+  testWidgets('tapping Join Class opens the meeting screen for that meeting id',
+      (tester) async {
+    final opened = <String>[];
+    await _pumpDashboard(
+      tester,
+      source: _DashboardSource(
+        meetings: <StudentMeetingInfo>[
+          const StudentMeetingInfo(
+              id: 'm2', title: 'Geometry live', status: 'scheduled'),
+        ],
+      ),
+      meetingScreenBuilder: (id) {
+        opened.add(id);
+        return KeyedSubtree(
+          key: Key('meeting-screen-$id'),
+          child: Text('opened $id'),
+        );
+      },
+    );
+
+    await tester.tap(find.byKey(const Key('join-meeting-m2')));
+    await tester.pumpAndSettle();
+
+    expect(opened, <String>['m2']);
+    expect(find.byKey(const Key('meeting-screen-m2')), findsOneWidget);
+  });
+
+  test('the default meeting screen factory builds the authorized join surface',
+      () {
+    final api = _apiClient(_RecordingClient('{}'));
+    final widget = StudentDashboard.buildMeetingScreen('m3', api);
+
+    expect(widget, isA<MeetingScreen>());
+    expect((widget as MeetingScreen).meetingId, 'm3');
+    expect(widget.apiClient, same(api));
+  });
+
+  testWidgets('Classes and Exams still render and notification note stays',
+      (tester) async {
+    for (final section in <int>[0, 2]) {
+      await _pumpDashboard(
+        tester,
+        section: section,
+        source: _DashboardSource(
+          classes: <StudentClassInfo>[
+            const StudentClassInfo(
+                id: 'c1', name: 'Maths 8A', teacherName: 'Ms Ada'),
+          ],
+          exams: <StudentExamInfo>[
+            StudentExamInfo(
+              examId: 'e1',
+              title: 'Published exam',
+              startTimeMillis: 1800000000000,
+              durationMinutes: 30,
+              totalMarks: 10,
+              status: 'published',
+            ),
+          ],
+        ),
+      );
+
+      expect(find.byType(StudentHomeScreen), findsOneWidget,
+          reason: 'section $section');
+      expect(find.text(kStudentClassesHeading), findsOneWidget,
+          reason: 'section $section');
+      expect(find.text(kStudentExamsHeading), findsOneWidget,
+          reason: 'section $section');
+      expect(find.byType(PermissionNote), findsOneWidget,
+          reason: 'section $section');
+    }
+  });
+}
+
+class _DashboardSource implements StudentHomeSource {
+  _DashboardSource({
+    this.classes = const <StudentClassInfo>[],
+    this.meetings = const <StudentMeetingInfo>[],
+    this.products = const <StudentProductInfo>[],
+    this.exams = const <StudentExamInfo>[],
+  });
+
+  final List<StudentClassInfo> classes;
+  final List<StudentMeetingInfo> meetings;
+  final List<StudentProductInfo> products;
+  final List<StudentExamInfo> exams;
+
+  @override
+  Future<List<StudentClassInfo>> readClasses(String uid) async => classes;
+
+  @override
+  Future<List<StudentMeetingInfo>> readMeetings(String uid) async => meetings;
+
+  @override
+  Future<List<StudentProductInfo>> readProducts(String uid) async => products;
+
+  @override
+  Future<List<StudentExamInfo>> readExams() async => exams;
+}
+
+Future<void> _pumpDashboard(
+  WidgetTester tester, {
+  int section = 1,
+  StudentHomeSource? source,
+  Widget Function(String meetingId)? meetingScreenBuilder,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        studentUidProvider.overrideWithValue('s1'),
+        studentHomeSourceProvider.overrideWithValue(
+          source ?? _DashboardSource(),
+        ),
+        authStateProvider.overrideWith((ref) => Stream<User?>.value(null)),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.theme,
+        home: Scaffold(
+          body: StudentDashboard(
+            sectionOverride: section,
+            meetingScreenBuilder: meetingScreenBuilder,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
