@@ -278,7 +278,7 @@ void main() {
       expect(find.text('0'), findsOneWidget, reason: '$width');
       expect(find.text('7'), findsOneWidget, reason: '$width');
       expect(
-        ProviderScope.containerOf(tester.element(find.byType(ProviderScope)))
+        ProviderScope.containerOf(tester.element(find.byType(RoleRouter)))
             .read(roleSectionProvider),
         3,
         reason: 'the destination wrote the provider at $width',
