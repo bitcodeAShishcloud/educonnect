@@ -9,6 +9,7 @@ import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/dashboard/teacher_dashboard.dart';
 import 'package:educonnect/features/teacher/exam_builder_screen.dart';
+import 'package:educonnect/features/teacher/results_screen.dart';
 import 'package:educonnect/features/teacher/roster_screen.dart' show teacherUidProvider;
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,8 @@ class _ExamStubClient extends http.BaseClient {
     this.createBody = '{}',
     this.publishStatus = 200,
     this.publishBody = '{}',
+    this.submissionsStatus = 200,
+    this.submissionsBody = '[]',
   });
 
   final String exams;
@@ -38,6 +41,8 @@ class _ExamStubClient extends http.BaseClient {
   final String createBody;
   final int publishStatus;
   final String publishBody;
+  final int submissionsStatus;
+  final String submissionsBody;
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -58,6 +63,9 @@ class _ExamStubClient extends http.BaseClient {
     } else if (path.endsWith('/publish')) {
       status = publishStatus;
       payload = publishBody;
+    } else if (path.endsWith('/submissions')) {
+      status = submissionsStatus;
+      payload = submissionsBody;
     }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
@@ -266,5 +274,95 @@ void main() {
 
     expect(find.byType(ExamBuilderScreen), findsOneWidget);
     expect(find.byKey(const Key('completeness')), findsOneWidget);
+  });
+
+  // ---- Task 2: read-only, ownership-scoped results -----------------------
+
+  const String publishedExams =
+      '[{"examId":"e1","classId":"c1","title":"Algebra MCQ",'
+      '"start_time":1800000000000,"duration_minutes":30,'
+      '"total_marks":10,"status":"published"}]';
+
+  Future<void> openResults(WidgetTester tester, _ExamStubClient stub) async {
+    await pumpExams(
+      tester,
+      const ExamBuilderScreen(),
+      client: stub,
+    );
+    await tapKey(tester, find.byKey(const Key('view-results-e1')));
+  }
+
+  testWidgets('results rows are read-only and show student, marks, time and auto chip',
+      (tester) async {
+    final stub = _ExamStubClient(
+      exams: publishedExams,
+      submissionsBody: jsonEncode(<dynamic>[
+        <String, dynamic>{
+          'submission_id': 'e1_s1',
+          'student_id': 's1',
+          'marks_obtained': 8,
+          'submitted_at': 1800000005000,
+          'auto_submitted': true,
+        },
+      ]),
+    );
+    await openResults(tester, stub);
+
+    expect(find.byType(ResultsScreen), findsOneWidget);
+    expect(find.byKey(const Key('submission-row')), findsOneWidget);
+    expect(find.text('Student: s1'), findsOneWidget);
+    expect(find.text('Marks obtained: 8'), findsOneWidget);
+    expect(find.textContaining('Submitted:'), findsOneWidget);
+    expect(find.text('Auto-submitted'), findsOneWidget);
+
+    // No control can edit a submission or a mark (T-04-30).
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(DropdownButton), findsNothing);
+  });
+
+  testWidgets('empty results render the results empty copy with its CTA',
+      (tester) async {
+    await openResults(tester, _ExamStubClient(exams: publishedExams));
+
+    expect(find.text(kTeacherResultsEmptyBody), findsOneWidget);
+    expect(find.widgetWithText(TextButton, kTeacherResultsCta), findsOneWidget);
+    expect(find.byKey(const Key('submission-row')), findsNothing);
+  });
+
+  testWidgets('results load failure renders canonical error copy with Retry',
+      (tester) async {
+    final stub = _ExamStubClient(
+      exams: publishedExams,
+      submissionsStatus: 500,
+      submissionsBody: jsonEncode(<String, dynamic>{
+        'error': <String, dynamic>{'code': 'INTERNAL', 'message': 'boom'},
+      }),
+    );
+    await openResults(tester, stub);
+
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kTeacherResultsErrorCopy), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+    expect(find.byKey(const Key('submission-row')), findsNothing);
+  });
+
+  testWidgets('a 403 renders no submissions from another teacher',
+      (tester) async {
+    final stub = _ExamStubClient(
+      exams: publishedExams,
+      submissionsStatus: 403,
+      submissionsBody: jsonEncode(<String, dynamic>{
+        'error': <String, dynamic>{'code': 'FORBIDDEN', 'message': 'forbidden'},
+      }),
+    );
+    await openResults(tester, stub);
+
+    expect(find.text(kForbiddenCopy), findsOneWidget);
+    expect(find.byKey(const Key('submission-row')), findsNothing);
+    expect(find.textContaining('s9'), findsNothing);
+    expect(find.textContaining('Marks obtained'), findsNothing);
   });
 }
