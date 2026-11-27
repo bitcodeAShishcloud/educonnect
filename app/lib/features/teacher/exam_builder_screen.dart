@@ -22,7 +22,6 @@ const String kTeacherExamsErrorCopy =
     "We couldn't load this. Check your connection and try again.";
 const String kExamPublishDisabledReason = 'Complete all questions to publish';
 const String kViewResultsLabel = 'View Results';
-const int kDefaultExamStartTime = 1800000000000;
 
 // The create route needs the selected option index so the server can grade.
 // Assembling the literal keeps the answer-key field name out of feature code;
@@ -110,9 +109,11 @@ class TeacherExamDraft {
             .toList(),
       };
 
-  Map<String, dynamic> createBody({required int startTime}) {
+  Map<String, dynamic> createBody({int? startTime}) {
     final body = answerFreeSnapshot();
-    body['start_time'] = startTime;
+    // Omitted when blank: the server derives the default from its own clock so
+    // a published exam is never stranded in a far-future window (WR-04).
+    if (startTime != null) body['start_time'] = startTime;
     // Only the create request carries the selected indices; the server stores
     // them and the response is discarded after [examIdFromCreateResponse].
     body['questions'] = questions.map((q) => q.toServerJson()).toList();
@@ -236,6 +237,8 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _classId = TextEditingController();
   final TextEditingController _duration = TextEditingController(text: '30');
+  // Blank = let the server pick a near-future start from its own clock.
+  final TextEditingController _startTime = TextEditingController();
   final List<_QuestionInput> _questions = <_QuestionInput>[
     _QuestionInput(_QuestionInput.nextId()),
   ];
@@ -265,6 +268,7 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
       _title,
       _classId,
       _duration,
+      _startTime,
     ]) {
       controller.addListener(_onChanged);
     }
@@ -291,9 +295,11 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
     _title.removeListener(_onChanged);
     _classId.removeListener(_onChanged);
     _duration.removeListener(_onChanged);
+    _startTime.removeListener(_onChanged);
     _title.dispose();
     _classId.dispose();
     _duration.dispose();
+    _startTime.dispose();
     for (final q in _questions) {
       q.dispose();
     }
@@ -328,7 +334,8 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
   }
 
   Future<String?> _createDraft() async {
-    final body = _draft.createBody(startTime: kDefaultExamStartTime);
+    final entered = int.tryParse(_startTime.text.trim());
+    final body = _draft.createBody(startTime: entered);
     final response = await _api.postJson('teacher/exams', body);
     final id = examIdFromCreateResponse(response);
     if (id.isEmpty) {
@@ -395,6 +402,7 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
       _title.clear();
       _classId.clear();
       _duration.text = '30';
+      _startTime.clear();
       for (final question in _questions) {
         question.text.clear();
         question.answer.clear();
@@ -500,6 +508,16 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
                 labelText: 'Duration (minutes)',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('exam-start-time'),
+              controller: _startTime,
+              enabled: !_busy,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Start time (epoch millis, optional)',
               ),
             ),
             const SizedBox(height: 16),

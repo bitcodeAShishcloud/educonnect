@@ -406,7 +406,14 @@ async function createExam(teacherUid, input) {
   if (typeof totalMarks !== 'number' || !Number.isFinite(totalMarks) || totalMarks < 0) {
     throw new ApiError('INVALID_TOTAL_MARKS', 422, 'total_marks must be a non-negative number');
   }
-  const startTime = toFirestoreTimestamp(body.start_time);
+  // No client constant may decide reachability. When the builder omits a start
+  // time, derive a near-future one from the SERVER clock so a freshly published
+  // exam is immediately inside its window. Any supplied value is still parsed
+  // and validated here (WR-04).
+  const startTime =
+    body.start_time === undefined || body.start_time === null
+      ? Timestamp.fromMillis(nowMillis() + 60_000)
+      : toFirestoreTimestamp(body.start_time);
   const questions = validateQuestions(body.questions);
 
   const db = firestoreProvider();
