@@ -31,6 +31,14 @@ Complete the three role-facing product verticals: Admin user/class/product manag
 - [Jitsi room widget] Q: "How are platform strategies organized?" → Selected: "One `JitsiMeetingRoom` widget delegating to platform facade classes" — cheap to change: internal structure only.
 - [Results view] Q: "Where does the teacher see submissions?" → Selected: "Read-only results list from `/api/teacher/exams/:id/submissions`" — cheap to change: one screen.
 
+### Research Open Questions (resolved autonomously — technical/scope choices)
+- [Backend gaps G2/G3/G7/G8/G9] Q: "Who owns the missing routes/collections?" → Selected: "Phase 4 owns them additively: product-assigned push, exam list projections, server-written draft autosave, meeting-start PATCH and status push." **Reversibility:** costly — additive public routes and one collection; already implied by the locked brief and user-approved autosave decision. No new checkpoint.
+- [auto_submitted] Q: "How is auto-submit represented?" → Selected: "Client sends a non-authoritative `autoSubmitted` hint; server copies it to `auto_submitted` only after validating the time window" — cheap to change: one field.
+- [Exam list projection] Q: "What fields does the exam list return?" → Selected: "Metadata only (exam_id, class_id, title, start_time, duration, total_marks, status) — no questions or answer key" — cheap to change: one projection.
+- [Mobile hand-raise] Q: "How is hand-raise done on mobile?" → Selected: "Use the Jitsi SDK's native meeting UI where available; otherwise document as best-effort, no custom native control invented" — cheap to change: UI copy only.
+- [Dashboard labels] Q: "How to represent the three counters?" → Selected: "Relabel to 'Total users / Total meetings / Total exams' using existing bounded count endpoint; no new routes" — cheap to change: copy only.
+- [UI-SPEC status] Q: "Is the design contract final?" → Selected: "Yes — 04-UI-SPEC.md verified APPROVED with all 7 dimensions PASS" — resolved.
+
 ### the agent's Discretion
 
 Internal widget decomposition and test structure are at the agent's discretion within the approved UI-SPEC (to be generated for this phase) and the locked server contract.
