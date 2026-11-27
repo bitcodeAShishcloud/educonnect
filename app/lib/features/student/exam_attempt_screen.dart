@@ -209,6 +209,9 @@ class ExamAttemptController extends ChangeNotifier {
   final Map<String, int> answers = <String, int>{};
   String saveStatus = 'idle';
   String? errorCopy;
+  /// Distinguishes a failed submit (Retry resubmits) from a failed load
+  /// (Retry reconnects), so the error view never asks for the wrong action.
+  bool submitFailed = false;
   ExamResult? result;
   Timer? _debounceTimer;
   Timer? _autoSubmitTimer;
@@ -227,6 +230,7 @@ class ExamAttemptController extends ChangeNotifier {
   Future<void> load() async {
     phase = ExamAttemptPhase.loading;
     errorCopy = null;
+    submitFailed = false;
     notifyListeners();
     try {
       final body = await apiClient.getJson('student/exams/$examId');
@@ -363,6 +367,7 @@ class ExamAttemptController extends ChangeNotifier {
         autoSubmitted: map['auto_submitted'] == true,
       );
       errorCopy = null;
+      submitFailed = false;
       phase = ExamAttemptPhase.result;
     } on ApiException catch (error) {
       if (error.code == 'OUTSIDE_WINDOW') {
@@ -377,10 +382,12 @@ class ExamAttemptController extends ChangeNotifier {
       } else {
         phase = ExamAttemptPhase.error;
         errorCopy = kOfflineSaveCopy;
+        submitFailed = true;
       }
     } on Object {
       phase = ExamAttemptPhase.error;
       errorCopy = kOfflineSaveCopy;
+      submitFailed = true;
     }
     notifyListeners();
   }
@@ -409,13 +416,15 @@ class ExamAttemptScreen extends ConsumerStatefulWidget {
   ConsumerState<ExamAttemptScreen> createState() => _ExamAttemptScreenState();
 }
 
-class _ExamAttemptScreenState extends ConsumerState<ExamAttemptScreen> {
+class _ExamAttemptScreenState extends ConsumerState<ExamAttemptScreen>
+    with WidgetsBindingObserver {
   late final ExamAttemptController _controller;
   Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = widget.controller ??
         ExamAttemptController(
           apiClient: ref.read(apiClientProvider),
@@ -438,7 +447,19 @@ class _ExamAttemptScreenState extends ConsumerState<ExamAttemptScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Returning from background is the production signal that connectivity and
+    // the app are usable again: resync the server offset and retry a failed
+    // draft write. The periodic ticker stays alive across this transition, so
+    // auto-submit is still armed after the reconnect (WR-05).
+    if (state == AppLifecycleState.resumed && mounted) {
+      _controller.reconnect();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
@@ -517,6 +538,22 @@ class _ExamAttemptScreenState extends ConsumerState<ExamAttemptScreen> {
                         )
                       : controller.errorCopy ?? kAttemptLoadErrorCopy,
                   textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                // A failed submit resubmits; every other failure reconnects
+                // (resync + failed-draft retry). No dead-end error screen.
+                TextButton(
+                  key: const Key('attempt-retry'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: () {
+                    if (controller.phase == ExamAttemptPhase.error &&
+                        controller.submitFailed) {
+                      controller.submit();
+                    } else {
+                      controller.reconnect();
+                    }
+                  },
+                  child: const Text('Retry'),
                 ),
               ],
             ),
