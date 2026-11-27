@@ -88,3 +88,37 @@ test('no unconditional allow, catch-all match, or blanket signed-in-only write r
     assert.doesNotMatch(collectionBlock(collection), /allow\s+(?:write|create|update|delete)[^\n]*:\s*if\s+signedIn\(\)\s*;/);
   }
 });
+
+// --- 04-08 Task 2: server-written owner-only exam_drafts collection ---------
+
+// Reuse the same comment-filtering discipline as the file-level negative guard:
+// explanatory prose must never be able to satisfy a rule assertion.
+function effectiveCollectionBlock(collection) {
+  return collectionBlock(collection)
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith('//'))
+    .join('\n');
+}
+
+test('exam_drafts allows a read only to the owning student and grants no client write path', () => {
+  const drafts = effectiveCollectionBlock('exam_drafts');
+  assert.match(drafts, /allow read:\s*if isOwner\(resource\.data\.student_id\)\s*;/);
+  assert.match(drafts, /allow write:\s*if false\s*;/);
+  // No per-method grant may reopen a client write path, and sign-in alone is
+  // never an ownership check.
+  assert.doesNotMatch(drafts, /allow\s+(?:create|update|delete)\s*:/);
+  assert.doesNotMatch(drafts, /allow read:\s*if signedIn\(\)\s*;/);
+  assert.doesNotMatch(drafts, /allow\s+[^:]*:\s*if\s+true\s*;/);
+});
+
+test('the draft rule keeps every existing guard and the fail-closed default intact', () => {
+  for (const collection of [...COLLECTIONS, 'exam_drafts']) {
+    assert.ok(collectionBlock(collection), `expected a guarded match block for /${collection}/`);
+  }
+  // The exams deny-all must survive the additive draft rule.
+  assert.match(effectiveCollectionBlock('exams'), /allow read:\s*if false\s*;/);
+  assert.doesNotMatch(effectiveRules, /match \/\{document\s*=\s*\*\*\}/);
+  assert.doesNotMatch(effectiveRules, /allow\s+[^:]*:\s*if\s+true\s*;/);
+  // No new composite index is required: the client reads a draft by document
+  // id examId_uid, not by an arrayContains + orderBy query.
+});
