@@ -368,8 +368,10 @@ function validateQuestions(questions) {
 // A teacher may only act on exams they own; an admin may act on any exam.
 // The actor comes from req.user (verified token), never from the request body.
 function assertTeacherOwner(exam, actor) {
-  if (!actor) {
-    return;
+  // Fail closed: every caller supplies req.user (the verified token). A future
+  // caller that omits it must NOT inherit ownership of every exam (WR-10).
+  if (!actor || !actor.uid || !actor.role) {
+    throw new ApiError('FORBIDDEN', 403, 'a verified actor is required');
   }
   if (actor.role === 'admin') {
     return;
