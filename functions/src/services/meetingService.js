@@ -15,6 +15,7 @@ const { Timestamp } = require('firebase-admin/firestore');
 const { getFirestore } = require('../config/firebase');
 const { ApiError } = require('../middleware');
 const { generateJitsiRoomName } = require('../utils/roomName');
+const { toMillis } = require('../utils/time');
 
 const JITSI_BASE_URL = 'https://meet.jit.si';
 // Locked status values (meetings schema in PROJECT.md). Nothing else is accepted.
@@ -162,6 +163,67 @@ async function getJoinInfo(uid, meetingId, role) {
   };
 }
 
+// Metadata-only projection for list routes. Built field by field: the room
+// secret and join URL are bearer capabilities released ONLY by getJoinInfo,
+// never by a collection listing (CR-02, WR-03).
+function projectMeetingMetadata(meeting) {
+  return {
+    meeting_id: meeting.meeting_id,
+    class_id: meeting.class_id,
+    title: meeting.title,
+    scheduled_time: toMillis(meeting.scheduled_time),
+    status: meeting.status,
+  };
+}
+
+// Teacher/admin list of meetings. Ownership comes only from the verified actor;
+// `role`/`teacher_id` are never read from a request body. Room-name-free.
+async function listTeacherMeetings(actor) {
+  const isAdmin = Boolean(actor && actor.role === 'admin');
+  if (!isAdmin && (!actor || actor.role !== 'teacher' || !actor.uid)) {
+    throw new ApiError('FORBIDDEN', 403, 'only teachers and admins may list meetings');
+  }
+
+  const db = firestoreProvider();
+  let query = db.collection('meetings');
+  if (!isAdmin) {
+    query = query.where('teacher_id', '==', actor.uid);
+  }
+  const snap = await query.get();
+  return snap.docs.map((doc) => projectMeetingMetadata(doc.data()));
+}
+
+// Student list of meetings in classes the verified uid is enrolled in. Uses
+// narrow Admin SDK queries (`array-contains` on classes, chunked `whereIn` on
+// meetings) and the same room-name-free projection. Identity comes only from
+// req.user, so no client-supplied uid can widen the result set.
+async function listStudentMeetings(uid) {
+  if (!uid) {
+    throw new ApiError('FORBIDDEN', 403, 'not enrolled in any class');
+  }
+
+  const db = firestoreProvider();
+  const classesSnap = await db
+    .collection('classes')
+    .where('student_ids', 'array-contains', uid)
+    .get();
+  const classIds = classesSnap.docs
+    .map((doc) => doc.data()?.class_id ?? doc.id)
+    .filter((classId) => typeof classId === 'string' && classId.length > 0);
+  if (classIds.length === 0) {
+    return [];
+  }
+
+  const rows = [];
+  // Firestore `whereIn` accepts at most 10 values per query.
+  for (let start = 0; start < classIds.length; start += 10) {
+    const chunk = classIds.slice(start, start + 10);
+    const snap = await db.collection('meetings').where('class_id', 'whereIn', chunk).get();
+    rows.push(...snap.docs.map((doc) => projectMeetingMetadata(doc.data())));
+  }
+  return rows.sort((a, b) => a.title.localeCompare(b.title));
+}
+
 // Status transitions are restricted to the three locked values. The write
 // commits first; only then is the notifier called (never inside a transaction),
 // so a Firestore retry cannot double-send (T-02-12). `actor` is optional and,
@@ -209,6 +271,9 @@ async function setStatus(meetingId, status, notifierOverride, actor) {
 module.exports = {
   createMeeting,
   getJoinInfo,
+  projectMeetingMetadata,
+  listTeacherMeetings,
+  listStudentMeetings,
   setStatus,
   buildJoinUrl,
   JITSI_BASE_URL,

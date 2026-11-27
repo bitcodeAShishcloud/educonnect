@@ -1,8 +1,9 @@
 // Student home surface (STUD-01, D-06). Four independently-loaded sections:
-// Classes and Meetings come from client-readable Firestore documents, Products
-// from the signed-in user's assigned_products, and Exams from the metadata-only
-// route of Plan 08. Every field is whitelisted into a small model: no exam
-// questions, marks key or answer-key field ever reaches client state.
+// Classes come from client-readable Firestore documents, Products from the
+// signed-in user's assigned_products, while Meetings and Exams come from
+// room-name-free / answer-key-free server projections. Every field is
+// whitelisted into a small model: no exam questions, answer key or Jitsi room
+// secret ever reaches client state.
 //
 // Meetings rows carry the Join Class CTA that opens the Plan 10 authorized
 // in-app Jitsi join with the server-generated room secret (D-03). No
@@ -119,8 +120,8 @@ abstract class StudentHomeSource {
 }
 
 /// Production source. Firestore reads stay within the client-readable rules;
-/// exams come only from the server projection because the raw collection is
-/// deny-all for students (D-06).
+/// exams and meetings come only from server projections because the raw
+/// collections are deny-all for students (D-06, CR-02).
 class FirestoreStudentHomeSource implements StudentHomeSource {
   FirestoreStudentHomeSource({
     required this.apiClient,
@@ -131,8 +132,6 @@ class FirestoreStudentHomeSource implements StudentHomeSource {
   final FirebaseFirestore? _firestore;
 
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
-
-  static const int _chunkSize = 10;
 
   @override
   Future<List<StudentClassInfo>> readClasses(String uid) async {
@@ -154,30 +153,27 @@ class FirestoreStudentHomeSource implements StudentHomeSource {
 
   @override
   Future<List<StudentMeetingInfo>> readMeetings(String uid) async {
-    final classes = await readClasses(uid);
-    final ids = classes.map((c) => c.id).toList();
-    if (ids.isEmpty) return <StudentMeetingInfo>[];
-
-    final rows = <StudentMeetingInfo>[];
-    for (var start = 0; start < ids.length; start += _chunkSize) {
-      final chunk = ids.sublist(
-        start,
-        (start + _chunkSize < ids.length) ? start + _chunkSize : ids.length,
+    // Raw `meetings` reads are denied by firestore.rules: the room name is a
+    // bearer capability. The server returns an enrollment-scoped,
+    // room-name-free projection instead (CR-02/WR-03). `uid` is not sent — the
+    // verified token is the only identity source.
+    final body = await apiClient.getJson('student/meetings');
+    if (body is! List) {
+      throw const ApiException(
+        statusCode: 502,
+        code: 'INVALID_RESPONSE',
+        message: 'Malformed meeting list response',
       );
-      final snap = await _db
-          .collection('meetings')
-          .where('class_id', whereIn: chunk)
-          .get();
-      rows.addAll(snap.docs.map((doc) {
-        final data = doc.data();
-        return StudentMeetingInfo(
-          id: (data['meeting_id'] ?? doc.id).toString(),
-          title: (data['title'] ?? '').toString(),
-          status: (data['status'] ?? 'scheduled').toString(),
-        );
-      }));
     }
-    rows.sort((a, b) => a.title.compareTo(b.title));
+    final rows = body.whereType<Map>().map((raw) {
+      final data = Map<String, dynamic>.from(raw);
+      return StudentMeetingInfo(
+        id: (data['meeting_id'] ?? '').toString(),
+        title: (data['title'] ?? '').toString(),
+        status: (data['status'] ?? 'scheduled').toString(),
+      );
+    }).toList()
+      ..sort((a, b) => a.title.compareTo(b.title));
     return rows;
   }
 

@@ -38,8 +38,12 @@ service cloud.firestore {
     }
 
     match /meetings/{meetingId} {
-      allow read: if signedIn();                                   // TODO Phase 2: class membership
-      allow write: if roleIs('admin') || roleIs('teacher');        // TODO Phase 2: server-only create w/ jitsi_room_name
+      // jitsi_room_name/join_url are bearer capabilities for a public
+      // meet.jit.si room: they are released ONLY by the authorized
+      // /api/meetings/:id/join route after ownership/enrollment checks.
+      // Lists use a room-name-free projection from the server (CR-02, WR-03).
+      allow read: if false;
+      allow write: if false;   // server generates the room name (Admin SDK only)
     }
 
     match /exams/{examId} {

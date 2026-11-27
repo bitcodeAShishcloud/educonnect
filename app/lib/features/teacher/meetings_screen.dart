@@ -3,7 +3,6 @@
 // service and echoed back, never accepted from a form (T-04-12). Start class is
 // the only UI path that PATCHes status to ongoing, which fires the second push
 // through the Phase 2 notification service (G5, Pitfall 3).
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
@@ -57,19 +56,27 @@ class TeacherMeeting {
   }
 }
 
+/// Owner-scoped, room-name-free server projection. Raw `meetings` reads are
+/// denied by firestore.rules because the room name is a bearer capability
+/// (CR-02/WR-03); the authorized join route is the only room-name source.
 final FutureProvider<List<TeacherMeeting>> teacherMeetingsProvider =
     FutureProvider<List<TeacherMeeting>>((ref) async {
   final uid = ref.watch(teacherUidProvider);
   if (uid == null || uid.isEmpty) return const <TeacherMeeting>[];
 
-  final snapshot = await FirebaseFirestore.instance
-      .collection('meetings')
-      .where('teacher_id', isEqualTo: uid)
-      .get();
-  return snapshot.docs
-      .map((doc) => TeacherMeeting.fromJson(doc.data()))
+  final body = await ref.watch(apiClientProvider).getJson('teacher/meetings');
+  if (body is! List) {
+    throw const ApiException(
+      statusCode: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Malformed meeting list',
+    );
+  }
+  return body
+      .whereType<Map>()
+      .map((raw) => TeacherMeeting.fromJson(Map<String, dynamic>.from(raw)))
       .toList();
-});
+}, retry: (retryCount, error) => null);
 
 String statusChipLabel(String status) {
   switch (status) {
@@ -271,8 +278,10 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            Text('Room: ${meeting.roomName}'),
-            Text('Join: ${meeting.joinUrl}'),
+            // The reloaded list is room-name-free: only a fresh create response
+            // carries the room secret for display in this session.
+            if (meeting.roomName.isNotEmpty) Text('Room: ${meeting.roomName}'),
+            if (meeting.joinUrl.isNotEmpty) Text('Join: ${meeting.joinUrl}'),
             const SizedBox(height: 8),
             Row(
               children: <Widget>[

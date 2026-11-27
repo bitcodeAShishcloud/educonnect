@@ -9,7 +9,7 @@
 // enforced inside meetingService, never from a body-supplied teacher id.
 
 const express = require('express');
-const { createMeeting, setStatus } = require('../services/meetingService');
+const { createMeeting, setStatus, listTeacherMeetings } = require('../services/meetingService');
 const {
   createExam,
   publishExam,
@@ -19,6 +19,16 @@ const {
 
 function createTeacherRouter() {
   const router = express.Router();
+
+  // GET /api/teacher/meetings — room-name-free metadata for the teacher's
+  // meetings. Raw /meetings reads are denied by firestore.rules (CR-02/WR-03).
+  router.get('/meetings', async (req, res, next) => {
+    try {
+      res.status(200).json(await listTeacherMeetings(req.user));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // POST /api/teacher/meetings — server generates the unguessable room name.
   router.post('/meetings', async (req, res, next) => {

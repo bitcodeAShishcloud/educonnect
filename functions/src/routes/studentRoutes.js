@@ -10,9 +10,21 @@
 
 const express = require('express');
 const { getExamForStudent, listStudentExams } = require('../services/examService');
+const { listStudentMeetings } = require('../services/meetingService');
 
 function createStudentRouter() {
   const router = express.Router();
+
+  // GET /api/student/meetings — room-name-free metadata for meetings in classes
+  // the verified uid is enrolled in. The room secret is only released by the
+  // authorized /api/meetings/:id/join route (CR-02/WR-03).
+  router.get('/meetings', async (req, res, next) => {
+    try {
+      res.status(200).json(await listStudentMeetings(req.user.uid));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // GET /api/student/exams — metadata-only list of published exams for classes
   // the verified uid is enrolled in (G8). Identity comes only from req.user.
