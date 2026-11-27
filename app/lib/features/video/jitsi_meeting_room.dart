@@ -51,7 +51,7 @@ JitsiPlatformStrategy resolveJitsiPlatform({
   }
 }
 
-class JitsiMeetingRoom extends StatelessWidget {
+class JitsiMeetingRoom extends StatefulWidget {
   const JitsiMeetingRoom({
     super.key,
     required this.roomName,
@@ -87,20 +87,45 @@ class JitsiMeetingRoom extends StatelessWidget {
   final JitsiUrlLauncher? urlLauncher;
 
   @override
+  State<JitsiMeetingRoom> createState() => _JitsiMeetingRoomState();
+}
+
+class _JitsiMeetingRoomState extends State<JitsiMeetingRoom> {
+  /// Registered by the active platform when its controller is ready. Commands
+  /// are dispatched here so callers no longer have to inject a production
+  /// callback for the control bar to do anything (WR-06).
+  void Function(String)? _platformCommand;
+
+  void _registerIframeController(JitsiIframeController controller) {
+    if (!mounted) {
+      controller.dispose();
+      return;
+    }
+    setState(() => _platformCommand = controller.executeCommand);
+  }
+
+  void _dispatchCommand(String command) {
+    // The injected seam stays observable for tests/embedders; the active
+    // platform receives every command even when no seam was supplied.
+    widget.onCommand?.call(command);
+    _platformCommand?.call(command);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final strategy = (resolver ?? resolveJitsiPlatform)(
-      isWeb: isWebOverride ?? kIsWeb,
-      platform: platformOverride ?? defaultTargetPlatform,
+    final strategy = (widget.resolver ?? resolveJitsiPlatform)(
+      isWeb: widget.isWebOverride ?? kIsWeb,
+      platform: widget.platformOverride ?? defaultTargetPlatform,
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Text(title, style: Theme.of(context).textTheme.titleLarge),
+        Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 16),
         Expanded(child: _buildBody(strategy)),
-        _PersistentNotices(isTeacher: isTeacher),
-        _JitsiControlBar(onCommand: onCommand),
+        _PersistentNotices(isTeacher: widget.isTeacher),
+        _JitsiControlBar(onCommand: _dispatchCommand),
       ],
     );
   }
@@ -109,30 +134,31 @@ class JitsiMeetingRoom extends StatelessWidget {
     switch (strategy) {
       case JitsiPlatformStrategy.iframe:
         return JitsiIframePlatform(
-          roomName: roomName,
-          joinUrl: joinUrl,
-          factory: iframeFactory ?? createJitsiIframeController,
-          onOpenInBrowser: onOpenInBrowser ?? () {},
+          roomName: widget.roomName,
+          joinUrl: widget.joinUrl,
+          factory: widget.iframeFactory ?? createJitsiIframeController,
+          onOpenInBrowser: widget.onOpenInBrowser ?? () {},
+          onControllerReady: _registerIframeController,
         );
       case JitsiPlatformStrategy.native:
         return JitsiNativePlatform(
-          roomName: roomName,
-          joinUrl: joinUrl,
-          title: title,
-          isTeacher: isTeacher,
-          join: nativeJoin ?? joinJitsiNative,
+          roomName: widget.roomName,
+          joinUrl: widget.joinUrl,
+          title: widget.title,
+          isTeacher: widget.isTeacher,
+          join: widget.nativeJoin ?? joinJitsiNative,
         );
       case JitsiPlatformStrategy.webview:
         return JitsiWebviewPlatform(
-          roomName: roomName,
-          joinUrl: joinUrl,
-          launcher: urlLauncher ?? defaultJitsiUrlLauncher,
+          roomName: widget.roomName,
+          joinUrl: widget.joinUrl,
+          launcher: widget.urlLauncher ?? defaultJitsiUrlLauncher,
         );
       case JitsiPlatformStrategy.external:
         return JitsiExternalPlatform(
-          roomName: roomName,
-          joinUrl: joinUrl,
-          launcher: urlLauncher ?? defaultJitsiUrlLauncher,
+          roomName: widget.roomName,
+          joinUrl: widget.joinUrl,
+          launcher: widget.urlLauncher ?? defaultJitsiUrlLauncher,
         );
     }
   }

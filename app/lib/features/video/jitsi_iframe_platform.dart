@@ -43,6 +43,7 @@ class JitsiIframePlatform extends StatefulWidget {
     required this.joinUrl,
     required this.onOpenInBrowser,
     this.factory = createJitsiIframeController,
+    this.onControllerReady,
   });
 
   /// Server-generated bearer secret. Never logged or persisted by this widget.
@@ -52,6 +53,10 @@ class JitsiIframePlatform extends StatefulWidget {
   final String joinUrl;
   final VoidCallback onOpenInBrowser;
   final JitsiIframeFactory factory;
+
+  /// Lets the owning room dispatch control-bar commands to the live iframe
+  /// API controller instead of relying on callers to inject a callback (WR-06).
+  final ValueChanged<JitsiIframeController>? onControllerReady;
 
   @override
   State<JitsiIframePlatform> createState() => _JitsiIframePlatformState();
@@ -82,6 +87,7 @@ class _JitsiIframePlatformState extends State<JitsiIframePlatform> {
         return;
       }
       setState(() => _controller = controller);
+      widget.onControllerReady?.call(controller);
     } catch (_) {
       // D-02: an unexpected origin or blocked API must degrade, not crash.
       if (mounted) setState(() => _blocked = true);
