@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 26
+open_count: 28
 waived_count: 0
 fixed_count: 4
-total_count: 30
-last_updated: 2026-11-27T15:48:37.288Z
+total_count: 32
+last_updated: 2026-11-27T16:39:58.473Z
 ---
 
 # Broken Windows Ledger
@@ -45,6 +45,8 @@ last_updated: 2026-11-27T15:48:37.288Z
 | 28 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Classes section is an intentional shared-EmptyState placeholder until the class management plan lands | fixed |  | 2026-11-27T07:32:40.734Z | 2026-11-27T08:44:00.528Z |
 | 29 | 4 | stub | app/lib/features/dashboard/admin_dashboard.dart | 49 | Admin Products section is an intentional shared-EmptyState placeholder until the product assignment plan lands | open |  | 2026-11-27T07:32:56.551Z |  |
 | 30 | 4 | stub | app/lib/features/dashboard/teacher_dashboard.dart | 44 | Teacher Exams section is an intentional shared-EmptyState placeholder until the exam builder and results plan lands | fixed |  | 2026-11-27T09:06:15.967Z | 2026-11-27T15:48:37.288Z |
+| 31 | 4 | stub | app/lib/features/dashboard/student_dashboard.dart | 57 | Student Meetings section keeps the intentional Join Class placeholder until the in-app Jitsi join lands in 04-10 | open |  | 2026-11-27T16:39:58.240Z |  |
+| 32 | 4 | stub | app/lib/features/student/result_screen.dart | 80 | Correct answer text is withheld because the submit response intentionally carries no answer key; the screen uses the approved accent check and neutral outline labels only | open |  | 2026-11-27T16:39:58.473Z |  |
 
 ````json
 [
@@ -436,6 +438,32 @@ last_updated: 2026-11-27T15:48:37.288Z
     "reason": "",
     "recorded_at": "2026-11-27T09:06:15.967Z",
     "resolved_at": "2026-11-27T15:48:37.288Z",
+    "milestone": null
+  },
+  {
+    "id": 31,
+    "kind": "stub",
+    "phase": "4",
+    "file": "app/lib/features/dashboard/student_dashboard.dart",
+    "line": 57,
+    "description": "Student Meetings section keeps the intentional Join Class placeholder until the in-app Jitsi join lands in 04-10",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-27T16:39:58.240Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 32,
+    "kind": "stub",
+    "phase": "4",
+    "file": "app/lib/features/student/result_screen.dart",
+    "line": 80,
+    "description": "Correct answer text is withheld because the submit response intentionally carries no answer key; the screen uses the approved accent check and neutral outline labels only",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-27T16:39:58.473Z",
+    "resolved_at": null,
     "milestone": null
   }
 ]

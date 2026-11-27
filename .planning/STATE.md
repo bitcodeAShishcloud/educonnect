@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-08-PLAN.md
-last_updated: "2026-11-27T16:05:57.082Z"
+stopped_at: Completed 04-09-PLAN.md
+last_updated: "2026-11-27T18:13:06.386Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: 193a6955c7a255cc705191766dfad5f121e2cdab
+state_head: 7aa57dc51c7fca73f64a1a8c304dec0c760301d1
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 21
+  completed_plans: 22
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 9 of 10
+Plan: 10 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -79,6 +79,7 @@ Progress: [██████░░░░] 60%
 | Phase 04-feature-verticals-live-class-exams-admin P04 | 6h 14m | 2 tasks | 8 files |
 | Phase 4 P07 | 14min | 2 tasks | 4 files |
 | Phase 4 P08 | 8min | 2 tasks | 6 files |
+| Phase 04 P09 | 1h 58min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -175,6 +176,9 @@ Recent decisions affecting current work:
 - [Phase 4]: autoSubmitted must be exactly boolean true and is copied after the window check; it never changes marks, deadline or a replayed grade
 - [Phase 4]: exam_drafts read is pinned to the owning student and every client write is denied; no catch-all or unconditional allow
 - [Phase 4]: No composite index added: drafts are read by document id examId_uid, not by array-contains plus orderBy
+- [Phase 04]: The countdown offset is recomputed from serverTime on every fetch/reconnect and a tampered device clock cannot change remaining time (D-09, T-04-16).
+- [Phase 04]: Question order uses a stable FNV-1a examId+uid seed and answers stay keyed by question id; the server still enforces the window and grades (D-08).
+- [Phase 04]: The submit body carries only examId, answers and a non-authoritative autoSubmitted hint; the graded result derives only from the submit response with no reconstructed answer key (D-06, A-20).
 
 ### Pending Todos
 
@@ -210,6 +214,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T16:05:27.261Z
-Stopped at: Completed 04-08-PLAN.md
+Last session: 2026-11-27T18:13:05.895Z
+Stopped at: Completed 04-09-PLAN.md
 Resume file: None

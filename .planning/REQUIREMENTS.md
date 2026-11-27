@@ -32,10 +32,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Students
 
-- [ ] **STUD-01**: Student can view enrolled classes, assigned products, upcoming meetings, and scheduled exams
+- [x] **STUD-01**: Student can view enrolled classes, assigned products, upcoming meetings, and scheduled exams
 - [ ] **STUD-02**: Student can join a live class INSIDE the app via the platform-appropriate Jitsi integration (native SDK on Android/iOS, IFrame API on Web, webview/external launch on desktop)
-- [ ] **STUD-03**: Student can attempt a published exam only within its server-enforced window, with a live countdown timer, per-student question shuffle, and auto-submit at zero
-- [ ] **STUD-04**: Student can view their graded result immediately after submission
+- [x] **STUD-03**: Student can attempt a published exam only within its server-enforced window, with a live countdown timer, per-student question shuffle, and auto-submit at zero
+- [x] **STUD-04**: Student can view their graded result immediately after submission
 
 ### Live Video
 
@@ -58,7 +58,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **EXAM-01**: Exam access is server-enforced at `start_time`; students are denied direct exam reads and receive sanitized questions with no answer key
 - [x] **EXAM-02**: A submission is accepted only within `start_time + duration_minutes` (+1 minute grace), validated with server time
 - [x] **EXAM-03**: Server auto-grades against `correct_option_index`, saves `marks_obtained` and `auto_submitted`, and writes idempotently per student/exam
-- [ ] **EXAM-04**: The countdown uses a server-time offset (never device clock) and resyncs on reconnect
+- [x] **EXAM-04**: The countdown uses a server-time offset (never device clock) and resyncs on reconnect
 
 ### Platform & Delivery
 
@@ -120,10 +120,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TEACH-04 | Phase 4 | Complete |
 | TEACH-05 | Phase 4 | Complete |
 | TEACH-06 | Phase 4 | Complete |
-| STUD-01 | Phase 4 | Pending |
+| STUD-01 | Phase 4 | Complete |
 | STUD-02 | Phase 4 | Pending |
-| STUD-03 | Phase 4 | Pending |
-| STUD-04 | Phase 4 | Pending |
+| STUD-03 | Phase 4 | Complete |
+| STUD-04 | Phase 4 | Complete |
 | VID-01 | Phase 4 | Pending |
 | VID-02 | Phase 4 | Pending |
 | VID-03 | Phase 4 | Pending |
@@ -137,7 +137,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EXAM-01 | Phase 2 | Complete |
 | EXAM-02 | Phase 2 | Complete |
 | EXAM-03 | Phase 2 | Complete |
-| EXAM-04 | Phase 4 | Pending |
+| EXAM-04 | Phase 4 | Complete |
 | PLAT-01 | Phase 5 | Pending |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 2 | Complete |
