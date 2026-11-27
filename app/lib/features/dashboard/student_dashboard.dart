@@ -13,6 +13,7 @@ import '../../core/notifications/foreground_toast.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/routing/section_provider.dart';
 import '../../features/auth/enable_notifications_button.dart';
+import '../../features/student/exam_attempt_screen.dart';
 import '../../features/student/home_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/permission_note.dart';
@@ -52,17 +53,22 @@ class _StudentDashboardState extends ConsumerState<StudentDashboard> {
   /// Classes and Exams reach the one home surface; Meetings stays the Plan 10
   /// placeholder. Out-of-range indices fall back to the first destination so a
   /// forged index reveals no privileged surface (T-04-04).
-  Widget _bodyFor(int section) {
+  Widget _bodyFor(BuildContext context, int section) {
     if (section == kStudentMeetingsSection) {
       return const KeyedSubtree(
         key: Key('student-meetings-placeholder'),
         child: EmptyState(),
       );
     }
-    if (section == kStudentClassesSection || section == kStudentExamsSection) {
-      return const StudentHomeScreen();
-    }
-    return const StudentHomeScreen();
+    // Both Classes and Exams reach the home surface. Starting an exam pushes
+    // the attempt with only the examId; identity stays in the signed token.
+    return StudentHomeScreen(
+      onStartExam: (examId) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ExamAttemptScreen(examId: examId),
+        ),
+      ),
+    );
   }
 
   @override
@@ -70,7 +76,7 @@ class _StudentDashboardState extends ConsumerState<StudentDashboard> {
     final uid = ref.watch(authStateProvider).value?.uid;
     final int section =
         widget.sectionOverride ?? ref.watch(roleSectionProvider) ?? 0;
-    final body = _bodyFor(section);
+    final body = _bodyFor(context, section);
     final content = widget.multiPane
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,

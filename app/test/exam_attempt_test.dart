@@ -8,6 +8,7 @@ import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/student/exam_attempt_screen.dart';
 import 'package:educonnect/features/student/result_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -26,6 +27,7 @@ class _AttemptClient extends http.BaseClient {
     this.examError,
     this.draftStatus = 200,
     this.submitStatus = 200,
+    this.submitError,
     Map<String, dynamic>? submit,
   })  : examPayload = jsonEncode(exam ?? <String, dynamic>{
           'examId': 'e1',
@@ -59,8 +61,9 @@ class _AttemptClient extends http.BaseClient {
   final String examPayload;
   final int examStatus;
   final String? examError;
-  final int draftStatus;
+  int draftStatus;
   final int submitStatus;
+  final String? submitError;
   final String submitPayload;
   final List<_Recorded> requests = <_Recorded>[];
   int examCalls = 0;
@@ -101,14 +104,20 @@ class _AttemptClient extends http.BaseClient {
             });
     } else if (path == '/api/exams/submit') {
       status = submitStatus;
-      payload = status == 200
-          ? submitPayload
-          : jsonEncode(<String, dynamic>{
-              'error': <String, dynamic>{
-                'code': 'OUTSIDE_WINDOW',
-                'message': 'Outside exam window',
-              },
-            });
+      if (status == 200) {
+        // Mirror the server: the hint is copied only after the window check.
+        final decoded = jsonDecode(submitPayload) as Map<String, dynamic>;
+        final hint = jsonDecode(body ?? '{}') as Map<String, dynamic>;
+        decoded['auto_submitted'] = hint['autoSubmitted'] == true;
+        payload = jsonEncode(decoded);
+      } else {
+        payload = jsonEncode(<String, dynamic>{
+          'error': <String, dynamic>{
+            'code': submitError ?? 'OUTSIDE_WINDOW',
+            'message': 'Outside exam window',
+          },
+        });
+      }
     }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
@@ -146,7 +155,9 @@ Future<void> pumpAttempt(
     ProviderScope(
       child: MaterialApp(
         theme: AppTheme.theme,
-        home: ExamAttemptScreen(examId: 'e1', controller: controller),
+        home: Scaffold(
+          body: ExamAttemptScreen(examId: 'e1', controller: controller),
+        ),
       ),
     ),
   );
@@ -234,10 +245,14 @@ void main() {
     controller.answer('q2', 1);
 
     deviceNow = 1060001; // past start + duration
-    controller.tick();
-    await tester.pumpAndSettle();
-
+    await controller.tick();
+    await tester.pump();
+    // The overlay is visible for a beat before the hint-only auto-submit.
     expect(find.text(kTimesUpCopy), findsOneWidget);
+    await tester.pump(
+      ExamAttemptController.autoSubmitDelay + const Duration(milliseconds: 50),
+    );
+    await tester.pumpAndSettle();
     final submits = stub.requests
         .where((r) => r.method == 'POST' && r.path == '/api/exams/submit')
         .toList();
@@ -279,6 +294,7 @@ void main() {
     expect(find.text(kOfflineSaveCopy), findsOneWidget);
 
     // Reconnect re-fetches (resync) and retries the failed draft write.
+    stub.draftStatus = 200;
     await controller.reconnect();
     await tester.pumpAndSettle();
     expect(stub.draftCalls, 2);
@@ -298,16 +314,18 @@ void main() {
       ProviderScope(
         child: MaterialApp(
           theme: AppTheme.theme,
-          home: ResultScreen(
-            result: result,
-            questions: const <StudentAttemptQuestion>[
-              StudentAttemptQuestion(
-                id: 'q1',
-                questionText: 'Two plus two?',
-                options: <String>['3', '4'],
-                marks: 5,
-              ),
-            ],
+          home: Scaffold(
+            body: ResultScreen(
+              result: result,
+              questions: const <StudentAttemptQuestion>[
+                StudentAttemptQuestion(
+                  id: 'q1',
+                  questionText: 'Two plus two?',
+                  options: <String>['3', '4'],
+                  marks: 5,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -322,5 +340,54 @@ void main() {
     expect(check.color, const Color(0xFF0D47A1));
     expect(find.byKey(const Key('correct-outline')), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('already-submitted response renders the exact unavailable copy',
+      (tester) async {
+    final stub = _AttemptClient(
+      submitStatus: 422,
+      submitError: 'ALREADY_SUBMITTED',
+    );
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+    await controller.submit();
+    await tester.pumpAndSettle();
+
+    expect(find.text(kAlreadySubmittedCopy), findsOneWidget);
+    expect(find.byKey(const Key('submit-exam')), findsNothing);
+  });
+
+  testWidgets('unanswered submit uses a neutral Submit anyway confirmation',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    await tester.tap(find.byKey(const Key('submit-exam')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('You have 2 unanswered questions. Submit anyway?'),
+      findsOneWidget,
+    );
+    // Both actions are plain TextButtons: no destructive/accent confirmation.
+    expect(find.widgetWithText(TextButton, kSubmitAnywayLabel), findsOneWidget);
+    expect(find.widgetWithText(TextButton, kDiscardLabel), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, kSubmitAnywayLabel), findsNothing);
+
+    await tester.tap(find.widgetWithText(TextButton, kSubmitAnywayLabel));
+    await tester.pumpAndSettle();
+    expect(
+      stub.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/exams/submit'),
+      hasLength(1),
+    );
   });
 }
