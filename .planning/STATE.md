@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Phase 3 complete, ready to plan Phase 4
-last_updated: "2026-11-27T05:46:54.962Z"
-last_activity: 2026-11-25
-last_activity_desc: Phase 3 complete, transitioned to Phase 4
-state_head: b3300187287d2b935e9d406b82bab82d82e29e66
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-11-27T07:18:56.446Z"
+last_activity: 2026-11-27
+last_activity_desc: Phase 4 execution started
+state_head: faf34273fb73d7e34fe300b54b043f7c8301fe37
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 13
-  percent: 57
+  completed_plans: 14
+  percent: 60
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-25)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 3 — Flutter Core — Auth, Routing & Push Client
+**Current focus:** Phase 4 — Feature Verticals — Live Class, Exams & Admin
 
 ## Current Position
 
-Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — READY TO EXECUTE
-Plan: Not started
+Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
+Plan: 2 of 10
 Status: Ready to execute
-Last activity: 2026-11-25 — Phase 3 complete, transitioned to Phase 4
+Last activity: 2026-11-27 — Phase 4 execution started
 
-Progress: [██████░░░░] 57%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
@@ -71,6 +71,7 @@ Progress: [██████░░░░] 57%
 | Phase 3 P02 | 4min | 3 tasks | 11 files |
 | Phase 3 P03 | 5 min | 3 tasks | 13 files |
 | Phase 03 P04 | 1h 44m | 3 tasks | 9 files |
+| Phase 4 P01 | 8min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -131,6 +132,10 @@ Recent decisions affecting current work:
 - [Phase 03]: D-07: server-written notification_events docs with recipient UID arrays and recipient-only reads; client writes denied; recorded as costly and not re-gated because 03-CONTEXT.md:25 already settled it
 - [Phase 03]: D-05: desktop uses a Firestore listener plus flutter_local_notifications with an honest only-while-open note; no FCM API is called on Linux/Windows/macOS
 - [Phase 03]: notification_events is built field-by-field from a strict whitelist and unknown event kinds are ignored, so no answer key or injected payload can create client UI
+- [Phase 04]: Human approved exact pub.dev pins http 1.6.0 and url_launcher 6.3.3; only http installed now, url_launcher approval carried to Plan 05
+- [Phase 04]: One ApiClient is the only HTTP seam; token re-read from FirebaseAuth per request so no token or role is cached (T-04-01)
+- [Phase 04]: Disabled Riverpod 3 default auto-retry on adminDashboardProvider so a failed dashboard fetch stays a bounded single request with explicit Retry (T-04-05)
+- [Phase 04]: Authority-field guard rejects client role/uid/marks/timestamp/answer key in bodies, with a per-route allowed set for a validated target role
 
 ### Pending Todos
 
@@ -166,6 +171,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-25T13:12:00Z
-Stopped at: Phase 3 complete and verified (27/29 at phase scope; 11 operator UAT handoffs), ready to plan Phase 4
+Last session: 2026-11-27T07:18:56.132Z
+Stopped at: Completed 04-01-PLAN.md
 Resume file: None

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 24
+open_count: 25
 waived_count: 0
 fixed_count: 1
-total_count: 25
-last_updated: 2026-11-25T06:24:14.704Z
+total_count: 26
+last_updated: 2026-11-27T07:17:39.552Z
 ---
 
 # Broken Windows Ledger
@@ -40,6 +40,7 @@ last_updated: 2026-11-25T06:24:14.704Z
 | 23 | 03 | stub | app/web/icons/ |  | Four binary PWA icon assets are human-supplied and absent; installability check deferred | open |  | 2026-11-25T04:33:44.293Z |  |
 | 24 | 03 | skipped-test | app/test/desktop_notifications_test.dart |  | Wave 0 desktop cases (desktop selection, mobile non-selection, known/unknown kinds, limitation note) carry MISSING sentinels; flutter test deferred to a toolchain-equipped host | open |  | 2026-11-25T06:24:14.495Z |  |
 | 25 | 03 | unrun-verify | app/lib/core/notifications/local_platform.dart |  | Task 3 human-check: desktop local-notification presentation and only-while-open note need a toolchain-equipped desktop host with a recipient UID and a running app | open |  | 2026-11-25T06:24:14.704Z |  |
+| 26 | 04 | deviation | app/lib/core/api/api_providers.dart |  | Riverpod 3 async providers auto-retry failed fetches by default; disabled on adminDashboardProvider to keep the failed dashboard fetch a bounded single request with explicit Retry (T-04-05) | open |  | 2026-11-27T07:17:39.552Z |  |
 
 ````json
 [
@@ -365,6 +366,19 @@ last_updated: 2026-11-25T06:24:14.704Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-25T06:24:14.704Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 26,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "app/lib/core/api/api_providers.dart",
+    "line": null,
+    "description": "Riverpod 3 async providers auto-retry failed fetches by default; disabled on adminDashboardProvider to keep the failed dashboard fetch a bounded single request with explicit Retry (T-04-05)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-27T07:17:39.552Z",
     "resolved_at": null,
     "milestone": null
   }
