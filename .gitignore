@@ -19,3 +19,5 @@ local.properties
 **/flutter/ephemeral/
 **/Flutter/Generated.xcconfig
 **/Flutter/flutter_export_environment.sh
+.planning/state.json
+.planning/research/.cache/
