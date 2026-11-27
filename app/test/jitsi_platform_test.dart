@@ -1,10 +1,10 @@
-// 04-05 Task 1 (RED): the Jitsi platform facade contract.
-//
-// These tests describe behavior only: platform selection, the Web IFrame
-// blocked fallback, the two persistent notices and the 48dp control bar.
-// No Firebase credentials, platform SDK invocation or network is involved.
+// 04-05 Jitsi platform facade: resolver, Web fallback, notices, controls and
+// the macOS / Linux / Windows strategies. No Firebase credentials, platform
+// SDK invocation or network is involved — every platform seam is injected.
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/video/jitsi_external_platform.dart';
 import 'package:educonnect/features/video/jitsi_meeting_room.dart';
+import 'package:educonnect/features/video/jitsi_webview_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,6 +19,15 @@ class _ThrowingIframeController implements JitsiIframeController {
   void dispose() {}
 }
 
+class _RecordingLauncher {
+  final List<Uri> calls = <Uri>[];
+
+  Future<bool> call(Uri url) async {
+    calls.add(url);
+    return true;
+  }
+}
+
 Future<void> _pumpRoom(
   WidgetTester tester, {
   required bool isWeb,
@@ -26,13 +35,15 @@ Future<void> _pumpRoom(
   bool isTeacher = false,
   List<String>? commands,
   JitsiIframeFactory? iframeFactory,
+  String joinUrl = _joinUrl,
+  JitsiUrlLauncher? urlLauncher,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.theme,
       home: JitsiMeetingRoom(
         roomName: _roomName,
-        joinUrl: _joinUrl,
+        joinUrl: joinUrl,
         title: 'Live Class',
         isTeacher: isTeacher,
         isWebOverride: isWeb,
@@ -46,6 +57,7 @@ Future<void> _pumpRoom(
           required isTeacher,
         }) async {},
         iframeFactory: iframeFactory ?? (_, __) => _ThrowingIframeController(),
+        urlLauncher: urlLauncher,
       ),
     ),
   );
@@ -152,5 +164,74 @@ void main() {
 
     final bar = tester.widget<Wrap>(find.byType(Wrap));
     expect(bar.spacing, AppTheme.spaceSm);
+  });
+
+  group('desktop strategies (Task 2)', () {
+    test('resolver maps macOS to webview and Linux/Windows to external', () {
+      expect(
+        resolveJitsiPlatform(isWeb: false, platform: TargetPlatform.macOS),
+        JitsiPlatformStrategy.webview,
+      );
+      expect(
+        resolveJitsiPlatform(isWeb: false, platform: TargetPlatform.linux),
+        JitsiPlatformStrategy.external,
+      );
+      expect(
+        resolveJitsiPlatform(isWeb: false, platform: TargetPlatform.windows),
+        JitsiPlatformStrategy.external,
+      );
+    });
+
+    testWidgets('macOS renders the webview strategy, not the external fallback',
+        (tester) async {
+      await _pumpRoom(
+        tester,
+        isWeb: false,
+        platform: TargetPlatform.macOS,
+      );
+      expect(find.byType(JitsiWebviewPlatform), findsOneWidget);
+      expect(find.byType(JitsiExternalPlatform), findsNothing);
+    });
+
+    testWidgets('Linux and Windows launch the exact server join URL',
+        (tester) async {
+      for (final platform in <TargetPlatform>[
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      ]) {
+        final launcher = _RecordingLauncher();
+        await _pumpRoom(
+          tester,
+          isWeb: false,
+          platform: platform,
+          urlLauncher: launcher.call,
+        );
+
+        expect(find.byType(JitsiExternalPlatform), findsOneWidget);
+        expect(find.text(kJitsiUnsupportedPlatformCopy), findsOneWidget);
+        expect(find.text(kOpenInBrowserLabel), findsOneWidget);
+
+        await tester.tap(find.text(kOpenInBrowserLabel));
+        await tester.pumpAndSettle();
+
+        expect(launcher.calls, <Uri>[Uri.parse(_joinUrl)]);
+      }
+    });
+
+    testWidgets('an off-base join URL is never launched', (tester) async {
+      final launcher = _RecordingLauncher();
+      await _pumpRoom(
+        tester,
+        isWeb: false,
+        platform: TargetPlatform.linux,
+        joinUrl: 'https://evil.example/room',
+        urlLauncher: launcher.call,
+      );
+
+      await tester.tap(find.text(kOpenInBrowserLabel));
+      await tester.pumpAndSettle();
+
+      expect(launcher.calls, isEmpty);
+    });
   });
 }
