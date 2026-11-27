@@ -267,8 +267,15 @@ async function submitExam(uid, examId, answers, autoSubmittedHint) {
     const existing = await transaction.get(submissionRef);
 
     // Idempotent replay: one document per exam/student pair, saved grade wins.
+    // firestore.rules deny every client write to submissions, so an existing
+    // document can only have been written by this server. Still verify its
+    // identity before trusting it — fail closed on a mismatched document.
     if (existing.exists) {
-      return existing.data();
+      const saved = existing.data();
+      if (saved.student_id !== uid || saved.exam_id !== examId) {
+        throw new ApiError('FORBIDDEN', 403, 'submission does not belong to this student/exam');
+      }
+      return saved;
     }
     if (!examSnap.exists) {
       throw new ApiError('NOT_FOUND', 404, 'exam not found');

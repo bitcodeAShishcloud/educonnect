@@ -51,13 +51,11 @@ service cloud.firestore {
 
     match /submissions/{submissionId} {
       allow read: if ownsSubmission(resource) || roleIs('admin') || roleIs('teacher');
-      allow create: if ownsSubmission(request.resource);
-      // Ownership for an update must be checked against the EXISTING document,
-      // not the post-image: otherwise a caller can set student_id to their own
-      // UID and take over another student's submission. Pin student_id too.
-      allow update: if ownsSubmission(resource)
-                    && request.resource.data.student_id == resource.data.student_id; // TODO Phase 2: marks_obtained server-only
-      allow delete: if false;
+      // Grading is server-authoritative: the Admin SDK (Cloud Function) is the
+      // sole writer. A client must not be able to pre-create a forged
+      // marks_obtained and replay it through POST /api/exams/submit, nor patch
+      // a grade after the server wrote it. No client create/update/delete.
+      allow write: if false;
     }
 
     // exam_drafts: server-written autosave (D-01, 04-08). The Admin SDK is the
