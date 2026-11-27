@@ -26,6 +26,7 @@ dependencies:
   flutter_local_notifications: 23.0.3
   jitsi_meet_flutter_sdk: 13.3.4
   webview_flutter: 4.14.1
+  http: 1.6.0
   # url_launcher is deliberately deferred to Phase 4: no registry version was
   # verified during Phase 1, and an open-ended `any` constraint is non-reproducible.
   # No Phase 1 Dart code imports it. Add it with an exact verified version via
