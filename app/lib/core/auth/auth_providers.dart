@@ -14,6 +14,15 @@ final StreamProvider<User?> authStateProvider = StreamProvider<User?>((ref) {
   return FirebaseAuth.instance.authStateChanges();
 });
 
+/// Single UI-facing logout path (AUTH-01, NOTIF-02).
+///
+/// Signing out here emits the null user on [authStateProvider]; `AuthGate`'s
+/// listener reacts to that transition and calls
+/// `notificationService.unregister(previousUid)`, which removes exactly the
+/// remembered FCM token. The shell therefore must go through this seam rather
+/// than clearing local state itself — the token removal is auth-event-driven.
+Future<void> signOut() => FirebaseAuth.instance.signOut();
+
 /// Last successfully decoded role, retained across provider invalidations so a
 /// transient token-read failure cannot strand a signed-in user with no role.
 /// UX only: Firestore Rules and requireRole() still authorize from the signed

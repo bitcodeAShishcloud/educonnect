@@ -8,14 +8,32 @@
 //
 // Every destination exposes a 48x48dp hit region even though its glyph is 24dp,
 // and icon-only controls carry both Tooltip and Semantics labels. The #0D47A1
-// accent is used only for the selected indicator/icon (never for body text).
-// Destination *content* is supplied by the caller from the rebuilt role claim;
-// this widget is UX only — server requireRole and Firestore rules authorize.
+// accent is used only for the selected indicator/icon and the dialog's primary
+// action (never for body text); the destructive token is reserved for the
+// sign-out control. Destination *content* is supplied by the caller from the
+// rebuilt role claim; this widget is UX only — server requireRole and Firestore
+// rules authorize.
+//
+// Sign out is reachable from every role dashboard and every window class: an
+// AppBar action (all breakpoints) plus a trailing destination in the compact
+// NavigationBar and the medium/expanded NavigationRail. Both open the same
+// destructive confirmation; Confirm goes through `signOut()`, so AuthGate's
+// auth listener unregisters this device's FCM token (NOTIF-02).
 import 'package:flutter/material.dart';
 
+import '../auth/auth_providers.dart';
 import '../notifications/desktop_notice.dart';
 import '../notifications/local_platform.dart';
 import '../theme/app_theme.dart';
+
+/// Destructive-confirmation copy, verbatim from UI-SPEC:87 (Copywriting
+/// Contract). Sign out is the only destructive action in Phase 3.
+const String kSignOutConfirmationCopy =
+    "Sign out of EduConnect? This also removes this device's notifications. "
+    "You'll need to sign in again.";
+
+/// Accessible name of every sign-out affordance (Tooltip + Semantics).
+const String kSignOutLabel = 'Sign out';
 
 /// Compact < 600dp: bottom bar. Medium/expanded >= 600dp: rail.
 const double kCompactBreakpoint = 600;
@@ -31,12 +49,17 @@ class AdaptiveDestination {
     required this.icon,
     this.selectedIcon,
     this.tooltip,
+    this.color,
   });
 
   final String label;
   final IconData icon;
   final IconData? selectedIcon;
   final String? tooltip;
+
+  /// Optional explicit glyph color. Only the sign-out destination sets it, to
+  /// the destructive token; role destinations inherit the nav theme's accent.
+  final Color? color;
 
   String get accessibleLabel => tooltip ?? label;
 
@@ -51,7 +74,7 @@ class AdaptiveDestination {
           // 48x48dp minimum interactive region (UI-SPEC spacing exception).
           width: 48,
           height: 48,
-          child: Center(child: Icon(data, size: 24)),
+          child: Center(child: Icon(data, size: 24, color: color)),
         ),
       ),
     );
@@ -84,11 +107,16 @@ class AdaptiveShell extends StatefulWidget {
     required this.title,
     required this.destinations,
     required this.bodyBuilder,
+    this.onSignOut,
   });
 
   final String title;
   final List<AdaptiveDestination> destinations;
   final AdaptiveBodyBuilder bodyBuilder;
+
+  /// Overridable logout seam for tests. Defaults to [signOut], the Firebase
+  /// Auth call that drives the NOTIF-02 token-removal listener in AuthGate.
+  final Future<void> Function()? onSignOut;
 
   @override
   State<AdaptiveShell> createState() => _AdaptiveShellState();
@@ -105,6 +133,78 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   void _select(int index) {
     if (index < 0 || index >= widget.destinations.length) return;
     setState(() => _selected = index);
+  }
+
+  // Sign out is a trailing nav destination in BOTH window classes, in addition
+  // to the always-present AppBar action. It is never "selected": tapping it
+  // opens the confirmation instead of changing the current role destination.
+  AdaptiveDestination get _signOutDestination => const AdaptiveDestination(
+    label: kSignOutLabel,
+    icon: Icons.logout,
+    tooltip: kSignOutLabel,
+    color: AppTheme.destructive,
+  );
+
+  List<AdaptiveDestination> get _navDestinations =>
+      <AdaptiveDestination>[...widget.destinations, _signOutDestination];
+
+  void _onDestinationSelected(int index) {
+    if (index == widget.destinations.length) {
+      _confirmSignOut();
+      return;
+    }
+    _select(index);
+  }
+
+  /// The AppBar action covers every breakpoint (compact bottom bar and
+  /// medium/expanded rail alike), so no role dashboard can hide sign out.
+  Widget _appBarSignOutButton() {
+    return Semantics(
+      label: kSignOutLabel,
+      button: true,
+      child: IconButton(
+        tooltip: kSignOutLabel,
+        icon: const Icon(Icons.logout, color: AppTheme.destructive),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: _confirmSignOut,
+      ),
+    );
+  }
+
+  Future<void> _confirmSignOut() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text(kSignOutLabel),
+          content: const Text(kSignOutConfirmationCopy),
+          actions: <Widget>[
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.black87,
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            // UI-SPEC: the accent is reserved for the primary dialog action.
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                foregroundColor: AppTheme.surface,
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text(kSignOutLabel),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    // Go through the shared seam: FirebaseAuth.signOut() emits the null auth
+    // event that AuthGate turns into notificationService.unregister(uid).
+    await (widget.onSignOut ?? signOut)();
   }
 
   // NOTIF-06: desktop targets show the honest only-while-open limitation in
@@ -134,6 +234,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+            actions: <Widget>[_appBarSignOutButton()],
           ),
           bottomNavigationBar: compact
               ? NavigationBarTheme(
@@ -151,9 +252,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   ),
                   child: NavigationBar(
                     selectedIndex: _safeIndex,
-                    onDestinationSelected: _select,
+                    onDestinationSelected: _onDestinationSelected,
                     destinations:
-                        widget.destinations
+                        _navDestinations
                             .map((d) => d.asNavigationDestination)
                             .toList(),
                   ),
@@ -186,11 +287,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                       ),
                       child: NavigationRail(
                         selectedIndex: _safeIndex,
-                        onDestinationSelected: _select,
+                        onDestinationSelected: _onDestinationSelected,
                         labelType: NavigationRailLabelType.all,
                         useIndicator: true,
                         destinations:
-                            widget.destinations
+                            _navDestinations
                                 .map((d) => d.asNavigationRailDestination)
                                 .toList(),
                       ),
