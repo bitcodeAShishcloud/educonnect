@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui' show FontFeature;
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -145,6 +146,25 @@ class ExamResult {
   final int totalMarks;
   final Map<String, int> answers;
   final bool autoSubmitted;
+}
+
+/// Owner-only read of the Plan 08 server-written draft. The document id is the
+/// deterministic examId_uid; rules pin the read to the signed-in student and
+/// deny every client write, so a forged reader cannot reach another student's
+/// answers (D-01, T-04-17).
+Future<Map<String, int>> readOwnDraft(
+  FirebaseFirestore db,
+  String examId,
+  String uid,
+) async {
+  final snap = await db.collection('exam_drafts').doc('${examId}_${uid}').get();
+  final raw = snap.data()?['answers'];
+  if (raw is! Map) return <String, int>{};
+  final restored = <String, int>{};
+  raw.forEach((key, value) {
+    if (value is num) restored[key.toString()] = value.toInt();
+  });
+  return restored;
 }
 
 enum ExamAttemptPhase {
@@ -401,6 +421,10 @@ class _ExamAttemptScreenState extends ConsumerState<ExamAttemptScreen> {
           apiClient: ref.read(apiClientProvider),
           examId: widget.examId,
           uid: widget.uid ?? ref.read(studentUidProvider),
+          // Production restores the owner-only server draft after reconnect;
+          // tests inject a fake reader and never open Firestore.
+          draftReader: (examId, uid) =>
+              readOwnDraft(FirebaseFirestore.instance, examId, uid),
         );
     _controller.addListener(_onControllerChanged);
     _controller.load();
