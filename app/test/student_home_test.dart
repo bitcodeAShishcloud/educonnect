@@ -1,0 +1,267 @@
+// 04-09 Task 1 (TDD RED): student home section sourcing, per-section
+// empty/loading/error states, answer-free exam metadata and dashboard wiring.
+// No Firebase, network or credentials — the source seam and uid are injected.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:educonnect/core/api/api_client.dart';
+import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/routing/section_provider.dart';
+import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/dashboard/student_dashboard.dart';
+import 'package:educonnect/features/student/home_screen.dart';
+import 'package:educonnect/shared/widgets/error_banner.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+class _RecordingClient extends http.BaseClient {
+  _RecordingClient(this.payload, {this.status = 200});
+
+  final String payload;
+  final int status;
+  String? lastPath;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    lastPath = request.url.path;
+    return http.StreamedResponse(
+      Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
+      status,
+      request: request,
+    );
+  }
+}
+
+class _FakeSource implements StudentHomeSource {
+  _FakeSource({
+    this.classes = const <StudentClassInfo>[],
+    this.meetings = const <StudentMeetingInfo>[],
+    this.products = const <StudentProductInfo>[],
+    this.exams = const <StudentExamInfo>[],
+    this.failClasses = false,
+    this.pending = false,
+  });
+
+  final List<StudentClassInfo> classes;
+  final List<StudentMeetingInfo> meetings;
+  final List<StudentProductInfo> products;
+  final List<StudentExamInfo> exams;
+  final bool failClasses;
+  final bool pending;
+
+  final List<String> reads = <String>[];
+  int classesCalls = 0;
+
+  @override
+  Future<List<StudentClassInfo>> readClasses(String uid) async {
+    reads.add('classes:$uid');
+    classesCalls++;
+    if (pending) return Completer<List<StudentClassInfo>>().future;
+    if (failClasses && classesCalls == 1) throw StateError('boom');
+    return classes;
+  }
+
+  @override
+  Future<List<StudentMeetingInfo>> readMeetings(String uid) async {
+    reads.add('meetings:$uid');
+    return meetings;
+  }
+
+  @override
+  Future<List<StudentProductInfo>> readProducts(String uid) async {
+    reads.add('products:$uid');
+    return products;
+  }
+
+  @override
+  Future<List<StudentExamInfo>> readExams() async {
+    reads.add('exams');
+    return exams;
+  }
+}
+
+Future<void> pumpHome(
+  WidgetTester tester, {
+  StudentHomeSource? source,
+  Widget? child,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: <Override>[
+        studentUidProvider.overrideWithValue('s1'),
+        studentHomeSourceProvider.overrideWithValue(
+          source ?? _FakeSource(),
+        ),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.theme,
+        home: Scaffold(body: child ?? const StudentHomeScreen()),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('exam metadata reads the student route and whitelists out answer keys',
+      () async {
+    final httpClient = _RecordingClient(
+      jsonEncode(<dynamic>[
+        <String, dynamic>{
+          'examId': 'e1',
+          'classId': 'c1',
+          'title': 'Algebra',
+          'start_time': 1800000000000,
+          'duration_minutes': 30,
+          'total_marks': 10,
+          'status': 'published',
+          // A malicious/enriched server payload must not survive the projection.
+          'questions': <dynamic>[
+            <String, dynamic>{'correct_option_index': 1},
+          ],
+          'correct_option_index': 1,
+        },
+      ]),
+    );
+    final source = FirestoreStudentHomeSource(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:5001',
+        httpClient: httpClient,
+        getIdToken: () async => 'test-token',
+      ),
+    );
+
+    final exams = await source.readExams();
+
+    expect(httpClient.lastPath, '/api/student/exams');
+    expect(exams, hasLength(1));
+    expect(exams.single.examId, 'e1');
+    final encoded = jsonEncode(exams.map((e) => e.toJson()).toList());
+    expect(encoded.contains('correct'), isFalse);
+    expect(encoded.contains('questions'), isFalse);
+    expect(encoded.contains('answer'), isFalse);
+  });
+
+  testWidgets('all four sections render their own heading and empty copy',
+      (tester) async {
+    await pumpHome(tester);
+
+    for (final label in const <String>[
+      kStudentClassesHeading,
+      kStudentMeetingsHeading,
+      kStudentProductsHeading,
+      kStudentExamsHeading,
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: '$label heading');
+    }
+    expect(find.text(kStudentClassesEmptyBody), findsOneWidget);
+    expect(find.text(kStudentMeetingsEmptyBody), findsOneWidget);
+    expect(find.text(kStudentProductsEmptyBody), findsOneWidget);
+    expect(find.text(kStudentExamsEmptyBody), findsOneWidget);
+    // No answer-key string is ever rendered in the home surface.
+    expect(find.textContaining('correct_option_index'), findsNothing);
+  });
+
+  testWidgets('classes, meetings and products read the client-visible stores',
+      (tester) async {
+    final source = _FakeSource(
+      classes: <StudentClassInfo>[
+        StudentClassInfo(id: 'c1', name: 'Maths 8A', teacherName: 'Ms Ada'),
+      ],
+      meetings: <StudentMeetingInfo>[
+        StudentMeetingInfo(id: 'm1', title: 'Algebra live', status: 'scheduled'),
+      ],
+      products: <StudentProductInfo>[
+        StudentProductInfo(id: 'p1', name: 'Algebra course'),
+      ],
+    );
+    await pumpHome(tester, source: source);
+
+    expect(source.reads, contains('classes:s1'));
+    expect(source.reads, contains('meetings:s1'));
+    expect(source.reads, contains('products:s1'));
+    expect(source.reads, contains('exams'));
+    expect(find.text('Maths 8A'), findsOneWidget);
+    expect(find.text('Algebra live'), findsOneWidget);
+    expect(find.text('Algebra course'), findsOneWidget);
+    // Meetings keeps the Plan 10 placeholder CTA.
+    expect(find.widgetWithText(FilledButton, kJoinClassLabel), findsOneWidget);
+  });
+
+  testWidgets('a pending section shows its skeleton until data arrives',
+      (tester) async {
+    final source = _FakeSource(pending: true);
+    await pumpHome(tester, source: source);
+    // pumpAndSettle stops on the pending future; the skeleton stays visible.
+    expect(find.byKey(const Key('home-skeleton-classes')), findsOneWidget);
+    expect(find.byKey(const Key('home-skeleton-exams')), findsOneWidget);
+  });
+
+  testWidgets('a failed section shows canonical error copy with Retry',
+      (tester) async {
+    final source = _FakeSource(
+      failClasses: true,
+      classes: <StudentClassInfo>[
+        StudentClassInfo(id: 'c2', name: 'Recovered class', teacherName: ''),
+      ],
+    );
+    await pumpHome(tester, source: source);
+
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kStudentHomeErrorCopy), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recovered class'), findsOneWidget);
+    expect(find.byType(ErrorBanner), findsNothing);
+  });
+
+  testWidgets('Start Exam fires with the exam id without exposing a key',
+      (tester) async {
+    String? started;
+    await pumpHome(
+      tester,
+      source: _FakeSource(
+        exams: <StudentExamInfo>[
+          StudentExamInfo(
+            examId: 'e9',
+            title: 'Published exam',
+            startTimeMillis: 1800000000000,
+            durationMinutes: 30,
+            totalMarks: 10,
+            status: 'published',
+          ),
+        ],
+      ),
+      child: StudentHomeScreen(onStartExam: (examId) => started = examId),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, kStartExamLabel));
+    await tester.pumpAndSettle();
+    expect(started, 'e9');
+    expect(find.textContaining('correct'), findsNothing);
+  });
+
+  testWidgets('dashboard routes Classes and Exams home, leaves Meetings alone',
+      (tester) async {
+    for (final section in <int>[0, 2]) {
+      await pumpHome(
+        tester,
+        child: StudentDashboard(sectionOverride: section),
+      );
+      expect(find.byType(StudentHomeScreen), findsOneWidget,
+          reason: 'section $section must reach the home surface');
+    }
+
+    await pumpHome(
+      tester,
+      child: const StudentDashboard(sectionOverride: 1),
+    );
+    expect(find.byType(StudentHomeScreen), findsNothing);
+    expect(find.byKey(const Key('student-meetings-placeholder')), findsOneWidget);
+  });
+}
