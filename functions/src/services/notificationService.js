@@ -78,6 +78,17 @@ const EVENT_FIELD_WHITELIST = Object.freeze([
   'joinUrl',
 ]);
 
+// The complete set of desktop event kinds (D-07, A-24, T-04-10). A payload
+// whose kind is not here never reaches the client-readable collection, even
+// if a future caller passes an unexpected value — unknown kinds are silent on
+// both sides of the boundary (T-04-09).
+const EVENT_KIND_WHITELIST = Object.freeze([
+  'product-assigned',
+  'meeting-created',
+  'meeting-status',
+  'exam-published',
+]);
+
 function areRecipientsValid(recipientUids) {
   return (
     Array.isArray(recipientUids) &&
@@ -92,6 +103,9 @@ function areRecipientsValid(recipientUids) {
 // never a client body value (D-07, T-03-12/13).
 async function persistDesktopEvent(recipientUids, payload) {
   if (!areRecipientsValid(recipientUids)) {
+    return null;
+  }
+  if (!EVENT_KIND_WHITELIST.includes(payload?.kind)) {
     return null;
   }
   const db = firestoreProvider();
@@ -211,4 +225,5 @@ module.exports = {
   MAX_TOKENS,
   DEAD_TOKEN_CODES,
   EVENT_FIELD_WHITELIST,
+  EVENT_KIND_WHITELIST,
 };

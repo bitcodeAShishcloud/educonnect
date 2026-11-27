@@ -36,6 +36,43 @@ const Set<String> knownDesktopEventKinds = <String>{
   'exam-published',
 };
 
+/// Plain-text copy for every known desktop kind, derived only from the kind and
+/// the server-side field whitelist — never from arbitrary payload text
+/// (T-03-14, T-04-09). Unknown kinds yield empty copy and are not presented.
+/// Exposed so a toolchain test can prove all four kinds share one contract.
+({String title, String body}) desktopEventCopyFor(
+  String kind,
+  Map<String, dynamic> data,
+) {
+  switch (kind) {
+    case 'product-assigned':
+      return (
+        title: 'New product assigned',
+        body: 'A product has been assigned to you. Open EduConnect to view it.',
+      );
+    case 'meeting-created':
+    case 'meeting-status':
+      final Object? joinUrl = data['joinUrl'];
+      final String body =
+          joinUrl is String && joinUrl.startsWith('https://meet.jit.si/')
+              ? 'Open your class: $joinUrl'
+              : 'Your class has been updated. Open EduConnect to join.';
+      return (
+        title: kind == 'meeting-created' ? 'New live class' : 'Live class update',
+        body: body,
+      );
+    case 'exam-published':
+      final Object? examId = data['examId'];
+      final String body =
+          examId is String && examId.isNotEmpty
+              ? 'An exam is ready (ID: $examId). Open EduConnect to view it.'
+              : 'An exam is ready. Open EduConnect to view it.';
+      return (title: 'New exam published', body: body);
+    default:
+      return (title: '', body: '');
+  }
+}
+
 // Keep the window small for the free-tier read quota and dedupe so one event
 // can never produce two notifications.
 const int _eventWindow = 25;
@@ -137,14 +174,13 @@ class LocalPlatform {
       if (kind is! String || !knownDesktopEventKinds.contains(kind)) {
         continue; // unknown kinds are silent (A-NOTIF-06)
       }
-      final String title = _titleFor(kind);
-      final String body = _bodyFor(kind, data);
-      if (title.isEmpty || body.isEmpty) continue;
+      final ({String title, String body}) copy = desktopEventCopyFor(kind, data);
+      if (copy.title.isEmpty || copy.body.isEmpty) continue;
       unawaited(
         _notifications.show(
           id: doc.id.hashCode & 0x7fffffff,
-          title: title,
-          body: body,
+          title: copy.title,
+          body: copy.body,
           notificationDetails: const NotificationDetails(
             android: _androidDetails,
             iOS: _darwinDetails,
@@ -154,45 +190,6 @@ class LocalPlatform {
           ),
         ),
       );
-    }
-  }
-
-  // Titles and bodies are derived from the event kind and the server-side
-  // whitelist only — never from arbitrary payload text (T-03-14).
-  String _titleFor(String kind) {
-    switch (kind) {
-      case 'product-assigned':
-        return 'New product assigned';
-      case 'meeting-created':
-        return 'New live class';
-      case 'meeting-status':
-        return 'Live class update';
-      case 'exam-published':
-        return 'New exam published';
-      default:
-        return '';
-    }
-  }
-
-  String _bodyFor(String kind, Map<String, dynamic> data) {
-    switch (kind) {
-      case 'product-assigned':
-        return 'A product has been assigned to you. Open EduConnect to view it.';
-      case 'meeting-created':
-      case 'meeting-status':
-        final Object? joinUrl = data['joinUrl'];
-        if (joinUrl is String && joinUrl.startsWith('https://meet.jit.si/')) {
-          return 'Open your class: $joinUrl';
-        }
-        return 'Your class has been updated. Open EduConnect to join.';
-      case 'exam-published':
-        final Object? examId = data['examId'];
-        if (examId is String && examId.isNotEmpty) {
-          return 'An exam is ready (ID: $examId). Open EduConnect to view it.';
-        }
-        return 'An exam is ready. Open EduConnect to view it.';
-      default:
-        return '';
     }
   }
 
