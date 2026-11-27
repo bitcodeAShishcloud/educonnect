@@ -15,6 +15,7 @@ import 'package:educonnect/features/admin/classes_screen.dart';
 import 'package:educonnect/features/admin/products_screen.dart';
 import 'package:educonnect/features/admin/users_screen.dart';
 import 'package:educonnect/features/dashboard/admin_dashboard.dart';
+import 'package:educonnect/features/student/home_screen.dart';
 import 'package:educonnect/shared/widgets/empty_state.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -331,10 +332,12 @@ void main() {
       findsOneWidget,
     );
 
+    // 04-09 replaced the student placeholder with the four-section home.
     await pumpRoleRouter(tester, role: 'student', width: 599);
     expect(find.text('Student · student'), findsOneWidget);
-    expect(find.byType(EmptyState), findsOneWidget);
-    expect(find.text(kEmptyStateHeading), findsOneWidget);
+    expect(find.byType(StudentHomeScreen), findsOneWidget);
+    expect(find.text(kStudentClassesHeading), findsWidgets);
+    expect(find.text(kStudentExamsHeading), findsOneWidget);
   });
 
   testWidgets('sign-out confirmation never changes the visible section', (

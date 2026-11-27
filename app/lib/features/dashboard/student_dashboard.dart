@@ -11,9 +11,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/auth/auth_providers.dart';
 import '../../core/notifications/foreground_toast.dart';
 import '../../core/notifications/notification_service.dart';
+import '../../core/routing/section_provider.dart';
 import '../../features/auth/enable_notifications_button.dart';
+import '../../features/student/home_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/permission_note.dart';
+
+/// Positions in the verbatim kStudentDestinations allow-list in app_router.dart.
+const int kStudentClassesSection = 0;
+const int kStudentMeetingsSection = 1;
+const int kStudentExamsSection = 2;
 
 class StudentDashboard extends ConsumerStatefulWidget {
   /// The role decoded from the signed claim. Display/accessibility only — never
@@ -22,12 +29,17 @@ class StudentDashboard extends ConsumerStatefulWidget {
     super.key,
     this.role = 'student',
     this.multiPane = false,
+    this.sectionOverride,
   });
 
   final String role;
 
   /// True at the 840dp expanded breakpoint supplied by AdaptiveShell.
   final bool multiPane;
+
+  /// Test-only seam for the UX-only section index. Production reads the shared
+  /// provider written by AdaptiveShell; no authority is derived from either.
+  final int? sectionOverride;
 
   @override
   ConsumerState<StudentDashboard> createState() => _StudentDashboardState();
@@ -37,19 +49,38 @@ class _StudentDashboardState extends ConsumerState<StudentDashboard> {
   /// null = no attempt yet; true = token registered; false = denied/unavailable.
   bool? _permissionGranted;
 
+  /// Classes and Exams reach the one home surface; Meetings stays the Plan 10
+  /// placeholder. Out-of-range indices fall back to the first destination so a
+  /// forged index reveals no privileged surface (T-04-04).
+  Widget _bodyFor(int section) {
+    if (section == kStudentMeetingsSection) {
+      return const KeyedSubtree(
+        key: Key('student-meetings-placeholder'),
+        child: EmptyState(),
+      );
+    }
+    if (section == kStudentClassesSection || section == kStudentExamsSection) {
+      return const StudentHomeScreen();
+    }
+    return const StudentHomeScreen();
+  }
+
   @override
   Widget build(BuildContext context) {
     final uid = ref.watch(authStateProvider).value?.uid;
+    final int section =
+        widget.sectionOverride ?? ref.watch(roleSectionProvider) ?? 0;
+    final body = _bodyFor(section);
     final content = widget.multiPane
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: const <Widget>[
-              Expanded(child: EmptyState()),
-              SizedBox(width: 32),
-              Expanded(child: EmptyState()),
+            children: <Widget>[
+              Expanded(child: body),
+              const SizedBox(width: 32),
+              const Expanded(child: EmptyState()),
             ],
           )
-        : const EmptyState();
+        : body;
 
     return _ForegroundToastPresenter(
       child: Semantics(
