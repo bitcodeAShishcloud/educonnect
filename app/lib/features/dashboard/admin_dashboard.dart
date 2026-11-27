@@ -1,12 +1,29 @@
-// Admin role dashboard (AUTH-02, D-02, D-09) — desktop/web-first content body.
+// Admin role dashboard (AUTH-02, D-02, D-09, ADMIN-04) — desktop/web-first body.
 // The wide monitoring layout is enabled at the 840dp expanded breakpoint by
-// AdaptiveShell; navigation lives in app_router.dart. Privileged counts and
-// actions stay server-side until Phase 4.
+// AdaptiveShell; navigation lives in app_router.dart. The selected destination
+// index chooses the body only: Overview renders the Plan 01 metric cards while
+// Users/Classes/Products keep the shared EmptyState until their own plans land.
+// Privileged counts and actions stay server-side (D-06, T-04-04).
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/routing/section_provider.dart';
+import '../../features/admin/overview_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 
-class AdminDashboard extends StatelessWidget {
+/// Position of Overview in the verbatim admin destination allow-list.
+const int kAdminOverviewSection = 3;
+
+/// Mirrors the labels of kAdminDestinations in app_router.dart. Kept local to
+/// avoid a circular import: the router already owns this dashboard.
+const List<String> kAdminSectionHeadings = <String>[
+  'Users',
+  'Classes',
+  'Products',
+  'Overview',
+];
+
+class AdminDashboard extends ConsumerWidget {
   const AdminDashboard({super.key, this.multiPane = false});
 
   static const String roleLabel = 'Admin';
@@ -14,20 +31,42 @@ class AdminDashboard extends StatelessWidget {
   /// True at the 840dp expanded breakpoint supplied by AdaptiveShell.
   final bool multiPane;
 
+  Widget _bodyFor(BuildContext context, int section) {
+    if (section == kAdminOverviewSection) return const OverviewScreen();
+
+    final index = section < 0 || section >= kAdminSectionHeadings.length
+        ? 0
+        : section;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          kAdminSectionHeadings[index],
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 8),
+        const EmptyState(),
+      ],
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final section = ref.watch(roleSectionProvider);
+    final body = _bodyFor(context, section);
     return Padding(
       padding: const EdgeInsets.all(32),
       child: multiPane
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const <Widget>[
-                Expanded(child: EmptyState()),
-                SizedBox(width: 32),
-                Expanded(child: EmptyState()),
+              children: <Widget>[
+                Expanded(child: body),
+                const SizedBox(width: 32),
+                const Expanded(child: EmptyState()),
               ],
             )
-          : const EmptyState(),
+          : body,
     );
   }
 }

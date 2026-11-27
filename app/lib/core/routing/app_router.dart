@@ -12,6 +12,7 @@ import '../../features/dashboard/student_dashboard.dart';
 import '../../features/dashboard/teacher_dashboard.dart';
 import '../auth/auth_providers.dart';
 import 'adaptive_shell.dart';
+import 'section_provider.dart';
 
 // Role-appropriate destinations. The verbatim three-role allow-list is the only
 // source of role identity; these lists contain no cross-role entry.
@@ -108,12 +109,18 @@ class RoleRouter extends ConsumerWidget {
 
   const RoleRouter({super.key, this.role});
 
-  Widget _destinationFor(String? value) {
+  Widget _destinationFor(WidgetRef ref, String? value) {
+    // UX-only section selection (T-04-04): the index picks a body, never a
+    // privilege. Claims refresh still rebuilds this role branch (D-06).
+    void onSectionChanged(int index) =>
+        ref.read(roleSectionProvider.notifier).state = index;
+
     switch (value) {
       case 'admin':
         return AdaptiveShell(
           title: AdminDashboard.roleLabel,
           destinations: kAdminDestinations,
+          onSectionChanged: onSectionChanged,
           bodyBuilder: (context, multiPane) =>
               AdminDashboard(multiPane: multiPane),
         );
@@ -121,6 +128,7 @@ class RoleRouter extends ConsumerWidget {
         return AdaptiveShell(
           title: TeacherDashboard.roleLabel,
           destinations: kTeacherDestinations,
+          onSectionChanged: onSectionChanged,
           bodyBuilder: (context, multiPane) =>
               TeacherDashboard(multiPane: multiPane),
         );
@@ -128,6 +136,7 @@ class RoleRouter extends ConsumerWidget {
         return AdaptiveShell(
           title: 'Student · $value',
           destinations: kStudentDestinations,
+          onSectionChanged: onSectionChanged,
           bodyBuilder: (context, multiPane) => StudentDashboard(
             // The matching case already identifies this role; `value` stays
             // nullable because the accept-list is matched by equality.
@@ -149,6 +158,6 @@ class RoleRouter extends ConsumerWidget {
     // current role so a forced claims refresh actually swaps the role shell.
     // A nested Navigator caches its initial route via onGenerateRoute and would
     // keep showing the previous role's dashboard after a promotion/demotion.
-    return _destinationFor(resolved);
+    return _destinationFor(ref, resolved);
   }
 }
