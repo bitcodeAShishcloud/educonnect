@@ -25,6 +25,10 @@ None. No new account is required for public Jitsi rooms.
   - Location: Firebase Console → Usage and billing.
   - Confirm the configured spend cap / `maxInstances` guardrail is still in place before a live publish pushes students a meeting-created, meeting-status or exam-published notification. Reminder: a budget alert only notifies; it is not a hard stop.
 
+- [ ] **Product-assignment push fan-out** (service: `firebase`)
+  - Location: Firebase Console → Usage and billing, then the admin Products screen on a real project.
+  - Confirm the Cloud Run spend cap / `maxInstances` guardrail and budget alerts are in place before assigning a product by email to a real student. The server resolves the email to one uid and is the only sender; no email is delivered by this flow.
+
 - [ ] **Six-target build and join matrix** (service: `platform-sdks`)
   - Location: CI or a toolchain-equipped host (Android, iOS, Web, macOS, Windows, Linux)
   - Confirm: each target builds with Flutter 3.50.1; join one room per target and exercise screen share, chat, hand-raise and audio/video.

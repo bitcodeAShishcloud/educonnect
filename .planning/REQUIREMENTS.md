@@ -18,7 +18,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [x] **ADMIN-01**: Admin can create, read, update, and delete teacher and student accounts
 - [x] **ADMIN-02**: Admin can create classes/batches and assign teachers and students to them
-- [ ] **ADMIN-03**: Admin can assign a digital product/course to a student by email, which triggers a push notification to the student (no email sent)
+- [x] **ADMIN-03**: Admin can assign a digital product/course to a student by email, which triggers a push notification to the student (no email sent)
 - [x] **ADMIN-04**: Admin can view a monitoring dashboard with total users, active meetings, and scheduled exams
 
 ### Teaching
@@ -49,7 +49,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **NOTIF-01**: On login the app requests permission, generates an FCM token (VAPID on Web), and appends it to the user's `fcm_tokens` array
 - [x] **NOTIF-02**: On logout the app removes only the current device's token from Firestore
 - [x] **NOTIF-03**: Backend notification service uses `sendEachForMulticast()` and automatically cleans up invalid/expired tokens from Firestore
-- [ ] **NOTIF-04**: Push triggers fire for (1) product assigned, (2) meeting created/started, (3) exam published
+- [x] **NOTIF-04**: Push triggers fire for (1) product assigned, (2) meeting created/started, (3) exam published
 - [x] **NOTIF-05**: Web includes `firebase-messaging-sw.js`, a foreground `onMessage` toast, and a PWA manifest with iOS 16.4+ Add-to-Home-Screen push support
 - [x] **NOTIF-06**: Desktop uses a Firestore-listener + local-notification fallback, with the native-push limitation documented honestly
 
@@ -112,7 +112,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUTH-04 | Phase 3 | Complete |
 | ADMIN-01 | Phase 4 | Complete |
 | ADMIN-02 | Phase 4 | Complete |
-| ADMIN-03 | Phase 4 | Pending |
+| ADMIN-03 | Phase 4 | Complete |
 | ADMIN-04 | Phase 4 | Complete |
 | TEACH-01 | Phase 4 | Complete |
 | TEACH-02 | Phase 4 | Complete |
@@ -131,7 +131,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | NOTIF-01 | Phase 3 | Complete |
 | NOTIF-02 | Phase 3 | Complete |
 | NOTIF-03 | Phase 2 | Complete |
-| NOTIF-04 | Phase 4 | Pending |
+| NOTIF-04 | Phase 4 | Complete |
 | NOTIF-05 | Phase 3 | Complete |
 | NOTIF-06 | Phase 3 | Complete |
 | EXAM-01 | Phase 2 | Complete |

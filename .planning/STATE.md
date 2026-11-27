@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 4
 current_phase_name: Feature Verticals — Live Class, Exams & Admin
 status: executing
-stopped_at: Completed 04-06-PLAN.md
-last_updated: "2026-11-27T09:09:22.828Z"
+stopped_at: Completed 04-04-PLAN.md
+last_updated: "2026-11-27T15:28:10.952Z"
 last_activity: 2026-11-27
 last_activity_desc: Phase 4 execution started
-state_head: 89ff0ba6171dff06583e050cc548a2c748ff6981
+state_head: 54ff8955835ef052b3b4382a4bb80e4055165331
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 23
-  completed_plans: 18
+  completed_plans: 19
   percent: 60
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 ## Current Position
 
 Phase: 4 (Feature Verticals — Live Class, Exams & Admin) — EXECUTING
-Plan: 6 of 10
+Plan: 7 of 10
 Status: Ready to execute
 Last activity: 2026-11-27 — Phase 4 execution started
 
@@ -76,6 +76,7 @@ Progress: [██████░░░░] 60%
 | Phase 04-feature-verticals-live-class-exams-admin P05 | 42 min | 2 tasks | 10 files |
 | Phase 04 P03 | 15min | 2 tasks | 10 files |
 | Phase 4 P06 | 15min | 2 tasks | 9 files |
+| Phase 04-feature-verticals-live-class-exams-admin P04 | 6h 14m | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -155,6 +156,12 @@ Recent decisions affecting current work:
 - [Phase 4]: Start class PATCHes status=ongoing so the meeting-status push fires; the status chip derives from the server value
 - [Phase 4]: projectExamMetadata builds a new field-by-field object so questions and answer keys cannot leak and firestore.rules exams stays deny-all
 - [Phase 4]: listTeacherExams filters by the verified uid unless the actor is an admin, inside the role-guarded teacher router
+- [Phase 04-feature-verticals-live-class-exams-admin]: Product-assign resolves the exact email over users on the server (404 unknown) and ignores a forged body uid/role; no client identity reaches the desktop event
+- [Phase 04-feature-verticals-live-class-exams-admin]: assigned_products is appended by Set union so a repeat assignment never duplicates the entry, while each assignment still sends one push
+- [Phase 04-feature-verticals-live-class-exams-admin]: The assign payload carries only kind; desktop title/body come from the kind and whitelisted fields, never operator text
+- [Phase 04-feature-verticals-live-class-exams-admin]: Unknown event kinds are dropped before the desktop event write, so the four-kind whitelist fails closed on the server as well as the client
+- [Phase 04-feature-verticals-live-class-exams-admin]: Remove product is a PATCH of admin/users/:uid with the reduced assigned_products array; only Confirm uses destructive color
+- [Phase 04-feature-verticals-live-class-exams-admin]: No notification center and no email path were added; presentation stays push/toast plus the existing only-while-open desktop fallback
 
 ### Pending Todos
 
@@ -190,6 +197,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T09:09:10.882Z
-Stopped at: Completed 04-06-PLAN.md
+Last session: 2026-11-27T15:27:44.138Z
+Stopped at: Completed 04-04-PLAN.md
 Resume file: None
