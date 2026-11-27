@@ -2,11 +2,12 @@
 // Adaptive navigation is provided by the shared AdaptiveShell in app_router.dart.
 // The section index is UX-only (T-04-04); every write still verifies ownership
 // from the token in the service. No notification-center surface is introduced
-// (A-UI-NOTIF-CENTER); the Exams section stays a placeholder until Plan 07.
+// (A-UI-NOTIF-CENTER); the Exams section is the answer-free builder/results UI.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/routing/section_provider.dart';
+import '../../features/teacher/exam_builder_screen.dart';
 import '../../features/teacher/meetings_screen.dart';
 import '../../features/teacher/roster_screen.dart';
 import '../../shared/widgets/empty_state.dart';
@@ -32,23 +33,12 @@ class TeacherDashboard extends ConsumerWidget {
 
   Widget _bodyFor(BuildContext context, int section) {
     if (section == kTeacherMeetingsSection) return const MeetingsScreen();
+    if (section == kTeacherExamsSection) return const ExamBuilderScreen();
     if (section == kTeacherClassesSection) return const RosterScreen();
 
-    final index = section >= 0 && section < kTeacherSectionHeadings.length
-        ? section
-        : kTeacherMeetingsSection;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(
-          kTeacherSectionHeadings[index],
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 8),
-        const EmptyState(),
-      ],
-    );
+    // A forged/out-of-range index reveals no privileged surface: fall back to
+    // the first destination rather than rendering an arbitrary section.
+    return const MeetingsScreen();
   }
 
   @override

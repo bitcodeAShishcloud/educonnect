@@ -100,6 +100,13 @@ Future<_ExamStubClient> pumpExams(
   return stub;
 }
 
+Future<void> tapKey(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 Future<void> fillCompleteExam(WidgetTester tester) async {
   await tester.enterText(find.byKey(const Key('exam-title')), 'Algebra MCQ');
   await tester.enterText(find.byKey(const Key('exam-class-id')), 'c1');
@@ -164,8 +171,7 @@ void main() {
     await pumpExams(tester, const ExamBuilderScreen(), client: stub);
     await fillCompleteExam(tester);
 
-    await tester.tap(find.byKey(const Key('create-exam')));
-    await tester.pumpAndSettle();
+    await tapKey(tester, find.byKey(const Key('create-exam')));
 
     final creates = stub.requests
         .where((r) => r.method == 'POST' && r.path == '/api/teacher/exams')
@@ -179,8 +185,7 @@ void main() {
     // The answer-key-bearing response was reduced to the id: no editor remains.
     expect(find.byKey(const Key('answer-0')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('publish-e1')));
-    await tester.pumpAndSettle();
+    await tapKey(tester, find.byKey(const Key('publish-e1')));
     final publishes = stub.requests
         .where(
           (r) =>
@@ -220,8 +225,7 @@ void main() {
     await pumpExams(tester, const ExamBuilderScreen(), client: stub);
     await fillCompleteExam(tester);
 
-    await tester.tap(find.byKey(const Key('create-exam')));
-    await tester.pumpAndSettle();
+    await tapKey(tester, find.byKey(const Key('create-exam')));
 
     expect(find.byType(ErrorBanner), findsOneWidget);
     expect(find.text(kTeacherExamsErrorCopy), findsOneWidget);
@@ -243,13 +247,17 @@ void main() {
     );
     await pumpExams(tester, const ExamBuilderScreen(), client: stub);
     await fillCompleteExam(tester);
-    await tester.tap(find.byKey(const Key('publish-e1')));
-    await tester.pumpAndSettle();
+    await tapKey(tester, find.byKey(const Key('create-exam')));
+    expect(find.byKey(const Key('draft-card')), findsOneWidget);
+
+    await tapKey(tester, find.byKey(const Key('publish-e1')));
 
     expect(find.byType(ErrorBanner), findsOneWidget);
     expect(find.text(kTeacherExamsErrorCopy), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
-    expect(find.byKey(const Key('create-exam')), findsOneWidget);
+    // The draft survives a failed publish; no answer editor is reintroduced.
+    expect(find.byKey(const Key('draft-card')), findsOneWidget);
+    expect(find.byKey(const Key('answer-0')), findsNothing);
   });
 
   testWidgets('teacher dashboard routes the Exams section to the builder',
