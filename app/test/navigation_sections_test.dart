@@ -12,6 +12,7 @@ import 'package:educonnect/core/routing/app_router.dart';
 import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/admin/classes_screen.dart';
+import 'package:educonnect/features/admin/products_screen.dart';
 import 'package:educonnect/features/admin/users_screen.dart';
 import 'package:educonnect/features/dashboard/admin_dashboard.dart';
 import 'package:educonnect/shared/widgets/empty_state.dart';
@@ -288,7 +289,7 @@ void main() {
     }
   });
 
-  testWidgets('Users and Classes render their 04-03 screens; Products keeps the shared EmptyState', (
+  testWidgets('Users, Classes and Products render their real screens', (
     tester,
   ) async {
     await pumpRoleRouter(tester, role: 'admin', width: 599);
@@ -313,8 +314,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(sectionHeading('Products'), findsOneWidget);
-    expect(find.byType(EmptyState), findsOneWidget);
-    expect(find.text(kEmptyStateHeading), findsOneWidget);
+    expect(find.byType(ProductsScreen), findsOneWidget);
+    expect(find.text(kAdminProductsEmptyBody), findsOneWidget);
     expect(find.text('Total users'), findsNothing);
   });
 

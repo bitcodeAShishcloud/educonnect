@@ -31,6 +31,7 @@ const {
   deleteClass,
   patchClassInTransaction,
 } = require('../services/firestoreService');
+const { notifyUser } = require('../services/notificationService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable; membership merges happen in the transaction.
@@ -240,6 +241,46 @@ function createAdminRouter() {
       }
       await deleteClass(req.params.classId);
       res.status(200).json({ class_id: req.params.classId, deleted: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/products/assign — resolve an exact email match on the
+  // server, append the product once, then push through the one notification
+  // service. No email is sent anywhere, and a client-supplied uid/role can
+  // never select the recipient (D-06, T-04-08). Inside this router so the
+  // mount-time requireRole(['admin']) guard applies structurally (A-04).
+  router.post('/products/assign', async (req, res, next) => {
+    try {
+      const { email, product } = req.body ?? {};
+      if (typeof email !== 'string' || email.length === 0) {
+        throw new ApiError('INVALID_EMAIL', 422, 'email is required');
+      }
+      if (typeof product !== 'string' || product.length === 0) {
+        throw new ApiError('INVALID_PRODUCT', 422, 'product is required');
+      }
+
+      // Exact-match lookup over users; an unknown email is a 404 and nothing
+      // is written or sent. The full collection is never returned to a client.
+      const users = await listDocuments('users');
+      const match = users.find((user) => user?.email === email);
+      if (!match) {
+        throw new ApiError('NOT_FOUND', 404, 'user not found');
+      }
+      const uid = match.uid;
+      const current = (await getDocument('users', uid)) ?? {};
+      const existing = Array.isArray(current.assigned_products)
+        ? current.assigned_products
+        : [];
+      const assignedProducts = [...new Set([...existing, product])];
+      await updateDocument('users', uid, { assigned_products: assignedProducts });
+
+      // Only `kind` is copied to the client-readable event; the desktop title
+      // and body are derived from the kind, never from operator text (T-04-09).
+      await notifyUser(uid, { kind: 'product-assigned' });
+
+      res.status(200).json({ uid, product, assigned_products: assignedProducts });
     } catch (err) {
       next(err);
     }

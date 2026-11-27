@@ -181,9 +181,29 @@ async function notifyClass(classId, payload, send) {
   return notify(tokens, payload, send, recipientUids);
 }
 
+// Single resolved recipient for an admin-triggered assignment (04-04, D-07).
+// The uid comes from a server-side email lookup in the admin router — a
+// client-supplied uid is never accepted. The user's current tokens feed the
+// SAME notify() path as the class fan-out, so all four kinds share one
+// whitelist, one sender and one desktop-event writer (A-24). A missing user
+// yields no send and no event rather than a phantom recipient.
+async function notifyUser(uid, payload, send) {
+  if (typeof uid !== 'string' || uid.length === 0) {
+    return [];
+  }
+  const db = firestoreProvider();
+  const snap = await db.collection('users').doc(uid).get();
+  if (!snap.exists) {
+    return [];
+  }
+  const tokens = snap.data()?.fcm_tokens ?? [];
+  return notify(tokens, payload, send, [uid]);
+}
+
 module.exports = {
   notify,
   notifyClass,
+  notifyUser,
   persistDesktopEvent,
   __setMessagingProvider,
   __setFirestoreProvider,

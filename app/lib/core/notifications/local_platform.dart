@@ -30,6 +30,7 @@ bool get desktopFallbackSupported {
 /// The only event kinds the client is allowed to present. Any other kind is
 /// ignored so an injected payload cannot create arbitrary UI (T-03-14).
 const Set<String> knownDesktopEventKinds = <String>{
+  'product-assigned',
   'meeting-created',
   'meeting-status',
   'exam-published',
@@ -160,6 +161,8 @@ class LocalPlatform {
   // whitelist only — never from arbitrary payload text (T-03-14).
   String _titleFor(String kind) {
     switch (kind) {
+      case 'product-assigned':
+        return 'New product assigned';
       case 'meeting-created':
         return 'New live class';
       case 'meeting-status':
@@ -173,6 +176,8 @@ class LocalPlatform {
 
   String _bodyFor(String kind, Map<String, dynamic> data) {
     switch (kind) {
+      case 'product-assigned':
+        return 'A product has been assigned to you. Open EduConnect to view it.';
       case 'meeting-created':
       case 'meeting-status':
         final Object? joinUrl = data['joinUrl'];
