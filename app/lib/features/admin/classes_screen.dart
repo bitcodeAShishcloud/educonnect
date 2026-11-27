@@ -70,6 +70,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   final TextEditingController _batchName = TextEditingController();
   final TextEditingController _teacherId = TextEditingController();
   final TextEditingController _studentIds = TextEditingController();
+  final FocusNode _classIdFocus = FocusNode();
 
   final Map<String, TextEditingController> _rowStudents =
       <String, TextEditingController>{};
@@ -96,6 +97,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     _batchName.dispose();
     _teacherId.dispose();
     _studentIds.dispose();
+    _classIdFocus.dispose();
     for (final controller in _rowStudents.values) {
       controller.dispose();
     }
@@ -246,6 +248,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
             TextField(
               key: const Key('create-class-id'),
               controller: _classId,
+              focusNode: _classIdFocus,
               enabled: !_submitting,
               decoration: const InputDecoration(labelText: 'Class id'),
               onChanged: (value) => setState(() => _formError = null),
@@ -418,7 +421,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
               children: <Widget>[
                 Text(kAdminClassesEmptyBody),
                 TextButton(
-                  onPressed: () {},
+                  onPressed: () => _classIdFocus.requestFocus(),
                   child: const Text('Create Class'),
                 ),
               ],
