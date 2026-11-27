@@ -29,13 +29,12 @@ class _StubClient extends http.BaseClient {
   _StubClient({
     this.postStatus = 200,
     this.postBody = '{}',
-    this.patchStatus = 200,
     this.patchBody = '{}',
   });
 
   final int postStatus;
   final String postBody;
-  final int patchStatus;
+  final int patchStatus = 200;
   final String patchBody;
   final List<_Recorded> requests = <_Recorded>[];
 

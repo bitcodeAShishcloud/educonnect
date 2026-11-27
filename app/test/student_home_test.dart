@@ -5,8 +5,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
-import 'package:educonnect/core/api/api_providers.dart';
-import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/dashboard/student_dashboard.dart';
 import 'package:educonnect/features/student/home_screen.dart';
@@ -17,10 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 class _RecordingClient extends http.BaseClient {
-  _RecordingClient(this.payload, {this.status = 200});
+  _RecordingClient(this.payload);
 
   final String payload;
-  final int status;
+  final int status = 200;
   String? lastPath;
 
   @override
