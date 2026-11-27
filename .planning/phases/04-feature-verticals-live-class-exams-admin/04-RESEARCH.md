@@ -689,19 +689,27 @@ Existing three values are verbatim `[VERIFIED: app/lib/core/notifications/local_
 | A10 | PWA icon binaries will be supplied by a human | Pitfall 9, Environment | Installability and iOS Home-Screen push cannot be verified here |
 | A11 | Widget/facade class names and provider layout are planner-invented | Recommended Structure | Purely internal; no external contract affected |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All six questions were resolved in `04-CONTEXT.md` before planning; none remains open at execution time. Each item keeps its original reasoning and records the resolving decision inline.
 
 1. **Who owns G2/G3/G7/G8/G9 (additive backend + rules work)?** Phase 4's ROADMAP boundary says "feature verticals" while Phase 5 owns "finalized rules".
    - What we know: all five gaps are required by locked Phase 4 requirements; none exists in the backend.
    - What's unclear: whether the user wants Phase 2's contract frozen and these deferred, or accepts additive changes now.
    - Recommendation: Phase 4 owns them behind a `checkpoint:human-verify` before each new route/rule; otherwise descope the affected UI and state it in UAT.
+   - **RESOLVED:** `04-CONTEXT.md` "Research Open Questions (resolved autonomously — technical/scope choices)" item 1 — Phase 4 owns all five additively; no new checkpoint. Landed in PLAN 03 (class routes), 04 (product-assigned push), 06 (teacher metadata route), 08 (student list + draft rules).
 2. **How should `auto_submitted` be represented?** Backend hardcodes `false` `[VERIFIED: examService.js:185]`; UI-SPEC expects an "Auto-submitted" chip `[VERIFIED: 04-UI-SPEC.md:176]`.
    - What we know: the server cannot observe the client timer reaching zero; submissions after the deadline are rejected outright.
    - Recommendation: accept a non-authoritative `autoSubmitted` boolean in the submit body, copy it into the result, and label it "client-reported"; never let it affect marks or window checks.
+   - **RESOLVED:** `04-CONTEXT.md` "Research Open Questions" item 2 — client sends a non-authoritative `autoSubmitted` hint; the server copies it to `auto_submitted` only after validating the time window. Landed in PLAN 08 (server) and PLAN 09 (client).
 3. **Exact fields for the new exam-list projections (G7/G8).** Recommend `examId`, `title`, `classId`, `start_time`, `duration_minutes`, `total_marks`, `status` — no `questions`, no `correct_option_index`. Confirm with the user before writing a route.
+   - **RESOLVED:** `04-CONTEXT.md` "Research Open Questions" item 3 — metadata only (`exam_id`, `class_id`, `title`, `start_time`, `duration`, `total_marks`, `status`), no questions or answer key. Landed in PLAN 06 (teacher) and PLAN 08 (student) as field-by-field projections.
 4. **Hand-raise on mobile.** The 13.3.4 API exposes `openChat`/`sendChatMessage`/`toggleScreenShare` but no raise-hand method `[CITED: https://pub.dev/packages/jitsi_meet_flutter_sdk]`. Recommend VID-01 hand-raise be satisfied by the native meeting UI on mobile and by `toggleRaiseHand` on Web, with the limitation documented.
+   - **RESOLVED:** `04-CONTEXT.md` "Research Open Questions" item 4 — use the Jitsi SDK's native meeting UI where available; otherwise document as best-effort, with no custom native control invented. Landed in PLAN 05.
 5. **Dashboard label mismatch (G4).** Confirm relabeling to "Total …" rather than adding filtered count routes.
+   - **RESOLVED:** `04-CONTEXT.md` "Research Open Questions" item 5 — relabel to "Total users / Total meetings / Total exams" using the existing bounded count endpoint; no new routes. Landed in PLAN 01.
 6. **UI-SPEC checker status.** At research time `04-UI-SPEC.md` was `status: draft` with six pending sign-offs and one unresolved row (no notification center) `[VERIFIED: 04-UI-SPEC.md:1-8,203-213]`; a checker was running in parallel. Planner should re-read it before locking copy.
+   - **RESOLVED:** `04-CONTEXT.md` "Research Open Questions" item 6 — `04-UI-SPEC.md` is verified APPROVED with all 7 dimensions PASS. The remaining unresolved row is surfaced as plan assumption `A-UI-NOTIF-CENTER` in every PLAN (toast-only delivery; NOTF-01 notification center deferred to v2).
 
 ## Environment Availability
 

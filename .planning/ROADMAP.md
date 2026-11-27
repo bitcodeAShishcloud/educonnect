@@ -88,7 +88,36 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   4. A student can open a published exam only within its window, see a countdown driven by a server-time offset that resyncs on reconnect, answer per-student shuffled questions that auto-submit at zero, and see the graded result immediately; the teacher can view all submissions.
   5. All three push triggers — product assigned, meeting created/started, exam published — fire end-to-end to the intended recipients.
 **Research flags**: Highest-priority spike — validate Jitsi Web IFrame + macOS webview + Linux/Windows external embedding, and confirm the public-instance moderator ceiling before promising admit/mute; document fallbacks and best-effort moderation in UI copy. Countdown uses a server-time offset with incremental autosave.
-**Plans**: TBD
+**Plans**: 10 plans (0/10 complete)
+**Wave 1**
+- [ ] 04-01-PLAN.md — API spine, package-legitimacy gate, tracer and admin Overview counts
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 04-02-PLAN.md — Role section navigation through AdaptiveShell
+- [ ] 04-05-PLAN.md — JitsiMeetingRoom platform-strategy facade
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 04-03-PLAN.md — Admin account CRUD and class management
+- [ ] 04-06-PLAN.md — Teacher roster, meetings/Start class and metadata-only exam list route
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 04-04-PLAN.md — Admin product assignment by email and all four push kinds
+- [ ] 04-07-PLAN.md — Teacher exam builder, publish gating and read-only results
+- [ ] 04-08-PLAN.md — Student exam list, server draft autosave route and owner-only rule
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 04-09-PLAN.md — Student home, offset countdown attempt and graded result
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 04-10-PLAN.md — Authorized in-app live-class join and Meetings section
+
+**Wave 1** — 04-01 (blocking package gate + tracer)
+**Wave 2** — 04-02, 04-05 (parallel)
+**Wave 3** — 04-03, 04-06 (parallel)
+**Wave 4** — 04-04, 04-07, 04-08 (parallel)
+**Wave 5** — 04-09
+**Wave 6** — 04-10
+
 **UI hint**: yes
 
 ### Phase 5: Rules Final, Build Docs & Tests
@@ -111,5 +140,5 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 | 1. Project Structure & Firebase Foundation | 4/4 | Complete    | 2026-11-24 |
 | 2. Cloud Functions Backend Contract | 5/5 | Complete | 2026-11-25 |
 | 3. Flutter Core — Auth, Routing & Push Client | 4/4 | Complete    | 2026-11-25 |
-| 4. Feature Verticals — Live Class, Exams & Admin | 0/TBD | Not started | - |
+| 4. Feature Verticals — Live Class, Exams & Admin | 0/10 | Not started | - |
 | 5. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |
