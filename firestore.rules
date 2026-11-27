@@ -1,8 +1,10 @@
 rules_version = '2';
 
-// Phase 1 DRAFT — fail-closed Firestore rules mirroring the five specified collections.
-// NOT final rules: Phase 2 adds the sanitized exam projection and membership logic,
-// and Phase 5 finalizes against real access paths with adversarial emulator tests.
+// Fail-closed Firestore rules mirroring the specified collections. Sensitive
+// collections (exams, meetings, submissions, exam_drafts, notification_events)
+// are Admin-SDK-only: clients reach them through owner-scoped Cloud Function
+// projections. Phase 5 still finalizes teacher roster reads with adversarial
+// emulator tests.
 // The role is read ONLY from request.auth.token.role (a verified Admin SDK claim),
 // never from client-supplied document data. The Admin SDK bypasses rules entirely.
 service cloud.firestore {
@@ -49,10 +51,13 @@ service cloud.firestore {
     }
 
     match /exams/{examId} {
-      allow read: if false;   // correct_option_index is an answer key; never let it reach a
-                              // student token. TODO Phase 2: sanitized projection served by
-                              // a Cloud Function (no exam_keys collection invented in this draft).
-      allow write: if roleIs('admin') || roleIs('teacher');        // TODO Phase 2: server-only publish
+      // correct_option_index is an answer key: never let it reach a student
+      // token. Sanitized metadata is served by Cloud Functions only.
+      allow read: if false;
+      // Create/publish/grading all go through Admin SDK services that check
+      // class ownership and validate the answer key. Direct client writes
+      // could overwrite another teacher's exam or inject a guessable key.
+      allow write: if false;
     }
 
     match /submissions/{submissionId} {
