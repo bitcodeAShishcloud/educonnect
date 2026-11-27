@@ -93,7 +93,33 @@ class ApiClient {
       };
 
   /// GET with a bearer header and no request body.
-  Future<Object?> getJson(String path) async {
+  Future<Object?> getJson(String path) => _send('GET', path);
+
+  /// POST a JSON body through the one authenticated seam.
+  ///
+  /// [allowed] names authority keys this route legitimately forwards as a
+  /// validated *target* (e.g. `role`/`uid` on the admin claims route). The
+  /// caller's own identity still arrives only through the bearer token (D-06).
+  Future<Object?> postJson(
+    String path,
+    Map<String, dynamic> body, {
+    Set<String> allowed = const <String>{},
+  }) async {
+    assertNoAuthorityFields(body, allowed: allowed);
+    return _send('POST', path, body: jsonEncode(body));
+  }
+
+  /// PATCH a whitelisted JSON body. Caller-authority fields are always
+  /// rejected before a request leaves the device (D-06).
+  Future<Object?> patchJson(String path, Map<String, dynamic> body) async {
+    assertNoAuthorityFields(body);
+    return _send('PATCH', path, body: jsonEncode(body));
+  }
+
+  /// DELETE with a bearer header and no request body.
+  Future<Object?> deleteJson(String path) => _send('DELETE', path);
+
+  Future<Object?> _send(String method, String path, {String? body}) async {
     final token = await _getIdToken();
     if (token == null || token.isEmpty) {
       throw const ApiException(
@@ -102,7 +128,25 @@ class ApiClient {
         message: 'Sign in required',
       );
     }
-    return _decode(await _httpClient.get(buildUri(path), headers: _headers(token)));
+    final uri = buildUri(path);
+    final headers = _headers(token);
+    final http.Response response;
+    if (method == 'GET') {
+      response = await _httpClient.get(uri, headers: headers);
+    } else if (method == 'POST') {
+      response = await _httpClient.post(uri, headers: headers, body: body);
+    } else if (method == 'PATCH') {
+      response = await _httpClient.patch(uri, headers: headers, body: body);
+    } else if (method == 'DELETE') {
+      response = await _httpClient.delete(uri, headers: headers);
+    } else {
+      throw ApiException(
+        statusCode: 0,
+        code: 'UNSUPPORTED_METHOD',
+        message: 'Unsupported HTTP method: $method',
+      );
+    }
+    return _decode(response);
   }
 
   Object? _decode(http.Response response) {

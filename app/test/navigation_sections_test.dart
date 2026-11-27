@@ -11,6 +11,7 @@ import 'package:educonnect/core/routing/adaptive_shell.dart';
 import 'package:educonnect/core/routing/app_router.dart';
 import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/admin/users_screen.dart';
 import 'package:educonnect/features/dashboard/admin_dashboard.dart';
 import 'package:educonnect/shared/widgets/empty_state.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -286,12 +287,19 @@ void main() {
     }
   });
 
-  testWidgets('each placeholder destination shows the shared EmptyState', (
+  testWidgets('Users renders its 04-03 screen; remaining placeholders keep the shared EmptyState', (
     tester,
   ) async {
     await pumpRoleRouter(tester, role: 'admin', width: 599);
 
-    for (final label in const <String>['Users', 'Classes', 'Products']) {
+    await tester.tap(
+      find.descendant(of: roleNav(tester), matching: find.text('Users')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(UsersScreen), findsOneWidget);
+    expect(find.text('Total users'), findsNothing);
+
+    for (final label in const <String>['Classes', 'Products']) {
       await tester.tap(
         find.descendant(of: roleNav(tester), matching: find.text(label)),
       );

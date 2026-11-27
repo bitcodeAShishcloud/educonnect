@@ -9,10 +9,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/routing/section_provider.dart';
 import '../../features/admin/overview_screen.dart';
+import '../../features/admin/users_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 
 /// Position of Overview in the verbatim admin destination allow-list.
 const int kAdminOverviewSection = 3;
+
+/// Position of the Users destination (04-03 replaces the Plan 02 placeholder).
+const int kAdminUsersSection = 0;
 
 /// Mirrors the labels of kAdminDestinations in app_router.dart. Kept local to
 /// avoid a circular import: the router already owns this dashboard.
@@ -33,6 +37,7 @@ class AdminDashboard extends ConsumerWidget {
 
   Widget _bodyFor(BuildContext context, int section) {
     if (section == kAdminOverviewSection) return const OverviewScreen();
+    if (section == kAdminUsersSection) return const UsersScreen();
 
     final index = section < 0 || section >= kAdminSectionHeadings.length
         ? 0
