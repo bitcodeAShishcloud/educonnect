@@ -260,7 +260,7 @@ void main() {
   testWidgets('Overview renders the three metric cards at both breakpoints', (
     tester,
   ) async {
-    for (final width in const <double>[599, 1100]) {
+    for (final width in const <double>[599, 600, 840, 1100]) {
       await pumpRoleRouter(tester, role: 'admin', width: width);
 
       await tester.tap(
