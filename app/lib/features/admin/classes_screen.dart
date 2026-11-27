@@ -19,7 +19,34 @@ const String kAdminClassesErrorCopy =
 const String kUnassignedLabel = 'Unassigned';
 const String kInvalidClassIdCopy = 'Enter a valid class id.';
 
-const List<String> kClassTeacherChoices = <String>['t1', 't2', 't3', 't4'];
+/// A real teacher account from GET /api/admin/users (WR-09).
+class AdminTeacherChoice {
+  const AdminTeacherChoice({required this.uid, required this.label});
+
+  final String uid;
+  final String label;
+}
+
+/// Real teacher UIDs/email pairs — never the fictional t1..t4 ids. The list is
+/// admin-role-gated and owner-free; an unavailable list degrades to empty and
+/// the class's own stored teacher_id is shown as a fallback item, so no class
+/// is silently reassigned to a made-up account.
+final FutureProvider<List<AdminTeacherChoice>> adminTeacherChoicesProvider =
+    FutureProvider<List<AdminTeacherChoice>>((ref) async {
+  final body = await ref.watch(apiClientProvider).getJson('admin/users');
+  if (body is! List) return const <AdminTeacherChoice>[];
+  final teachers = <AdminTeacherChoice>[];
+  for (final raw in body.whereType<Map>()) {
+    final data = Map<String, dynamic>.from(raw);
+    if (data['role'] != 'teacher') continue;
+    final uid = (data['uid'] as String?) ?? '';
+    if (uid.isEmpty) continue;
+    final email = (data['email'] as String?) ?? '';
+    teachers.add(AdminTeacherChoice(uid: uid, label: email.isNotEmpty ? email : uid));
+  }
+  teachers.sort((a, b) => a.label.compareTo(b.label));
+  return teachers;
+}, retry: (retryCount, error) => null);
 
 bool _validClassId(String value) {
   final trimmed = value.trim();
@@ -306,13 +333,27 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
       );
 
   Widget _classRow(AdminClass klass) {
-    final teacherValue = kClassTeacherChoices.contains(klass.teacherId)
-        ? klass.teacherId
-        : (klass.teacherId.isEmpty ? kClassTeacherChoices.first : klass.teacherId);
-    final selectedTeacher = _rowTeacher[klass.classId] ?? teacherValue;
-    final displayTeacher = kClassTeacherChoices.contains(selectedTeacher)
-        ? selectedTeacher
-        : kClassTeacherChoices.first;
+    final choices =
+        ref.watch(adminTeacherChoicesProvider).value ?? const <AdminTeacherChoice>[];
+    final selectedTeacher = _rowTeacher[klass.classId] ?? klass.teacherId;
+    final known = choices.any((choice) => choice.uid == selectedTeacher);
+    final items = <DropdownMenuItem<String>>[
+      if (selectedTeacher.isEmpty)
+        const DropdownMenuItem<String>(value: '', child: Text(kUnassignedLabel)),
+      ...choices.map(
+        (choice) => DropdownMenuItem<String>(
+          value: choice.uid,
+          child: Text(choice.label),
+          key: Key('teacher-choice-${choice.uid}'),
+        ),
+      ),
+      // Preserve a stored real UID that is missing from the current user list.
+      if (selectedTeacher.isNotEmpty && !known)
+        DropdownMenuItem<String>(
+          value: selectedTeacher,
+          child: Text(selectedTeacher),
+        ),
+    ];
 
     return Card(
       child: Padding(
@@ -347,10 +388,8 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                 if (klass.teacherId.isEmpty) _unassignedChip(),
                 DropdownButton<String>(
                   key: Key('teacher-${klass.classId}'),
-                  value: displayTeacher,
-                  items: kClassTeacherChoices
-                      .map((id) => DropdownMenuItem<String>(value: id, child: Text(id)))
-                      .toList(),
+                  value: selectedTeacher.isEmpty ? '' : selectedTeacher,
+                  items: items,
                   onChanged: _submitting
                       ? null
                       : (value) => setState(() {
