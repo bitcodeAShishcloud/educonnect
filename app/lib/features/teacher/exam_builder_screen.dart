@@ -13,6 +13,7 @@ import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'results_screen.dart' show ResultsScreen;
 import 'roster_screen.dart' show teacherUidProvider;
 
 const String kTeacherExamsEmptyBody =
@@ -637,6 +638,19 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
               exam.classId,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              key: Key('view-results-${exam.examId}'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ResultsScreen(
+                    examId: exam.examId,
+                    examTitle: exam.title,
+                  ),
+                ),
+              ),
+              child: const Text(kViewResultsLabel),
             ),
           ],
         ),
