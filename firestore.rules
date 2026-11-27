@@ -21,9 +21,6 @@ service cloud.firestore {
     function roleUnchanged() {
       return request.resource.data.role == resource.data.role;
     }
-    function ownsSubmission(doc) {
-      return signedIn() && request.auth.uid == doc.data.student_id;
-    }
 
     match /users/{uid} {
       allow read: if isOwner(uid) || roleIs('admin');             // TODO Phase 5: teacher roster reads
@@ -59,7 +56,10 @@ service cloud.firestore {
     }
 
     match /submissions/{submissionId} {
-      allow read: if ownsSubmission(resource) || roleIs('admin') || roleIs('teacher');
+      // Mirrors the `exams` collection: every submission read goes through the
+      // owner-scoped API route, so a bare role claim cannot enumerate another
+      // teacher's classes or another student's grades (WR-02).
+      allow read: if false;
       // Grading is server-authoritative: the Admin SDK (Cloud Function) is the
       // sole writer. A client must not be able to pre-create a forged
       // marks_obtained and replay it through POST /api/exams/submit, nor patch
