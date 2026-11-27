@@ -73,6 +73,9 @@ Future<_StubClient> pumpTeacher(
   final stub = client ?? _StubClient();
   await tester.pumpWidget(
     ProviderScope(
+      // A fresh container per pump: Riverpod otherwise preserves overrides
+      // from the first scope when the tree shape is unchanged.
+      key: UniqueKey(),
       overrides: [
         apiClientProvider.overrideWithValue(
           ApiClient(
@@ -84,7 +87,7 @@ Future<_StubClient> pumpTeacher(
         teacherUidProvider.overrideWithValue(uid),
         teacherClassesProvider.overrideWithValue(AsyncValue.data(classes)),
         teacherMeetingsProvider.overrideWithValue(AsyncValue.data(meetings)),
-        roleSectionProvider.overrideWithValue(section),
+        roleSectionProvider.overrideWith((ref) => section),
       ],
       child: MaterialApp(
         theme: AppTheme.theme,
@@ -169,7 +172,9 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('meeting-title')), 'Geometry');
     await tester.enterText(find.byKey(const Key('meeting-class-id')), 'c1');
-    await tester.tap(find.widgetWithText(FilledButton, 'Schedule Meeting'));
+    await tester.ensureVisible(find.byKey(const Key('schedule-meeting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('schedule-meeting')));
     await tester.pumpAndSettle();
 
     final posts = stub.requests
@@ -180,7 +185,7 @@ void main() {
     final keys = body.keys.toList()..sort();
     expect(keys, <String>['class_id', 'scheduled_time', 'title']);
     expect(keys.where((k) => k.toLowerCase().contains('room')), isEmpty);
-    expect(find.text('ec-new-room'), findsOneWidget);
+    expect(find.text('Room: ec-new-room'), findsOneWidget);
   });
 
   testWidgets('Start class PATCHes ongoing and renders the live chip',
@@ -223,7 +228,9 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('meeting-title')), 'Draft title');
     await tester.enterText(find.byKey(const Key('meeting-class-id')), 'c1');
-    await tester.tap(find.widgetWithText(FilledButton, 'Schedule Meeting'));
+    await tester.ensureVisible(find.byKey(const Key('schedule-meeting')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('schedule-meeting')));
     await tester.pumpAndSettle();
 
     expect(find.byType(ErrorBanner), findsOneWidget);

@@ -321,14 +321,19 @@ void main() {
   testWidgets('teacher and student dashboards still render their content', (
     tester,
   ) async {
+    // 04-06 replaced the teacher placeholder with the live Meetings surface.
     await pumpRoleRouter(tester, role: 'teacher', width: 599);
     expect(find.text('Teacher'), findsOneWidget);
-    expect(find.byType(EmptyState), findsOneWidget);
-    expect(find.text(kEmptyStateHeading), findsOneWidget);
+    expect(find.text('Meetings'), findsWidgets);
+    expect(
+      find.widgetWithText(FilledButton, 'Schedule Meeting'),
+      findsOneWidget,
+    );
 
     await pumpRoleRouter(tester, role: 'student', width: 599);
     expect(find.text('Student · student'), findsOneWidget);
     expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.text(kEmptyStateHeading), findsOneWidget);
   });
 
   testWidgets('sign-out confirmation never changes the visible section', (
