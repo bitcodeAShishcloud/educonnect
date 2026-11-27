@@ -211,7 +211,14 @@ class ResultsScreen extends ConsumerWidget {
                     ],
                   );
                 }
-                return Column(children: rows.map(_row).toList());
+                return Column(
+                  children: <Widget>[
+                    for (var i = 0; i < rows.length; i++) ...<Widget>[
+                      if (i > 0) const SizedBox(height: 16),
+                      _row(rows[i]),
+                    ],
+                  ],
+                );
               },
             ),
           ],

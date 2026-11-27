@@ -342,7 +342,12 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                 );
               }
               return Column(
-                children: meetings.map(_meetingCard).toList(),
+                children: <Widget>[
+                  for (var i = 0; i < meetings.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(height: 16),
+                    _meetingCard(meetings[i]),
+                  ],
+                ],
               );
             },
           ),

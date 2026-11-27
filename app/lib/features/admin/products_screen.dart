@@ -325,7 +325,12 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
             )
           else
             Column(
-              children: _assignments.map(_assignmentRow).toList(),
+              children: <Widget>[
+                for (var i = 0; i < _assignments.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(height: 16),
+                  _assignmentRow(_assignments[i]),
+                ],
+              ],
             ),
         ],
       ),

@@ -386,10 +386,10 @@ class _HomeSection<T> extends StatelessWidget {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
             )
           else
-            ...items.map((item) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: itemBuilder(item),
-                )),
+            for (var i = 0; i < items.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: 16),
+              itemBuilder(items[i]),
+            ],
           if (footer != null) ...<Widget>[const SizedBox(height: 8), footer!],
         ],
       ),

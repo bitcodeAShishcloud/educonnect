@@ -428,9 +428,12 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
             )
           else
             Column(
-              children: _classes
-                  .map((klass) => _classRow(klass))
-                  .toList(),
+              children: <Widget>[
+                for (var i = 0; i < _classes.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(height: 16),
+                  _classRow(_classes[i]),
+                ],
+              ],
             ),
         ],
       ),

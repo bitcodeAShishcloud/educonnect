@@ -373,11 +373,13 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             ],
           )
         else
-          ListView.builder(
+          ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: _users.length,
             itemBuilder: (context, index) => _userRow(_users[index]),
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: 16),
           ),
       ],
       ),

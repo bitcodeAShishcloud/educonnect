@@ -113,7 +113,10 @@ class RosterScreen extends ConsumerWidget {
           children: <Widget>[
             Text('Classes', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 16),
-            ...owned.map(_classCard),
+            for (var i = 0; i < owned.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: 16),
+              _classCard(owned[i]),
+            ],
           ],
         );
       },

@@ -707,7 +707,14 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
                   style: Theme.of(context).textTheme.bodyMedium,
                 );
               }
-              return Column(children: stored.map(_examRow).toList());
+              return Column(
+                children: <Widget>[
+                  for (var i = 0; i < stored.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(height: 16),
+                    _examRow(stored[i]),
+                  ],
+                ],
+              );
             },
           ),
         ],
