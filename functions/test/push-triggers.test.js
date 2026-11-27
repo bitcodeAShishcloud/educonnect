@@ -14,11 +14,25 @@ const {
   __resetFirestoreProvider: resetRouteFirestoreProvider,
 } = require('../src/services/firestoreService');
 const {
+  notifyClass,
+  notify,
   __setFirestoreProvider: setNotifyFirestoreProvider,
   __setMessagingProvider: setMessagingProvider,
   __resetProviders: resetNotifyProviders,
   EVENT_FIELD_WHITELIST,
+  EVENT_KIND_WHITELIST,
 } = require('../src/services/notificationService');
+const {
+  createMeeting,
+  setStatus,
+  __setFirestoreProvider: setMeetingFirestoreProvider,
+  __resetProviders: resetMeetingProviders,
+} = require('../src/services/meetingService');
+const {
+  publishExam,
+  __setFirestoreProvider: setExamFirestoreProvider,
+  __resetProviders: resetExamProviders,
+} = require('../src/services/examService');
 
 function fakeFirestore(initial = {}) {
   const store = structuredClone(initial);
@@ -272,4 +286,214 @@ test('every desktop kind stays inside EVENT_FIELD_WHITELIST', () => {
   }
   assert.ok(!EVENT_FIELD_WHITELIST.includes('answer_key'));
   assert.ok(!EVENT_FIELD_WHITELIST.includes('correct_option_index'));
+});
+
+// --- Task 2: one contract for all four kinds -------------------------------
+
+function makeFullFake(initial = {}) {
+  const store = structuredClone(initial);
+  const sendCalls = [];
+  const eventWrites = [];
+  let eventCounter = 0;
+
+  function snapshot(name, id) {
+    const data = store[name]?.[id];
+    return {
+      exists: data !== undefined,
+      data: () => (data === undefined ? undefined : { ...data }),
+    };
+  }
+
+  function docRef(name, id) {
+    return {
+      _name: name,
+      _id: id,
+      async get() {
+        return snapshot(name, id);
+      },
+      async set(data) {
+        store[name] = store[name] || {};
+        store[name][id] = { ...data };
+      },
+      async update(patch) {
+        if (!store[name]?.[id]) throw new Error(`missing ${name}/${id}`);
+        Object.assign(store[name][id], patch);
+      },
+    };
+  }
+
+  const db = {
+    collection(name) {
+      if (name === 'notification_events') {
+        return {
+          doc() {
+            const id = `event-${String(++eventCounter).padStart(3, '0')}`;
+            return {
+              id,
+              async set(data) {
+                eventWrites.push({ id, data });
+              },
+            };
+          },
+        };
+      }
+      return {
+        doc: (id) => docRef(name, id),
+        orderBy() {
+          return {
+            async get() {
+              const docs = Object.entries(store[name] || {}).map(([id, data]) => ({
+                id,
+                data: () => ({ ...data }),
+              }));
+              return { docs };
+            },
+          };
+        },
+        where(field, op, value) {
+          if (name === 'users' && field === 'fcm_tokens') {
+            return {
+              async get() {
+                const docs = [];
+                for (const [id, user] of Object.entries(store.users || {})) {
+                  if ((user.fcm_tokens ?? []).includes(value)) {
+                    docs.push({ id, ref: docRef('users', id) });
+                  }
+                }
+                return { docs };
+              },
+            };
+          }
+          return { async get() { return { docs: [] }; } };
+        },
+      };
+    },
+    async runTransaction(fn) {
+      const tx = {
+        async get(ref) {
+          return snapshot(ref._name, ref._id);
+        },
+        update(ref, data) {
+          if (!store[ref._name]?.[ref._id]) throw new Error('missing document');
+          Object.assign(store[ref._name][ref._id], data);
+        },
+        set(ref, data) {
+          store[ref._name] = store[ref._name] || {};
+          store[ref._name][ref._id] = { ...data };
+        },
+      };
+      return fn(tx);
+    },
+  };
+
+  const send = async (message) => {
+    sendCalls.push(message);
+    return { responses: message.tokens.map(() => ({ success: true })) };
+  };
+
+  return { db, store, sendCalls, eventWrites, send };
+}
+
+function withAllProviders(fake, fn) {
+  setRouteFirestoreProvider(() => fake.db);
+  setNotifyFirestoreProvider(() => fake.db);
+  setMeetingFirestoreProvider(() => fake.db);
+  setExamFirestoreProvider(() => fake.db);
+  setMessagingProvider(() => ({ sendEachForMulticast: fake.send }));
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      resetRouteFirestoreProvider();
+      resetNotifyProviders();
+      resetMeetingProviders();
+      resetExamProviders();
+    });
+}
+
+function seededFullState() {
+  return {
+    users: {
+      'student-1': {
+        uid: 'student-1',
+        email: 'ada@example.test',
+        role: 'student',
+        fcm_tokens: ['tok-1'],
+        assigned_products: [],
+      },
+    },
+    classes: {
+      'class-1': {
+        class_id: 'class-1',
+        teacher_id: 'teacher-1',
+        student_ids: ['student-1'],
+      },
+    },
+    meetings: {},
+    exams: {},
+  };
+}
+
+test('one suite proves all four desktop kinds share the field whitelist and exact recipients', async () => {
+  const fake = makeFullFake(seededFullState());
+  await withAllProviders(fake, async () => {
+    const notifier = (classId, payload) => notifyClass(classId, payload, fake.send);
+
+    await withServer(async (base) => {
+      const res = await request(base, 'POST', '/admin/products/assign', 'admin-token', {
+        email: 'ada@example.test',
+        product: 'Algebra Course',
+      });
+      assert.equal(res.status, 200);
+    });
+
+    await createMeeting(
+      'teacher-1',
+      { class_id: 'class-1', title: 'Live class', scheduled_time: Date.now() },
+      notifier
+    );
+    const meetingId = Object.keys(fake.store.meetings)[0];
+    await setStatus(meetingId, 'ongoing', notifier);
+
+    await fake.db.collection('exams').doc('exam-1').set({
+      exam_id: 'exam-1',
+      class_id: 'class-1',
+      teacher_id: 'teacher-1',
+      status: 'draft',
+    });
+    await publishExam('exam-1', notifier, { uid: 'teacher-1', role: 'teacher' });
+
+    assert.deepEqual(
+      fake.eventWrites.map((write) => write.data.kind).sort(),
+      ['exam-published', 'meeting-created', 'meeting-status', 'product-assigned']
+    );
+    for (const write of fake.eventWrites) {
+      assert.deepEqual(write.data.recipient_uids, ['student-1']);
+      const leaked = Object.keys(write.data).filter(
+        (key) =>
+          key !== 'recipient_uids' &&
+          key !== 'created_at' &&
+          !EVENT_FIELD_WHITELIST.includes(key)
+      );
+      assert.deepEqual(leaked, [], `kind ${write.data.kind} leaked fields: ${leaked}`);
+    }
+    assert.equal(fake.sendCalls.length, 4, 'one FCM payload per kind');
+  });
+});
+
+test('an unknown event kind is not persisted to the client-readable collection', async () => {
+  const fake = makeFullFake(seededFullState());
+  await withAllProviders(fake, async () => {
+    await notify(
+      ['tok-1'],
+      { kind: 'mystery-kind', classId: 'class-1', answer_key: 'leak' },
+      fake.send,
+      ['student-1']
+    );
+    assert.equal(
+      fake.eventWrites.length,
+      0,
+      'only the four whitelisted kinds may create a desktop event'
+    );
+    assert.equal(fake.sendCalls.length, 1, 'FCM delivery is unchanged');
+  });
 });
