@@ -337,7 +337,16 @@ void main() {
     expect(find.text('Student · student'), findsOneWidget);
     expect(find.byType(StudentHomeScreen), findsOneWidget);
     expect(find.text(kStudentClassesHeading), findsWidgets);
-    expect(find.text(kStudentExamsHeading), findsOneWidget);
+    // 04-10: the Meetings destination now also reaches the home surface, so
+    // scope the Exams heading to that surface — the nav destination also
+    // carries the same label.
+    expect(
+      find.descendant(
+        of: find.byType(StudentHomeScreen),
+        matching: find.text(kStudentExamsHeading),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('sign-out confirmation never changes the visible section', (

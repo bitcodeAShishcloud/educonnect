@@ -248,7 +248,7 @@ void main() {
     final widget = StudentDashboard.buildMeetingScreen('m3', api);
 
     expect(widget, isA<MeetingScreen>());
-    expect((widget as MeetingScreen).meetingId, 'm3');
+    expect(widget.meetingId, 'm3');
     expect(widget.apiClient, same(api));
   });
 
@@ -292,13 +292,11 @@ class _DashboardSource implements StudentHomeSource {
   _DashboardSource({
     this.classes = const <StudentClassInfo>[],
     this.meetings = const <StudentMeetingInfo>[],
-    this.products = const <StudentProductInfo>[],
     this.exams = const <StudentExamInfo>[],
   });
 
   final List<StudentClassInfo> classes;
   final List<StudentMeetingInfo> meetings;
-  final List<StudentProductInfo> products;
   final List<StudentExamInfo> exams;
 
   @override
@@ -308,7 +306,8 @@ class _DashboardSource implements StudentHomeSource {
   Future<List<StudentMeetingInfo>> readMeetings(String uid) async => meetings;
 
   @override
-  Future<List<StudentProductInfo>> readProducts(String uid) async => products;
+  Future<List<StudentProductInfo>> readProducts(String uid) async =>
+      const <StudentProductInfo>[];
 
   @override
   Future<List<StudentExamInfo>> readExams() async => exams;

@@ -261,9 +261,11 @@ void main() {
     expect(find.textContaining('correct'), findsNothing);
   });
 
-  testWidgets('dashboard routes Classes and Exams home, leaves Meetings alone',
+  testWidgets('dashboard routes every student section to the home surface',
       (tester) async {
-    for (final section in <int>[0, 2]) {
+    // 04-10 replaced the Meetings placeholder with the Join Class CTA, so all
+    // three destinations now reach the one home surface.
+    for (final section in <int>[0, 1, 2]) {
       await pumpHome(
         tester,
         child: StudentDashboard(sectionOverride: section),
@@ -271,12 +273,5 @@ void main() {
       expect(find.byType(StudentHomeScreen), findsOneWidget,
           reason: 'section $section must reach the home surface');
     }
-
-    await pumpHome(
-      tester,
-      child: const StudentDashboard(sectionOverride: 1),
-    );
-    expect(find.byType(StudentHomeScreen), findsNothing);
-    expect(find.byKey(const Key('student-meetings-placeholder')), findsOneWidget);
   });
 }

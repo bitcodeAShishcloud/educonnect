@@ -4,9 +4,10 @@
 // route of Plan 08. Every field is whitelisted into a small model: no exam
 // questions, marks key or answer-key field ever reaches client state.
 //
-// Meetings keeps its placeholder Join Class CTA until Plan 10 replaces it with
-// the authorized in-app Jitsi join (D-03). No notification-center surface is
-// introduced here (A-UI-NOTIF-CENTER); push/toast stays in the dashboard.
+// Meetings rows carry the Join Class CTA that opens the Plan 10 authorized
+// in-app Jitsi join with the server-generated room secret (D-03). No
+// notification-center surface is introduced here (A-UI-NOTIF-CENTER);
+// push/toast stays in the dashboard.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -248,12 +249,19 @@ final FutureProvider<List<StudentExamInfo>> studentExamsProvider =
   return ref.watch(studentHomeSourceProvider).readExams();
 });
 
-/// One home surface with four independently recoverable sections. [onStartExam]
-/// is injected so the surface stays testable without a router or credentials.
+/// One home surface with four independently recoverable sections. Both
+/// navigation callbacks are injected so the surface stays testable without a
+/// router or credentials. [onJoinMeeting] receives only the meeting id; the
+/// room secret is fetched server-side by the meeting screen it opens (D-06).
 class StudentHomeScreen extends ConsumerWidget {
-  const StudentHomeScreen({super.key, this.onStartExam});
+  const StudentHomeScreen({
+    super.key,
+    this.onStartExam,
+    this.onJoinMeeting,
+  });
 
   final ValueChanged<String>? onStartExam;
+  final ValueChanged<String>? onJoinMeeting;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -290,12 +298,12 @@ class StudentHomeScreen extends ConsumerWidget {
           itemBuilder: (item) => _Row(
             title: item.title,
             subtitle: 'Status: ${item.status}',
-          ),
-          footer: FilledButton(
-            key: const Key('meetings-join-placeholder'),
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () {},
-            child: const Text(kJoinClassLabel),
+            trailing: FilledButton(
+              key: Key('join-meeting-${item.id}'),
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => onJoinMeeting?.call(item.id),
+              child: const Text(kJoinClassLabel),
+            ),
           ),
         ),
         _HomeSection<List<StudentProductInfo>>(

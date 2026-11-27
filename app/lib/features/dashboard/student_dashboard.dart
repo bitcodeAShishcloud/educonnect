@@ -8,6 +8,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api/api_client.dart';
+import '../../core/api/api_providers.dart';
 import '../../core/auth/auth_providers.dart';
 import '../../core/notifications/foreground_toast.dart';
 import '../../core/notifications/notification_service.dart';
@@ -15,6 +17,7 @@ import '../../core/routing/section_provider.dart';
 import '../../features/auth/enable_notifications_button.dart';
 import '../../features/student/exam_attempt_screen.dart';
 import '../../features/student/home_screen.dart';
+import '../../features/student/meeting_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/permission_note.dart';
 
@@ -22,6 +25,10 @@ import '../../shared/widgets/permission_note.dart';
 const int kStudentClassesSection = 0;
 const int kStudentMeetingsSection = 1;
 const int kStudentExamsSection = 2;
+
+/// Test seam for the destination pushed by the Meetings Join Class CTA.
+/// Production uses [StudentDashboard.buildMeetingScreen].
+typedef MeetingScreenBuilder = Widget Function(String meetingId);
 
 class StudentDashboard extends ConsumerStatefulWidget {
   /// The role decoded from the signed claim. Display/accessibility only — never
@@ -31,6 +38,7 @@ class StudentDashboard extends ConsumerStatefulWidget {
     this.role = 'student',
     this.multiPane = false,
     this.sectionOverride,
+    this.meetingScreenBuilder,
   });
 
   final String role;
@@ -42,6 +50,15 @@ class StudentDashboard extends ConsumerStatefulWidget {
   /// provider written by AdaptiveShell; no authority is derived from either.
   final int? sectionOverride;
 
+  /// Test-only seam; the default target is the authorized [MeetingScreen].
+  final MeetingScreenBuilder? meetingScreenBuilder;
+
+  /// The one production navigation target: only the meeting id crosses into
+  /// the screen; the room secret is fetched server-side from the join route.
+  static MeetingScreen buildMeetingScreen(String meetingId, ApiClient apiClient) {
+    return MeetingScreen(meetingId: meetingId, apiClient: apiClient);
+  }
+
   @override
   ConsumerState<StudentDashboard> createState() => _StudentDashboardState();
 }
@@ -50,22 +67,29 @@ class _StudentDashboardState extends ConsumerState<StudentDashboard> {
   /// null = no attempt yet; true = token registered; false = denied/unavailable.
   bool? _permissionGranted;
 
-  /// Classes and Exams reach the one home surface; Meetings stays the Plan 10
-  /// placeholder. Out-of-range indices fall back to the first destination so a
-  /// forged index reveals no privileged surface (T-04-04).
+  /// Every valid student destination reaches the one home surface. The
+  /// Meetings section now owns the Join Class CTA; out-of-range indices fall
+  /// back to the first destination so a forged index reveals no privileged
+  /// surface (T-04-04). Navigation passes only an id — the room secret is
+  /// fetched by the meeting screen through the server join route (D-06).
   Widget _bodyFor(BuildContext context, int section) {
-    if (section == kStudentMeetingsSection) {
-      return const KeyedSubtree(
-        key: Key('student-meetings-placeholder'),
-        child: EmptyState(),
-      );
+    if (section < kStudentClassesSection ||
+        section > kStudentExamsSection) {
+      section = kStudentClassesSection;
     }
-    // Both Classes and Exams reach the home surface. Starting an exam pushes
-    // the attempt with only the examId; identity stays in the signed token.
+    final apiClient = ref.read(apiClientProvider);
+    final builder = widget.meetingScreenBuilder ??
+        (String meetingId) =>
+            StudentDashboard.buildMeetingScreen(meetingId, apiClient);
     return StudentHomeScreen(
       onStartExam: (examId) => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ExamAttemptScreen(examId: examId),
+        ),
+      ),
+      onJoinMeeting: (meetingId) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => builder(meetingId),
         ),
       ),
     );
