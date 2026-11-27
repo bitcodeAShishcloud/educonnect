@@ -10,7 +10,12 @@
 
 const express = require('express');
 const { createMeeting, setStatus } = require('../services/meetingService');
-const { createExam, publishExam, listSubmissions } = require('../services/examService');
+const {
+  createExam,
+  publishExam,
+  listSubmissions,
+  listTeacherExams,
+} = require('../services/examService');
 
 function createTeacherRouter() {
   const router = express.Router();
@@ -33,6 +38,17 @@ function createTeacherRouter() {
       const status = req.body?.status;
       const result = await setStatus(req.params.meetingId, status, undefined, req.user);
       res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/teacher/exams — metadata-only reload after a restart. Additive
+  // route inside this router so the mount-time requireRole guard applies; the
+  // projection and ownership filter live in examService (D-06, T-04-14).
+  router.get('/exams', async (req, res, next) => {
+    try {
+      res.status(200).json(await listTeacherExams(req.user));
     } catch (err) {
       next(err);
     }

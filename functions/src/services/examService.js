@@ -94,6 +94,41 @@ function projectExam(exam) {
   };
 }
 
+// Metadata-only projection for listing routes (G7/G8, T-04-14). A NEW object
+// is built field by field: the stored exam is never spread, so `questions`,
+// correct_option_index, answer keys and unknown fields cannot cross the
+// boundary even if a document is later given extra fields.
+function projectExamMetadata(exam) {
+  return {
+    examId: exam.exam_id,
+    classId: exam.class_id,
+    title: exam.title,
+    start_time: toMillis(exam.start_time),
+    duration_minutes: exam.duration_minutes,
+    total_marks: exam.total_marks,
+    status: exam.status,
+  };
+}
+
+// List exams for the calling teacher (or every exam for an admin). The uid and
+// role come ONLY from req.user — the verified token — never from a query or
+// body field (T-04-11, D-06). Ordered-list style matches firestoreService;
+// firestore.rules stays deny-all on exams because this is an Admin SDK read.
+async function listTeacherExams(actor) {
+  const isAdmin = Boolean(actor && actor.role === 'admin');
+  if (!isAdmin && (!actor || actor.role !== 'teacher' || !actor.uid)) {
+    throw new ApiError('FORBIDDEN', 403, 'only teachers and admins may list exams');
+  }
+
+  const db = firestoreProvider();
+  let query = db.collection('exams');
+  if (!isAdmin) {
+    query = query.where('teacher_id', '==', actor.uid);
+  }
+  const snap = await query.orderBy('start_time', 'desc').get();
+  return snap.docs.map((doc) => projectExamMetadata(doc.data()));
+}
+
 // Read an exam on behalf of an enrolled student. Authorization order:
 // exam exists + published -> caller is in class.student_ids -> server clock is
 // at or after start_time. A draft exam is reported as not found so its
@@ -360,6 +395,8 @@ async function listSubmissions(examId, actor) {
 
 module.exports = {
   projectExam,
+  projectExamMetadata,
+  listTeacherExams,
   getExamForStudent,
   submitExam,
   createExam,
