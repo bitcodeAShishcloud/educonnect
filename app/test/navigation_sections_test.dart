@@ -1,12 +1,75 @@
 // 04-02 navigation sections: the role-section selection seam and its rendering.
 // No Firebase, network or credentials are involved - only the shell callback,
 // the section provider and the three dashboard bodies.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:educonnect/core/api/api_client.dart';
+import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/auth/auth_providers.dart';
 import 'package:educonnect/core/routing/adaptive_shell.dart';
+import 'package:educonnect/core/routing/app_router.dart';
 import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/dashboard/admin_dashboard.dart';
+import 'package:educonnect/shared/widgets/empty_state.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+class _StubClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    return http.StreamedResponse(
+      Stream<List<int>>.fromIterable(<List<int>>[
+        utf8.encode('{"users":12,"meetings":0,"exams":7}'),
+      ]),
+      200,
+      request: request,
+    );
+  }
+}
+
+Future<void> pumpRoleRouter(
+  WidgetTester tester, {
+  required String role,
+  double width = 599,
+}) async {
+  tester.view.physicalSize = Size(width, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final apiClient = ApiClient(
+    baseUrl: 'http://localhost:5001',
+    httpClient: _StubClient(),
+    getIdToken: () async => 'test-token',
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(apiClient),
+        authStateProvider.overrideWith((ref) => Stream<User?>.value(null)),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.theme,
+        home: RoleRouter(role: role),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder roleNav(WidgetTester tester) => find.byType(
+  tester.view.physicalSize.width < kCompactBreakpoint
+      ? NavigationBar
+      : NavigationRail,
+);
+
+Finder sectionHeading(String label) => find.descendant(
+  of: find.byType(AdminDashboard),
+  matching: find.text(label),
+);
 
 void main() {
   const List<AdaptiveDestination> demoDestinations = <AdaptiveDestination>[
@@ -192,5 +255,87 @@ void main() {
       find.byType(NavigationRailTheme),
     );
     expect(railTheme.data.indicatorColor, AppTheme.accent);
+  });
+
+  testWidgets('Overview renders the three metric cards at both breakpoints', (
+    tester,
+  ) async {
+    for (final width in const <double>[599, 1100]) {
+      await pumpRoleRouter(tester, role: 'admin', width: width);
+
+      await tester.tap(
+        find.descendant(
+          of: roleNav(tester),
+          matching: find.text('Overview'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total users'), findsOneWidget, reason: '$width');
+      expect(find.text('Total meetings'), findsOneWidget, reason: '$width');
+      expect(find.text('Total exams'), findsOneWidget, reason: '$width');
+      expect(find.text('12'), findsOneWidget, reason: '$width');
+      expect(find.text('0'), findsOneWidget, reason: '$width');
+      expect(find.text('7'), findsOneWidget, reason: '$width');
+      expect(
+        ProviderScope.containerOf(tester.element(find.byType(ProviderScope)))
+            .read(roleSectionProvider),
+        3,
+        reason: 'the destination wrote the provider at $width',
+      );
+    }
+  });
+
+  testWidgets('each placeholder destination shows the shared EmptyState', (
+    tester,
+  ) async {
+    await pumpRoleRouter(tester, role: 'admin', width: 599);
+
+    for (final label in const <String>['Users', 'Classes', 'Products']) {
+      await tester.tap(
+        find.descendant(of: roleNav(tester), matching: find.text(label)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(sectionHeading(label), findsOneWidget, reason: label);
+      expect(find.byType(EmptyState), findsOneWidget, reason: label);
+      expect(find.text(kEmptyStateHeading), findsOneWidget, reason: label);
+      expect(find.text('Total users'), findsNothing, reason: label);
+    }
+  });
+
+  testWidgets('teacher and student dashboards still render their content', (
+    tester,
+  ) async {
+    await pumpRoleRouter(tester, role: 'teacher', width: 599);
+    expect(find.text('Teacher'), findsOneWidget);
+    expect(find.byType(EmptyState), findsOneWidget);
+    expect(find.text(kEmptyStateHeading), findsOneWidget);
+
+    await pumpRoleRouter(tester, role: 'student', width: 599);
+    expect(find.text('Student · student'), findsOneWidget);
+    expect(find.byType(EmptyState), findsOneWidget);
+  });
+
+  testWidgets('sign-out confirmation never changes the visible section', (
+    tester,
+  ) async {
+    await pumpRoleRouter(tester, role: 'admin', width: 599);
+    await tester.tap(
+      find.descendant(of: roleNav(tester), matching: find.text('Overview')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Total users'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(of: roleNav(tester), matching: find.byIcon(Icons.logout)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(kSignOutConfirmationCopy), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total users'), findsOneWidget);
+    expect(find.byType(EmptyState), findsNothing);
   });
 }
