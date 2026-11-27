@@ -60,6 +60,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // exam_drafts: server-written autosave (D-01, 04-08). The Admin SDK is the
+    // sole writer; a signed-in student may read only their own draft, keyed by
+    // examId_uid. There is no client write path and no catch-all match.
+    match /exam_drafts/{draftId} {
+      allow read: if isOwner(resource.data.student_id);
+      allow write: if false;   // server-only: POST /api/exams/draft writes via Admin SDK
+    }
+
     // notification_events: server-written delivery events (NOTIF-06, D-07).
     // The Admin SDK writes one notification_events doc per class fan-out; a
     // signed-in recipient may read only an event that names their UID. There is
