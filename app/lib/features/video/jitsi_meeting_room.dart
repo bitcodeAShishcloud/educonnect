@@ -10,8 +10,11 @@ import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'jitsi_external_platform.dart'
+    show JitsiExternalPlatform, JitsiUrlLauncher, defaultJitsiUrlLauncher;
 import 'jitsi_iframe_platform.dart';
 import 'jitsi_native_platform.dart';
+import 'jitsi_webview_platform.dart' show JitsiWebviewPlatform;
 export 'jitsi_iframe_platform.dart'
     show
         JitsiIframeController,
@@ -62,6 +65,7 @@ class JitsiMeetingRoom extends StatelessWidget {
     this.nativeJoin,
     this.onCommand,
     this.onOpenInBrowser,
+    this.urlLauncher,
   });
 
   /// Server-generated bearer secret. Never logged, cached or constructed here.
@@ -80,6 +84,7 @@ class JitsiMeetingRoom extends StatelessWidget {
   final JitsiNativeJoin? nativeJoin;
   final void Function(String command)? onCommand;
   final VoidCallback? onOpenInBrowser;
+  final JitsiUrlLauncher? urlLauncher;
 
   @override
   Widget build(BuildContext context) {
@@ -117,43 +122,19 @@ class JitsiMeetingRoom extends StatelessWidget {
           isTeacher: isTeacher,
           join: nativeJoin ?? joinJitsiNative,
         );
-      // Task 2 replaces these two branches with the webview and external
-      // launch strategies. Until then they show the honest platform-limit
-      // copy and recovery action rather than a blank container.
       case JitsiPlatformStrategy.webview:
+        return JitsiWebviewPlatform(
+          roomName: roomName,
+          joinUrl: joinUrl,
+          launcher: urlLauncher ?? defaultJitsiUrlLauncher,
+        );
       case JitsiPlatformStrategy.external:
-        return _OpenInBrowserNotice(
-          copy: kJitsiUnsupportedPlatformCopy,
-          onOpen: onOpenInBrowser ?? () {},
+        return JitsiExternalPlatform(
+          roomName: roomName,
+          joinUrl: joinUrl,
+          launcher: urlLauncher ?? defaultJitsiUrlLauncher,
         );
     }
-  }
-}
-
-class _OpenInBrowserNotice extends StatelessWidget {
-  const _OpenInBrowserNotice({required this.copy, required this.onOpen});
-
-  final String copy;
-  final VoidCallback onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(copy, textAlign: TextAlign.center),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: onOpen,
-              child: const Text(kOpenInBrowserLabel),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
