@@ -17,7 +17,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 - [x] **Phase 1: Project Structure & Firebase Foundation** - `/app` Flutter + `/functions` Node.js scaffold, Firebase setup steps, rules draft, VAPID/service-account handling, custom-claims script, Blaze guardrails (completed 2026-11-24)
 - [x] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic (completed 2026-11-25)
 - [x] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest (completed 2026-11-25)
-- [ ] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers
+- [x] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers (completed 2026-11-28)
 - [ ] **Phase 5: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets
 
 ## Phase Details
@@ -88,7 +88,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   4. A student can open a published exam only within its window, see a countdown driven by a server-time offset that resyncs on reconnect, answer per-student shuffled questions that auto-submit at zero, and see the graded result immediately; the teacher can view all submissions.
   5. All three push triggers — product assigned, meeting created/started, exam published — fire end-to-end to the intended recipients.
 **Research flags**: Highest-priority spike — validate Jitsi Web IFrame + macOS webview + Linux/Windows external embedding, and confirm the public-instance moderator ceiling before promising admit/mute; document fallbacks and best-effort moderation in UI copy. Countdown uses a server-time offset with incremental autosave.
-**Plans**: 10/10 plans executed (0/10 complete)
+**Plans**: 10/10 plans complete (0/10 complete)
 **Wave 1**
 - [x] 04-01-PLAN.md — API spine, package-legitimacy gate, tracer and admin Overview counts
 
@@ -140,5 +140,5 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 | 1. Project Structure & Firebase Foundation | 4/4 | Complete    | 2026-11-24 |
 | 2. Cloud Functions Backend Contract | 5/5 | Complete | 2026-11-25 |
 | 3. Flutter Core — Auth, Routing & Push Client | 4/4 | Complete    | 2026-11-25 |
-| 4. Feature Verticals — Live Class, Exams & Admin | 10/10 | In Progress | - |
+| 4. Feature Verticals — Live Class, Exams & Admin | 10/10 | Complete    | 2026-11-28 |
 | 5. Rules Final, Build Docs & Tests | 0/TBD | Not started | - |

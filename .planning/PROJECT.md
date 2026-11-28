@@ -17,6 +17,7 @@ A teacher can run a live class and an exam for their students, and every student
 - ✓ Complete server-authoritative HTTPS contract: RBAC middleware, claims, Admin/Teacher/Student/Meetings/Exams routes, FCM service, sanitized exams and server-time grading — Phase 2
 - ✓ Server-generated unguessable Jitsi room names with no client-controlled room field — Phase 2
 - ✓ Flutter client core: sign-in, role routing, three adaptive dashboards, FCM token lifecycle, PWA/SW, desktop fallback and claims refresh — Phase 3
+- ✓ Full role feature verticals: admin CRUD/classes/products/monitoring, teacher meetings/exams/results, student home/live join/timed exam/result, fail-closed rules and all three push triggers — Phase 4
 
 ### Active
 
@@ -141,4 +142,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-25 after Phase 3*
+*Last updated: 2026-11-28 after Phase 4*
