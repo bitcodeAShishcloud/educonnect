@@ -117,3 +117,25 @@ test('the draft rule keeps every existing guard and the fail-closed default inta
   // No new composite index is required: the client reads a draft by document
   // id examId_uid, not by an arrayContains + orderBy query.
 });
+
+// --- 05-01 Task 3: finalized membership-scoped classes reads ----------------
+
+test('classes reads are scoped by teacher_id and student_ids, never sign-in alone', () => {
+  const classes = effectiveCollectionBlock('classes');
+  const readCondition = classes.match(/allow read:\s*if([\s\S]*?);/);
+  assert.ok(readCondition, 'classes must declare a read rule');
+  assert.match(readCondition[1], /teacher_id/);
+  assert.match(readCondition[1], /student_ids/);
+  // The roster read must not be granted on authentication alone.
+  assert.doesNotMatch(classes, /allow read:\s*if signedIn\(\)\s*;/);
+  // Writes stay Admin-SDK-only; no per-method client write path may reopen.
+  assert.match(classes, /allow write:\s*if roleIs\('admin'\)\s*;/);
+  assert.doesNotMatch(classes, /allow\s+(?:create|update|delete)\s*:/);
+});
+
+test('no unresolved rule marker comment remains in firestore.rules', () => {
+  // Inspect raw source as well as effective rules: a marker is a comment, so
+  // filtering comments would hide the very thing this guard must reject.
+  assert.doesNotMatch(rules, /\/\/\s*TODO\b/);
+  assert.doesNotMatch(effectiveRules, /\bTODO\b/);
+});
