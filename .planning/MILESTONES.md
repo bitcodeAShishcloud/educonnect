@@ -4,6 +4,10 @@
 
 **Phases completed:** 5 phases, 26 plans, 62 tasks
 
+**Closeout type:** override_closeout — per-phase verification reports were stale relative to later integration fixes; the integration re-check re-ran all suites green (60/60 Functions, 16/16 rules, 118/118 Flutter) and confirmed all 38 requirements wired.
+
+**Known verification overrides:** 2 newly acknowledged (Phase 1 and Phase 3 operator-UAT files), 0 carried forward from a prior close (see STATE.md Deferred Items).
+
 **Key accomplishments:**
 - Gen 2 `onRequest` deployment boundary pinned to Node 22 with `maxInstances: 5` / `256MiB` guardrails, proven by toolchain-free `node:test`, plus a placeholder-only Firebase CLI descriptor.
 - Single-codebase Flutter scaffold with 2026-11-22 registry-pinned dependencies, placeholder-only FirebaseOptions for all six targets, and inert Web/Android/iOS/Linux/Windows/macOS markers that a toolchain-equipped developer regenerates with `flutter create`.
