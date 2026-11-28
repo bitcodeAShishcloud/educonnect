@@ -94,12 +94,12 @@ Set the GTK geometry hints in the generated `linux/runner/my_application.cc`:
 
 ```cpp
 GdkGeometry hints;
-hints.min_width  = 600;
-hints.min_height = 480;
+hints.min_width  = 840;
+hints.min_height = 600;
 gtk_window_set_geometry_hints(GTK_WINDOW(window), nullptr, &hints, GDK_HINT_MIN_SIZE);
 ```
 
-`gtk_window_set_geometry_hints` and `GdkGeometry` are official GTK3 APIs. The `600`/`480` values are an assumed starting point aligned to the `kCompactBreakpoint = 600` in `app/lib/core/routing/adaptive_shell.dart`; adjust only on operator-UAT evidence. The native runner sources are marker-only in this checkout, so regenerate them with the command in [`docs/SETUP.md`](SETUP.md) §7 before editing. The Linux build attempted here failed on that marker scaffold — see `docs/TEST-RESULTS.md`.
+`gtk_window_set_geometry_hints` and `GdkGeometry` are official GTK3 APIs. The `840`/`600` values match the documented 840×600 dp minimum above; the height is a recommended default at the agent's discretion — adjust only on operator-UAT evidence. The native runner sources are marker-only in this checkout, so regenerate them with the command in [`docs/SETUP.md`](SETUP.md) §7 before editing. The Linux build attempted here failed on that marker scaffold — see `docs/TEST-RESULTS.md`.
 
 ### Windows
 
@@ -203,7 +203,7 @@ Read [`docs/BILLING.md`](BILLING.md) in full before linking a billing account. I
 >    below your absolute limit. **No cap is instantaneous or hard.** The only true stop is
 >    **disabling billing**.
 
-From the same document, the compact operator copy retained verbatim:
+From the Phase 5 UI design contract, the compact operator copy retained verbatim:
 
 > A **$0 budget alert is NOT a spend cap** — it only notifies. The Cloud Run functions spend cap and budget alerts are Preview and can be delayed; **no cap is instantaneous or hard**. The only true stop is **disabling billing**. Configure the cap below your absolute limit and keep emulator-first development.
 
