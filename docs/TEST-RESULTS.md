@@ -17,6 +17,8 @@ This file records **only commands actually executed in this environment**, with 
 | `cd app && /home/oncehuman/flutter-350/bin/flutter analyze` | Flutter static analysis | PASS — `No issues found! (ran in 4.3s)`. | 0 |
 | `cd app && /home/oncehuman/flutter-350/bin/flutter test` | Flutter unit/widget tests | PASS — 116/116 tests, `All tests passed!`. | 0 |
 | `cd app && /home/oncehuman/flutter-350/bin/flutter build web --no-wasm-dry-run` | Web build | PASS — `✓ Built build/web` (86.2s); `build/web/index.html` present. | 0 |
+| `sudo pacman -S --noconfirm cmake ninja` | Linux toolchain install | PASS — cmake 4.4.4 and ninja 1.13.2 installed; exit 0 (three mirror 404 warnings were followed by successful downloads/installs). | 0 |
+| `cd app && /home/oncehuman/flutter-350/bin/flutter build linux --release` | Linux desktop build | NOT BUILT — exit 1, `ninja: error: unknown target 'install'`; `build/linux/x64/release/bundle` absent. Root cause: marker-only Phase 1 `linux/CMakeLists.txt`, not a product defect. Recorded as operator UAT, never green. | 1 |
 
 ## Functions integration — one file per fresh emulator session
 
@@ -91,6 +93,45 @@ Result: `✓ Built build/web` (86.2s), exit `0`; `build/web/index.html` confirme
 
 No package was installed and no pinned version was changed to obtain these results; the Functions tests used the already-present `functions/node_modules`.
 
+## Linux desktop target — toolchain installed, build blocked by marker scaffold
+
+Toolchain install (user-approved system package manager; no new Flutter package, no npm install):
+
+```bash
+sudo pacman -S --noconfirm cmake ninja
+```
+
+Result: exit `0`. Post-install probe: `cmake version 4.4.4`, `ninja 1.13.2`, both on `PATH`. pacman printed three mirror `404` warnings for the cmake package before a working mirror served it; the transaction completed and both binaries work.
+
+Release build attempt:
+
+```bash
+cd app && /home/oncehuman/flutter-350/bin/flutter build linux --release
+```
+
+Result: exit `1`. Observed tail:
+
+```text
+CMake Warning (unused-cli):
+  Manually-specified variables were not used by the project:
+
+    FLUTTER_TARGET_PLATFORM
+
+
+ninja: error: unknown target 'install'
+Build process failed
+```
+
+Bundle check: `test -d build/linux/x64/release/bundle` → **false** (no bundle exists). No Linux artifact is claimed.
+
+Root cause (read from the checkout and the installed Flutter tool, not inferred from the error alone):
+
+- `app/linux/CMakeLists.txt` is the Phase 1 **marker-only scaffold**: its first lines say `PLACEHOLDER / generator-shape marker — Phase 1 scaffold` and it contains only `cmake_minimum_required(VERSION 3.10)` and `project(educonnect LANGUAGES CXX)`. It has no `install()` rule and no `flutter-gtk` runner sources.
+- Flutter 3.50.1's `packages/flutter_tools/lib/src/linux/build_linux.dart:219` invokes `ninja -C <buildDir> install`, so a generated project is required for that target to exist. The failed configure produced a `build.ninja` with only `all`, `clean`, `help`, `edit_cache`, `rebuild_cache` targets — no `install`.
+- Regenerating the native scaffold (`flutter create --platforms=web,android,ios,linux,windows,macos .`, documented in `docs/SETUP.md` §7) is an operator prerequisite and a structural change outside this documentation/test-recording plan, so it was deliberately **not** performed here. This is a scaffold/toolchain gate, not a product build regression.
+
+Status: **toolchain-gated UAT — NOT built in this environment.** An operator with the regenerated native runner sources should reproduce the exact build command above and confirm `build/linux/x64/release/bundle` exists.
+
 ## Operator UAT (toolchain-gated — not executed here)
 
-Android, iOS, Windows, and macOS builds were **not executed in this environment** (SDK/toolchain gated). Exact build commands are documented; validation is operator UAT — each is a **toolchain-gated UAT** target, never a green result here. The same applies to PWA Lighthouse auditing (no Chrome binary here) and device-level Jitsi/push smoke tests. These targets are not marked green anywhere in this log.
+Android, iOS, Windows, and macOS builds were **not executed in this environment** (SDK/toolchain gated). Exact build commands are documented; validation is operator UAT — each is a **toolchain-gated UAT** target, never a green result here. The Linux build above was attempted and failed on the marker-only native scaffold, so it is also recorded as toolchain-gated UAT rather than a pass. PWA Lighthouse auditing (no Chrome binary here), PWA installability (placeholder icon binaries and unpinned service-worker SDK), clean Node 24 installs (host is Node 26 with `engine-strict=true`), and device-level Jitsi/push smoke tests are likewise operator UAT. These targets are not marked green anywhere in this log.
