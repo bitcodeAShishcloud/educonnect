@@ -23,8 +23,14 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
     firestore: { rules, host: '127.0.0.1', port: 8080 },
   });
 
+  // All role claims come from authenticatedContext; no client document data is
+  // trusted for authorization. Fixture UIDs are fictional demo-educonnect values.
+  const admin = testEnv.authenticatedContext('admin-1', { role: 'admin' }).firestore();
   const teacher = testEnv.authenticatedContext('teacher-1', { role: 'teacher' }).firestore();
+  const otherTeacher = testEnv.authenticatedContext('teacher-2', { role: 'teacher' }).firestore();
   const student = testEnv.authenticatedContext('student-1', { role: 'student' }).firestore();
+  const other = testEnv.authenticatedContext('student-2', { role: 'student' }).firestore();
+  const stranger = testEnv.unauthenticatedContext().firestore();
 
   let pass = 0;
   const check = async (name, fn) => {
@@ -35,28 +41,44 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
   };
 
   // Setup writes the shipped rules reject are made with rules disabled so the
-  // assertions evaluate the real read contract rather than fixture writes.
+  // assertions evaluate the real contract rather than the fixture writes.
   async function seed() {
     await testEnv.clearFirestore();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
       await db.collection('classes').doc('c1').set({
-        class_id: 'c1',
-        batch_name: 'batch-a',
-        teacher_id: 'teacher-1',
-        student_ids: ['student-1'],
+        class_id: 'c1', batch_name: 'batch-a', teacher_id: 'teacher-1', student_ids: ['student-1'],
       });
       await db.collection('classes').doc('c2').set({
-        class_id: 'c2',
-        batch_name: 'batch-b',
-        teacher_id: 'teacher-2',
-        student_ids: ['student-2'],
+        class_id: 'c2', batch_name: 'batch-b', teacher_id: 'teacher-2', student_ids: ['student-2'],
+      });
+      await db.collection('exams').doc('e1').set({
+        exam_id: 'e1', teacher_id: 'teacher-1', status: 'published', correct_option_index: 2,
+      });
+      await db.collection('meetings').doc('m1').set({ meeting_id: 'm1', title: 'demo' });
+      await db.collection('submissions').doc('s1').set({
+        submission_id: 's1', student_id: 'student-1', marks_obtained: 90,
+      });
+      await db.collection('submissions').doc('s2').set({
+        submission_id: 's2', student_id: 'student-2', marks_obtained: 80,
+      });
+      await db.collection('users').doc('student-1').set({ role: 'student' });
+      await db.collection('exam_drafts').doc('e1_student-1').set({
+        student_id: 'student-1', answers: { q1: 1 },
+      });
+      await db.collection('exam_drafts').doc('e1_student-2').set({
+        student_id: 'student-2', answers: { q1: 3 },
+      });
+      await db.collection('notification_events').doc('n1').set({
+        kind: 'class_scheduled', recipient_uids: ['student-1'],
+      });
+      await db.collection('notification_events').doc('n2').set({
+        kind: 'class_scheduled', recipient_uids: ['student-2'],
       });
     });
   }
 
-  // Both shipped query shapes must be accepted; "rules are not filters" means
-  // an unfiltered list is denied (A-02).
+  // --- Roster reads: both shipped query shapes must work (A-02) -------------
   await check('teacher reads own class via where(teacher_id == uid)', () =>
     assertSucceeds(teacher.collection('classes').where('teacher_id', '==', 'teacher-1').get()));
 
@@ -65,6 +87,48 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
 
   await check('unfiltered classes list is denied', () =>
     assertFails(teacher.collection('classes').get()));
+
+  // --- Malicious-student / deny-all matrix ----------------------------------
+  await check('student cannot read exam answer key', () =>
+    assertFails(student.collection('exams').doc('e1').get()));
+
+  await check('teacher cannot write meetings directly', () =>
+    assertFails(teacher.collection('meetings').doc('m-new').set({ title: 'forged' })));
+
+  await check('student cannot write meetings directly', () =>
+    assertFails(student.collection('meetings').doc('m-new').set({ title: 'forged' })));
+
+  await check('student cannot create a submission', () =>
+    assertFails(student.collection('submissions').doc('s-new').set({
+      student_id: 'student-1', marks_obtained: 100,
+    })));
+
+  await check('student cannot read own submission (deny-all)', () =>
+    assertFails(student.collection('submissions').doc('s1').get()));
+
+  await check('student cannot read another submission', () =>
+    assertFails(student.collection('submissions').doc('s2').get()));
+
+  await check('student cannot promote own role claim in users', () =>
+    assertFails(student.collection('users').doc('student-1').update({ role: 'admin' })));
+
+  await check('teacher cannot read another teacher class', () =>
+    assertFails(teacher.collection('classes').doc('c2').get()));
+
+  await check('student reads own exam_drafts doc', () =>
+    assertSucceeds(student.collection('exam_drafts').doc('e1_student-1').get()));
+
+  await check('student cannot read another student exam_drafts doc', () =>
+    assertFails(student.collection('exam_drafts').doc('e1_student-2').get()));
+
+  await check('student reads notification_event naming their uid', () =>
+    assertSucceeds(student.collection('notification_events').doc('n1').get()));
+
+  await check('student cannot read notification_event naming another uid', () =>
+    assertFails(student.collection('notification_events').doc('n2').get()));
+
+  await check('unauthenticated classes read is denied', () =>
+    assertFails(stranger.collection('classes').doc('c1').get()));
 
   await testEnv.cleanup();
   console.log('ALL ' + pass + ' EMULATOR RULE CHECKS PASSED');
