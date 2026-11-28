@@ -18,7 +18,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 - [x] **Phase 2: Cloud Functions Backend Contract** - Auth/claims, RBAC middleware, FCM service, and all API routes with server-authoritative exam and room-name logic (completed 2026-11-25)
 - [x] **Phase 3: Flutter Core — Auth, Routing & Push Client** - Sign-in, Riverpod auth state, role dashboards, adaptive nav, FCM token lifecycle + web service worker/manifest (completed 2026-11-25)
 - [x] **Phase 4: Feature Verticals — Live Class, Exams & Admin** - JitsiMeetingRoom, meeting scheduling, Exam Portal (timer/shuffle/auto-submit), admin user/class management, all push triggers (completed 2026-11-28)
-- [ ] **Phase 5: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets
+- [x] **Phase 5: Rules Final, Build Docs & Tests** - Finalized Firestore rules + adversarial tests, per-platform build/run docs, basic tests across six targets (completed 2026-11-28)
 
 ## Phase Details
 
@@ -129,7 +129,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   2. A developer can follow per-platform build/run instructions to produce an installable Web PWA, Android APK/AAB, iOS build, and Linux/Windows/macOS desktop builds from the single codebase, with desktop minimum window size set.
   3. Unit, widget, and integration tests pass, and a six-target build matrix compiles green.
 **Research flags**: Finalize rules against real access paths; design adversarial malicious-student emulator tests; run a Lighthouse PWA audit.
-**Plans**: 3/3 plans executed
+**Plans**: 3/3 plans complete
 **Wave 1**
 - [x] 05-01-PLAN.md — Finalize Firestore rules and prove the security contract with a tracked, credential-free adversarial emulator harness (PLAT-04)
 
@@ -149,4 +149,4 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 | 2. Cloud Functions Backend Contract | 5/5 | Complete | 2026-11-25 |
 | 3. Flutter Core — Auth, Routing & Push Client | 4/4 | Complete    | 2026-11-25 |
 | 4. Feature Verticals — Live Class, Exams & Admin | 10/10 | Complete    | 2026-11-28 |
-| 5. Rules Final, Build Docs & Tests | 3/3 | In Progress | - |
+| 5. Rules Final, Build Docs & Tests | 3/3 | Complete    | 2026-11-28 |

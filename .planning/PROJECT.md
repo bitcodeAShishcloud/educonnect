@@ -18,6 +18,7 @@ A teacher can run a live class and an exam for their students, and every student
 - ✓ Server-generated unguessable Jitsi room names with no client-controlled room field — Phase 2
 - ✓ Flutter client core: sign-in, role routing, three adaptive dashboards, FCM token lifecycle, PWA/SW, desktop fallback and claims refresh — Phase 3
 - ✓ Full role feature verticals: admin CRUD/classes/products/monitoring, teacher meetings/exams/results, student home/live join/timed exam/result, fail-closed rules and all three push triggers — Phase 4
+- ✓ Finalized fail-closed Firestore rules with adversarial emulator proof, six-target build/run docs, honest test/build matrix and PWA limitations — Phase 5
 
 ### Active
 
@@ -142,4 +143,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-28 after Phase 4*
+*Last updated: 2026-11-28 after Phase 5*
