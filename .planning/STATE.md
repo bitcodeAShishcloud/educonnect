@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 5
 current_phase_name: Rules Final, Build Docs & Tests
 status: executing
-stopped_at: Phase 4 complete, ready to plan Phase 5
-last_updated: "2026-11-28T04:31:04.156Z"
+stopped_at: Completed 05-01-PLAN.md
+last_updated: "2026-11-28T05:51:25.224Z"
 last_activity: 2026-11-28
-last_activity_desc: Phase 4 complete, transitioned to Phase 5
-state_head: 5fe6ced713b4af410b9f2e2264c7f9e9f43e3a72
+last_activity_desc: Phase 5 execution started
+state_head: 98b86dcd8a0c8713dffaa6b6fd77a567708db5e7
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 26
-  completed_plans: 23
+  completed_plans: 24
   percent: 80
 ---
 
@@ -23,14 +23,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-28)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 4 — Feature Verticals — Live Class, Exams & Admin
+**Current focus:** Phase 5 — Rules Final, Build Docs & Tests
 
 ## Current Position
 
-Phase: 5 (Rules Final, Build Docs & Tests) — READY TO EXECUTE
-Plan: Not started
+Phase: 5 (Rules Final, Build Docs & Tests) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-11-28 — Phase 4 complete, transitioned to Phase 5
+Last activity: 2026-11-28 — Phase 5 execution started
 
 Progress: [████████░░] 80%
 
@@ -82,6 +82,7 @@ Progress: [████████░░] 80%
 | Phase 4 P08 | 8min | 2 tasks | 6 files |
 | Phase 04 P09 | 1h 58min | 2 tasks | 7 files |
 | Phase 04 P10 | 16min | 2 tasks | 6 files |
+| Phase 05 P1 | 4min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -184,6 +185,9 @@ Recent decisions affecting current work:
 - [Phase 04]: 04-10: the meeting join is GET-only through ApiClient so no role, uid, marks or answer key can be smuggled into the join request (D-06, T-04-29)
 - [Phase 04]: 04-10: room name and join URL are opaque server capabilities projected field by field and handed to JitsiMeetingRoom unchanged; 403 throws before projection (D-03)
 - [Phase 04]: 04-10: Meetings rows pass only the meeting id to the join screen; the room secret is fetched server-side, never from a list document or route argument
+- [Phase 05]: 05-01: roster means classes.student_ids; users/{uid} stays owner/admin-only (D-01/D-06 locked contract).
+- [Phase 05]: 05-01: classes read uses uid==teacher_id OR uid in student_ids with no signedIn() prefix; unauthenticated denial is proven by emulator.
+- [Phase 05]: 05-01: credential-free adversarial harness tracked in scripts/ with declared dev dependency; no package installed here.
 
 ### Pending Todos
 
@@ -219,6 +223,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-27T18:36:34.335Z
-Stopped at: Phase 4 complete and verified (31/31), ready to plan Phase 5
+Last session: 2026-11-28T05:51:24.686Z
+Stopped at: Completed 05-01-PLAN.md
 Resume file: None

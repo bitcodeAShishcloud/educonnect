@@ -65,7 +65,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **PLAT-01**: One Flutter codebase builds and runs on Web (installable PWA), Android (APK/AAB), iOS, Linux desktop, Windows desktop, and macOS desktop
 - [x] **PLAT-02**: Firebase setup steps (project, Auth enable, Firestore rules draft, VAPID keys, service-account JSON, custom-claims script) delivered in Phase 1
 - [x] **PLAT-03**: All Cloud Functions API routes implemented in Phase 2 (auth/claims, RBAC middleware, FCM service, Admin, Teacher, Student, Meetings, Exams)
-- [ ] **PLAT-04**: Finalized Firestore security rules and adversarial emulator tests
+- [x] **PLAT-04**: Finalized Firestore security rules and adversarial emulator tests
 - [ ] **PLAT-05**: Per-platform build/run instructions, PWA install, and desktop minimum window size documented
 - [x] **PLAT-06**: Gen 2 Functions on Blaze with real spend guardrails (`maxInstances`, memory cap, emulator-first development) documented honestly
 
@@ -141,7 +141,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PLAT-01 | Phase 5 | Pending |
 | PLAT-02 | Phase 1 | Complete |
 | PLAT-03 | Phase 2 | Complete |
-| PLAT-04 | Phase 5 | Pending |
+| PLAT-04 | Phase 5 | Complete |
 | PLAT-05 | Phase 5 | Pending |
 | PLAT-06 | Phase 1 | Complete |
 
