@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 28
+open_count: 30
 waived_count: 0
 fixed_count: 5
-total_count: 33
-last_updated: 2026-11-27T18:33:23.346Z
+total_count: 35
+last_updated: 2026-11-28T06:26:03.568Z
 ---
 
 # Broken Windows Ledger
@@ -48,6 +48,8 @@ last_updated: 2026-11-27T18:33:23.346Z
 | 31 | 4 | stub | app/lib/features/dashboard/student_dashboard.dart | 57 | Student Meetings section keeps the intentional Join Class placeholder until the in-app Jitsi join lands in 04-10 | fixed |  | 2026-11-27T16:39:58.240Z | 2026-11-27T18:33:23.346Z |
 | 32 | 4 | stub | app/lib/features/student/result_screen.dart | 80 | Correct answer text is withheld because the submit response intentionally carries no answer key; the screen uses the approved accent check and neutral outline labels only | open |  | 2026-11-27T16:39:58.473Z |  |
 | 33 | 4 | unrun-verify | app/lib/features/student/meeting_screen.dart |  | Plan 04-10 human UAT: join one real Jitsi room on Android, iOS, Chrome Web, macOS, Windows and Linux, and confirm a non-enrolled account gets the fail-closed access copy with no room data | open |  | 2026-11-27T18:33:14.111Z |  |
+| 34 | 05 | unrun-verify | docs/BUILD.md |  | PWA Lighthouse audit (npx lighthouse) not run here — no Chrome binary; docs/BUILD.md section 5 records operator UAT with the deprecation note and DevTools alternative | open |  | 2026-11-28T06:26:03.369Z |  |
+| 35 | 05 | unrun-verify | docs/BUILD.md |  | Embedded human-checks in tracer Task 1 and Task 3 (operator confirms BUILD.md copy matches 05-UI-SPEC.md and the Lighthouse line is marked UAT) consolidated as end-of-phase operator UAT under autonomous full-execution dispatch | open |  | 2026-11-28T06:26:03.568Z |  |
 
 ````json
 [
@@ -477,6 +479,32 @@ last_updated: 2026-11-27T18:33:23.346Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-11-27T18:33:14.111Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 34,
+    "kind": "unrun-verify",
+    "phase": "05",
+    "file": "docs/BUILD.md",
+    "line": null,
+    "description": "PWA Lighthouse audit (npx lighthouse) not run here — no Chrome binary; docs/BUILD.md section 5 records operator UAT with the deprecation note and DevTools alternative",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-28T06:26:03.369Z",
+    "resolved_at": null,
+    "milestone": null
+  },
+  {
+    "id": 35,
+    "kind": "unrun-verify",
+    "phase": "05",
+    "file": "docs/BUILD.md",
+    "line": null,
+    "description": "Embedded human-checks in tracer Task 1 and Task 3 (operator confirms BUILD.md copy matches 05-UI-SPEC.md and the Lighthouse line is marked UAT) consolidated as end-of-phase operator UAT under autonomous full-execution dispatch",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-28T06:26:03.568Z",
     "resolved_at": null,
     "milestone": null
   }

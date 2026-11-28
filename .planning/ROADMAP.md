@@ -129,7 +129,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
   2. A developer can follow per-platform build/run instructions to produce an installable Web PWA, Android APK/AAB, iOS build, and Linux/Windows/macOS desktop builds from the single codebase, with desktop minimum window size set.
   3. Unit, widget, and integration tests pass, and a six-target build matrix compiles green.
 **Research flags**: Finalize rules against real access paths; design adversarial malicious-student emulator tests; run a Lighthouse PWA audit.
-**Plans**: 2/3 plans executed
+**Plans**: 3/3 plans executed
 **Wave 1**
 - [x] 05-01-PLAN.md — Finalize Firestore rules and prove the security contract with a tracked, credential-free adversarial emulator harness (PLAT-04)
 
@@ -137,7 +137,7 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 - [x] 05-02-PLAN.md — Execute and record the runnable Node/Functions/Flutter/Web/Linux test-build matrix with honest UAT labels (PLAT-01)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 05-03-PLAN.md — Write the six-target build/run doc with the 840×600 dp minimum, PWA prerequisites, and verbatim limitation copy (PLAT-01, PLAT-05)
+- [x] 05-03-PLAN.md — Write the six-target build/run doc with the 840×600 dp minimum, PWA prerequisites, and verbatim limitation copy (PLAT-01, PLAT-05)
 
 ## Progress
 
@@ -149,4 +149,4 @@ EduConnect is delivered backend-first in five phase-gated steps (Phase 2 → 5):
 | 2. Cloud Functions Backend Contract | 5/5 | Complete | 2026-11-25 |
 | 3. Flutter Core — Auth, Routing & Push Client | 4/4 | Complete    | 2026-11-25 |
 | 4. Feature Verticals — Live Class, Exams & Admin | 10/10 | Complete    | 2026-11-28 |
-| 5. Rules Final, Build Docs & Tests | 2/3 | In Progress | - |
+| 5. Rules Final, Build Docs & Tests | 3/3 | In Progress | - |
