@@ -25,7 +25,9 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if isOwner(uid) || roleIs('admin');             // TODO Phase 5: teacher roster reads
+      // Roster reads come from classes.student_ids (D-01, D-06); individual
+      // user documents stay owner/admin-only.
+      allow read: if isOwner(uid) || roleIs('admin');
       allow create: if roleIs('admin');                           // role assignment is Admin SDK only
       // A client owns exactly one field: its own FCM token array. Product
       // assignment, email, role and created_at are server-owned (WR-01).
@@ -37,7 +39,13 @@ service cloud.firestore {
     }
 
     match /classes/{classId} {
-      allow read: if signedIn();                                   // TODO Phase 2: teacher_id/student_ids membership
+      // Query-shaped membership: the teacher query filters teacher_id == uid
+      // and the student query filters student_ids array-contains uid. Rules
+      // are not filters, so an unfiltered list is denied. No signedIn()
+      // prefix: the UID comparisons are null-safe and fail closed for an
+      // unauthenticated request.
+      allow read: if request.auth.uid == resource.data.teacher_id
+                     || request.auth.uid in resource.data.student_ids;
       allow write: if roleIs('admin');
     }
 
