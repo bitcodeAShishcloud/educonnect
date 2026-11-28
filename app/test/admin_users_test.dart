@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/auth/token_refresh_hook.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/admin/users_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
@@ -25,10 +26,15 @@ class _Recorded {
 }
 
 class _StubClient extends http.BaseClient {
-  _StubClient({this.listBody = '[]', this.listStatus = 200});
+  _StubClient({
+    this.listBody = '[]',
+    this.listStatus = 200,
+    this.claimsBody = '{}',
+  });
 
   final String listBody;
   final int listStatus;
+  final String claimsBody;
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -38,8 +44,10 @@ class _StubClient extends http.BaseClient {
 
     final isList =
         request.method == 'GET' && request.url.path.endsWith('/admin/users');
+    final isClaims =
+        request.method == 'POST' && request.url.path.endsWith('/auth/claims');
     final status = isList ? listStatus : 200;
-    final payload = isList ? listBody : '{}';
+    final payload = isList ? listBody : isClaims ? claimsBody : '{}';
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
       status,
@@ -51,19 +59,23 @@ class _StubClient extends http.BaseClient {
 Future<_StubClient> pumpUsers(
   WidgetTester tester, {
   _StubClient? client,
+  Future<void> Function()? onRefresh,
 }) async {
   final stub = client ?? _StubClient();
+  final overrides = [
+    apiClientProvider.overrideWithValue(
+      ApiClient(
+        baseUrl: 'http://localhost:5001',
+        httpClient: stub,
+        getIdToken: () async => 'test-token',
+      ),
+    ),
+    if (onRefresh != null)
+      tokenRefreshHandlerProvider.overrideWithValue(onRefresh),
+  ];
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [
-        apiClientProvider.overrideWithValue(
-          ApiClient(
-            baseUrl: 'http://localhost:5001',
-            httpClient: stub,
-            getIdToken: () async => 'test-token',
-          ),
-        ),
-      ],
+      overrides: overrides,
       child: MaterialApp(
         theme: AppTheme.theme,
         home: const Scaffold(body: UsersScreen()),
@@ -145,6 +157,66 @@ void main() {
       isEmpty,
       reason: 'role is immutable on the user PATCH route (D-06)',
     );
+  });
+
+  testWidgets('tokenRefreshRequired on the claims response forces one refresh; forged role is ignored',
+      (tester) async {
+    var refreshCalls = 0;
+    final stub = await pumpUsers(
+      tester,
+      client: _StubClient(
+        listBody: oneUser,
+        claimsBody:
+            '{"uid":"u1","role":"superadmin","tokenRefreshRequired":true}',
+      ),
+      onRefresh: () async {
+        refreshCalls += 1;
+      },
+    );
+
+    final dropdown = tester.widget<DropdownButton<String>>(
+      find.byKey(const Key('role-u1')),
+    );
+    dropdown.onChanged!('teacher');
+    await tester.pumpAndSettle();
+
+    expect(refreshCalls, 1, reason: 'AUTH-03: the server flag drives the refresh');
+    expect(find.byType(ErrorBanner), findsNothing);
+    // The response's forged role never becomes an authority input: the list is
+    // reloaded from the server and the widget shows the server's role.
+    final reloaded = tester.widget<DropdownButton<String>>(
+      find.byKey(const Key('role-u1')),
+    );
+    expect(reloaded.value, 'student');
+    expect(
+      stub.requests.where(
+        (r) => r.method == 'POST' && r.path == '/api/auth/claims',
+      ),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('a missing or false tokenRefreshRequired flag does not force a refresh',
+      (tester) async {
+    var refreshCalls = 0;
+    await pumpUsers(
+      tester,
+      client: _StubClient(
+        listBody: oneUser,
+        claimsBody: '{"uid":"u1","role":"teacher","tokenRefreshRequired":false}',
+      ),
+      onRefresh: () async {
+        refreshCalls += 1;
+      },
+    );
+
+    final dropdown = tester.widget<DropdownButton<String>>(
+      find.byKey(const Key('role-u1')),
+    );
+    dropdown.onChanged!('teacher');
+    await tester.pumpAndSettle();
+
+    expect(refreshCalls, 0);
   });
 
   testWidgets('delete opens a named dialog with destructive color on Confirm only',

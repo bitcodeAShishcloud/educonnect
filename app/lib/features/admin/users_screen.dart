@@ -5,6 +5,7 @@
 // client never treats a returned role field as an authorization decision.
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/auth/token_refresh_hook.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -171,11 +172,20 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     });
     try {
       // Role changes are observable ONLY as a claims-route call (T-04-06).
-      await _api.postJson(
+      final response = await _api.postJson(
         'auth/claims',
         <String, dynamic>{'uid': user.uid, 'role': role},
         allowed: const <String>{'uid', 'role'},
       );
+      // AUTH-03: a claims write invalidates the signed token. Force OUR token
+      // refresh only when the server flags it; the returned uid/role are never
+      // treated as authority — the role is re-decoded from the forced token.
+      if (response is Map) {
+        await handleTokenRefreshRequired(
+          ref.read(tokenRefreshRefProvider),
+          Map<String, dynamic>.from(response),
+        );
+      }
       await _load();
     } on Object {
       if (!mounted) return;

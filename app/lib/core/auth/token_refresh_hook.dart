@@ -13,15 +13,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_providers.dart';
 
+/// The single forced-refresh action. Defaults to the real [refreshRole] seam;
+/// tests override it so the trigger contract can be proven without Firebase.
+final Provider<Future<void> Function()> tokenRefreshHandlerProvider =
+    Provider<Future<void> Function()>((ref) => () => refreshRole(ref));
+
+/// Bridge from a widget's `WidgetRef` to the provider-side [Ref] this hook
+/// requires (same seam as `claims_refresh_observer.dart`).
+final Provider<Ref> tokenRefreshRefProvider = Provider<Ref>((ref) => ref);
+
 /// Call from a feature API response handler when the server signals that
 /// claims changed. A missing, non-map or false flag is a no-op.
 ///
 /// The [responseBody] map is read only for `tokenRefreshRequired == true`;
-/// no identity or role value is extracted from it.
+/// no identity or role value is extracted from it. The forced token re-decode
+/// in [refreshRole] is the only source of a new client role.
 Future<void> handleTokenRefreshRequired(
   Ref ref,
   Map<String, dynamic>? responseBody,
 ) async {
   if (responseBody?['tokenRefreshRequired'] != true) return;
-  await refreshRole(ref);
+  await ref.read(tokenRefreshHandlerProvider)();
 }
