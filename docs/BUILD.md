@@ -67,8 +67,7 @@ Desktop commands (Linux, Windows, macOS) appear in §4, after the minimum-window
 
 | Target | Exact build command | Verified here? | UAT owner |
 |--------|---------------------|----------------|-----------|
-| Web (installable PWA) | `flutter build web --release` | **Yes** — `flutter build web --no-wasm-dry-run` exited `0` and emitted `build/web` (see `docs/TEST-RESULTS.md`). Installability and push are not proven by the build. | Operator — PWA install prompt, VAPID push E2E, Lighthouse/DevTools audit |
-
+| Web (installable PWA) | `flutter build web --release` (verification used the `--no-wasm-dry-run` variant) | **Yes** — `flutter build web --no-wasm-dry-run` exited `0` and emitted `build/web` (see `docs/TEST-RESULTS.md`). Installability and push are not proven by the build. | Operator — PWA install prompt, VAPID push E2E, Lighthouse/DevTools audit |
 | Android (AAB) | `flutter build appbundle` | Not built here — toolchain-gated UAT (Android SDK absent); no result in `docs/TEST-RESULTS.md`. | Operator — Android SDK host; install the AAB and smoke-test Jitsi + FCM |
 | Android (split APK) | `flutter build apk --split-per-abi` | Not built here — toolchain-gated UAT (Android SDK absent); no result in `docs/TEST-RESULTS.md`. | Operator — Android SDK host; install the APK and smoke-test Jitsi + FCM |
 | iOS | `flutter build ipa` | Not built here — toolchain-gated UAT (no macOS/Xcode host); no result in `docs/TEST-RESULTS.md`. | Operator — macOS + Xcode host; TestFlight/device smoke test |
@@ -183,7 +182,7 @@ Teachers can read only their assigned classes and the students in those classes.
 
 ### Honest test reporting
 
-Report only the targets actually built and tested here (Web and Linux). Record every command run and its result; do not mark a gated target green. The Linux row in `docs/TEST-RESULTS.md` is a scaffold-gated failed attempt with no bundle, so it is never presented as a built target here.
+Report only what was actually built and tested here: Web (built and emitted `build/web`); Linux (attempt recorded, not built — no bundle). Record every command run and its result; do not mark a gated target green. The Linux row in `docs/TEST-RESULTS.md` is a scaffold-gated failed attempt with no bundle, so it is never presented as a built target here.
 
 ## 7. No-hard-cap billing caveat
 
