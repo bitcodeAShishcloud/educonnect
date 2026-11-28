@@ -225,7 +225,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
-| *(none)* | | | | |
+| uat_gaps | 01/01-UAT.md | testing (2 operator scenarios) | 2026-11-28 | v1.0 |
+| uat_gaps | 03/03-UAT.md | testing (10 operator scenarios) | 2026-11-28 | v1.0 |
+
+Verification overrides at close: per-phase reports are stale relative to later integration fixes; integration re-check re-ran all suites green (60/60 Functions, 16/16 rules, 118/118 Flutter) and confirmed all 38 requirements wired.
 
 ## Deferred Verification
 
