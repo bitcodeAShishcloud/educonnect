@@ -194,7 +194,7 @@ async function listTeacherMeetings(actor) {
 }
 
 // Student list of meetings in classes the verified uid is enrolled in. Uses
-// narrow Admin SDK queries (`array-contains` on classes, chunked `whereIn` on
+// narrow Admin SDK queries (`array-contains` on classes, chunked `in` on
 // meetings) and the same room-name-free projection. Identity comes only from
 // req.user, so no client-supplied uid can widen the result set.
 async function listStudentMeetings(uid) {
@@ -215,10 +215,10 @@ async function listStudentMeetings(uid) {
   }
 
   const rows = [];
-  // Firestore `whereIn` accepts at most 10 values per query.
+  // Firestore `in` accepts at most 10 values per query.
   for (let start = 0; start < classIds.length; start += 10) {
     const chunk = classIds.slice(start, start + 10);
-    const snap = await db.collection('meetings').where('class_id', 'whereIn', chunk).get();
+    const snap = await db.collection('meetings').where('class_id', 'in', chunk).get();
     rows.push(...snap.docs.map((doc) => projectMeetingMetadata(doc.data())));
   }
   return rows.sort((a, b) => a.title.localeCompare(b.title));
