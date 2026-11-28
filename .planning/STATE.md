@@ -3,16 +3,16 @@ gsd_state_version: "1.0"
 current_phase: 5
 current_phase_name: Rules Final, Build Docs & Tests
 status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-11-28T05:51:25.224Z"
+stopped_at: Completed 05-02-PLAN.md
+last_updated: "2026-11-28T06:04:29.109Z"
 last_activity: 2026-11-28
 last_activity_desc: Phase 5 execution started
-state_head: 98b86dcd8a0c8713dffaa6b6fd77a567708db5e7
+state_head: b0a258e881a6febf28a685db3759dbd7bdf4aedd
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 26
-  completed_plans: 24
+  completed_plans: 25
   percent: 80
 ---
 
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-11-28)
 ## Current Position
 
 Phase: 5 (Rules Final, Build Docs & Tests) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-11-28 — Phase 5 execution started
 
@@ -83,6 +83,7 @@ Progress: [████████░░] 80%
 | Phase 04 P09 | 1h 58min | 2 tasks | 7 files |
 | Phase 04 P10 | 16min | 2 tasks | 6 files |
 | Phase 05 P1 | 4min | 3 tasks | 4 files |
+| Phase 05 P2 | 8 min | 3 tasks | 1 files |
 
 ## Accumulated Context
 
@@ -188,6 +189,11 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-01: roster means classes.student_ids; users/{uid} stays owner/admin-only (D-01/D-06 locked contract).
 - [Phase 05]: 05-01: classes read uses uid==teacher_id OR uid in student_ids with no signedIn() prefix; unauthenticated denial is proven by emulator.
 - [Phase 05]: 05-01: credential-free adversarial harness tracked in scripts/ with declared dev dependency; no package installed here.
+- [Phase 05]: The notification-events integration file was run alone in a fresh auth,functions,firestore emulator session on demo-educonnect; shared-state runs are explicitly forbidden in the log (T-05-05).
+- [Phase 05]: The root Node command names the two tracked files explicitly so the emulator-backed adversarial harness is not pulled into a non-emulator run.
+- [Phase 05]: cmake 4.4.4 and ninja 1.13.2 were installed via the user-approved pacman command; no npm/Flutter package was installed and no pin was changed (T-05-SC).
+- [Phase 05]: flutter build linux --release exited 1 because app/linux/CMakeLists.txt is the marker-only Phase 1 scaffold (no ninja install target); regenerating native runner sources is an operator prerequisite outside this docs/tests plan, so the outcome was recorded as toolchain-gated UAT, not a green build.
+- [Phase 05]: The tracer human-check (reproduce the recorded row on a Node 24 host) is captured as end-of-phase operator UAT; the automated tracer verify was re-run after commit and passed, so expansion proceeded under the orchestrator full-execution dispatch for this autonomous plan.
 
 ### Pending Todos
 
@@ -223,6 +229,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-28T05:51:24.686Z
-Stopped at: Completed 05-01-PLAN.md
+Last session: 2026-11-28T06:04:28.680Z
+Stopped at: Completed 05-02-PLAN.md
 Resume file: None
