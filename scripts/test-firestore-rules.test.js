@@ -40,7 +40,7 @@ test('rules declare v2 and a match block for each of the five specified collecti
 });
 
 test('helpers derive role from the token claim and ownership from the auth UID', () => {
-  for (const helper of ['signedIn()', 'roleIs(name)', 'isOwner(uid)', 'roleUnchanged()', 'ownsSubmission(doc)']) {
+  for (const helper of ['signedIn()', 'roleIs(name)', 'isOwner(uid)', 'roleUnchanged()']) {
     assert.match(rules, new RegExp(`function\\s+${helper.replace('(', '\\(').replace(')', ('\\)'))}\\s*\\{`),
       `missing helper function ${helper}`);
   }
@@ -51,32 +51,27 @@ test('helpers derive role from the token claim and ownership from the auth UID',
 test('exams deny every read and point at the Phase 2 sanitized projection', () => {
   const exams = collectionBlock('exams');
   assert.match(exams, /allow read:\s*if false\s*;/);
-  assert.match(exams, /sanitized projection/i);
+  assert.match(exams, /Cloud Functions only/i);
   assert.doesNotMatch(exams, /allow read:\s*if (?!false)/);
 });
 
 test('users update requires unchanged role; create/delete stay admin-only', () => {
   const users = collectionBlock('users');
-  assert.match(users, /allow update:\s*if isOwner\(uid\)\s*&&\s*roleUnchanged\(\)\s*;/);
+  assert.match(users, /allow update:\s*if isOwner\(uid\)[\s\S]*?affectedKeys\(\)[\s\S]*?hasOnly\(\['fcm_tokens'\]\)[\s\S]*?roleUnchanged\(\)\s*;/);
   assert.match(users, /allow create:\s*if roleIs\('admin'\)\s*;/);
   assert.match(users, /allow delete:\s*if roleIs\('admin'\)\s*;/);
   // A student must never be able to write a different role onto their own doc.
   assert.doesNotMatch(users, /allow update:\s*if isOwner\(uid\)\s*;/);
 });
 
-test('submissions are owner-scoped on write and readable only by owner/admin/teacher', () => {
+test('submissions are Admin-SDK-only — no client read or write path', () => {
   const submissions = collectionBlock('submissions');
-  assert.match(submissions, /allow read:\s*if ownsSubmission\(resource\)/);
-  assert.match(submissions, /roleIs\('admin'\)/);
-  assert.match(submissions, /roleIs\('teacher'\)/);
-  // A combined `create, update` grant would check the post-image on update and
-  // let a caller reassign student_id to take over another student's document.
-  assert.match(submissions, /allow create:\s*if ownsSubmission\(request\.resource\)\s*;/);
-  assert.doesNotMatch(submissions, /allow\s+create\s*,\s*update\s*:/);
-  // Update must gate on ownership of the EXISTING document and pin student_id.
-  assert.match(submissions, /allow update:\s*if ownsSubmission\(resource\)/);
-  assert.match(submissions, /request\.resource\.data\.student_id\s*==\s*resource\.data\.student_id/);
-  assert.match(submissions, /allow delete:\s*if false\s*;/);
+  assert.match(submissions, /allow read:\s*if false\s*;/);
+  assert.match(submissions, /allow write:\s*if false\s*;/);
+  // Grading and replay are server-authoritative; a client must not be able to
+  // pre-create a forged marks_obtained or patch a grade after submission.
+  assert.doesNotMatch(submissions, /allow\s+(?:create|update|delete)\s*:/);
+  assert.doesNotMatch(submissions, /ownsSubmission/);
 });
 
 test('no unconditional allow, catch-all match, or blanket signed-in-only write rule', () => {
