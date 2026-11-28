@@ -18,8 +18,12 @@ Install these on your own machine before building any target. Treat the checked-
 | Firebase CLI (`firebase-tools`) | **15.37.0** | Emulators, rules/deploy commands; used here via `npx --yes firebase-tools@15.37.0` |
 | FlutterFire CLI | via `dart pub global activate flutterfire_cli` | Regenerates `lib/firebase_options.dart` from your own project |
 | npm | current | Installs the pinned Functions dependencies |
+| Android SDK + platform tools | minSdk 26 / compileSdk 36 per the pinned SDKs | Android AAB/APK builds and device smoke tests |
+| Xcode + command-line tools | current (macOS host only) | iOS IPA and macOS desktop builds |
+| Linux native toolchain | CMake, ninja, GTK3 dev files, clang | Linux desktop build (CMake + ninja were installed here; GTK3 + clang were already present) |
+| Visual Studio, "Desktop development with C++" workload | current (Windows host only) | Windows desktop build |
 
-Target-specific prerequisites (Android SDK, Xcode, Linux native toolchain, Visual Studio) are listed with their build steps below. Regenerate the platform runner sources first as described in [`docs/SETUP.md`](SETUP.md) §7 — the committed `app/*` platform folders are Phase 1 generator markers, not native runner sources.
+Regenerate the platform runner sources first with the command in [`docs/SETUP.md`](SETUP.md) §7 — the committed `app/*` platform folders are Phase 1 generator markers, not native runner sources. The target-specific rows above are the additional prerequisites for the five non-Web targets.
 
 ## 2. Build commands — one command per fenced block
 
@@ -39,6 +43,24 @@ flutter build web --no-wasm-dry-run   # Web build executed here -> build/web (ex
 
 A passing Web build proves only that `build/web` was emitted. It is **not** proof of PWA installability or push delivery — see §5.
 
+### Android (AAB + split APK)
+
+```bash
+flutter build appbundle   # Android target -> build/app/outputs/bundle/release/app.aab
+```
+
+```bash
+flutter build apk --split-per-abi   # Android target -> build/app/outputs/flutter-apk/
+```
+
+### iOS (macOS host with Xcode)
+
+```bash
+flutter build ipa   # iOS target -> build/ios/ipa (requires macOS + Xcode)
+```
+
+Desktop commands (Linux, Windows, macOS) appear in §4, after the minimum-window statement.
+
 ## 3. Six-target build matrix
 
 `Verified here?` means the command was actually run in this environment and recorded in [`docs/TEST-RESULTS.md`](TEST-RESULTS.md); a gated target is never marked green on the strength of a documented command alone.
@@ -47,11 +69,53 @@ A passing Web build proves only that `build/web` was emitted. It is **not** proo
 |--------|---------------------|----------------|-----------|
 | Web (installable PWA) | `flutter build web --release` | **Yes** — `flutter build web --no-wasm-dry-run` exited `0` and emitted `build/web` (see `docs/TEST-RESULTS.md`). Installability and push are not proven by the build. | Operator — PWA install prompt, VAPID push E2E, Lighthouse/DevTools audit |
 
-The remaining five targets are appended to this matrix with their own verified-here flags as the guide is completed.
+| Android (AAB) | `flutter build appbundle` | Not built here — toolchain-gated UAT (Android SDK absent); no result in `docs/TEST-RESULTS.md`. | Operator — Android SDK host; install the AAB and smoke-test Jitsi + FCM |
+| Android (split APK) | `flutter build apk --split-per-abi` | Not built here — toolchain-gated UAT (Android SDK absent); no result in `docs/TEST-RESULTS.md`. | Operator — Android SDK host; install the APK and smoke-test Jitsi + FCM |
+| iOS | `flutter build ipa` | Not built here — toolchain-gated UAT (no macOS/Xcode host); no result in `docs/TEST-RESULTS.md`. | Operator — macOS + Xcode host; TestFlight/device smoke test |
+| Linux | `flutter build linux --release` | Local attempt **recorded, not built**: exit `1` (`ninja: error: unknown target 'install'`) on the marker-only Phase 1 scaffold; no bundle. See `docs/TEST-RESULTS.md`. Toolchain-gated UAT. | Operator — regenerate native runner sources, rebuild, confirm `build/linux/x64/release/bundle` |
+| Windows | `flutter build windows --release` | Not built here — toolchain-gated UAT (no Windows host / Visual Studio); no result in `docs/TEST-RESULTS.md`. | Operator — Windows host with the Visual Studio C++ workload |
+| macOS | `flutter build macos --release` | Not built here — toolchain-gated UAT (no macOS/Xcode host); no result in `docs/TEST-RESULTS.md`. | Operator — macOS + Xcode host |
+
+Only Web and Linux carry a local result in `docs/TEST-RESULTS.md`; Android, iOS, Windows, and macOS are labeled toolchain-gated UAT with an owner. A documented command is not a green build.
 
 ## 4. Desktop minimum window size
 
-Desktop targets are documented in this section. Read the minimum-window requirement before running any desktop build step.
+Desktop builds require a minimum window of **840×600 dp**. Below 840dp width the navigation rail and multi-pane layout cannot fit; use a compact-width window or the Web target instead.
+
+Read this requirement before any desktop build step below. Desktop minimum size is enforced in the native runner sources, **not** by a Flutter window-sizing package: no such package is added here (no new dependency and no package-legitimacy gate).
+
+### Linux
+
+```bash
+flutter build linux --release   # Linux target -> build/linux/x64/release/bundle
+```
+
+Set the GTK geometry hints in the generated `linux/runner/my_application.cc`:
+
+```cpp
+GdkGeometry hints;
+hints.min_width  = 600;
+hints.min_height = 480;
+gtk_window_set_geometry_hints(GTK_WINDOW(window), nullptr, &hints, GDK_HINT_MIN_SIZE);
+```
+
+`gtk_window_set_geometry_hints` and `GdkGeometry` are official GTK3 APIs. The `600`/`480` values are an assumed starting point aligned to the `kCompactBreakpoint = 600` in `app/lib/core/routing/adaptive_shell.dart`; adjust only on operator-UAT evidence. The native runner sources are marker-only in this checkout, so regenerate them with the command in [`docs/SETUP.md`](SETUP.md) §7 before editing. The Linux build attempted here failed on that marker scaffold — see `docs/TEST-RESULTS.md`.
+
+### Windows
+
+```bash
+flutter build windows --release   # Windows target -> build/windows/x64/runner/Release/
+```
+
+Apply the minimum size with `WM_GETMINMAXINFO` in the generated Windows runner. The generated file name is expected to be `windows/runner/win32_window.cpp`; **verify the exact file name after `flutter create`** because the committed folder is marker-only here.
+
+### macOS
+
+```bash
+flutter build macos --release   # macOS target -> build/macos/Build/Products/Release/
+```
+
+Set `NSWindow.minSize` in the generated macOS runner. The generated file name is expected to be `macos/Runner/MainFlutterWindow.swift`; **verify the exact file name after `flutter create`** because the committed folder is marker-only here.
 
 ## 5. PWA install + audit
 
