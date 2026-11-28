@@ -146,27 +146,78 @@ Audit with `npx lighthouse <url>` and confirm the PWA category passes. If no Chr
 npx lighthouse <url>   # Web PWA audit — OPERATOR UAT (no Chrome binary in this environment)
 ```
 
-Chrome has deprecated the Lighthouse PWA category and points to Chrome DevTools PWA tooling; use the DevTools Application panel as the alternative installability check. **No Lighthouse audit was run in this environment** — this line is operator UAT, never a reported pass.
+Chrome has deprecated the Lighthouse PWA category and points to Chrome DevTools PWA tooling; use the DevTools Application panel as the alternative installability check. **No Lighthouse audit was run in this environment** — this line is operator UAT, never a reported pass. Installability stays gated on the four operator icon binaries above and a verified service-worker SDK pin; no installability pass is claimed here.
 
 ## 6. Platform limitation table
 
 | Target | Live class (Jitsi) | Push notifications | Caveat to state |
 |--------|--------------------|--------------------|-----------------|
 | Web (installable PWA) | Jitsi IFrame API in-app | FCM via VAPID + service worker; foreground toast; iOS 16.4+ Home-Screen push | Install prompt required for PWA; audit with Lighthouse or operator UAT |
+| Android | Native `jitsi_meet_flutter_sdk` | Native FCM | Build is toolchain-gated here → operator UAT |
+| iOS | Native `jitsi_meet_flutter_sdk` | Native FCM | Build is toolchain-gated here → operator UAT |
+| macOS | Webview embed (`webview_flutter`) | No native FCM — Firestore listeners + local notifications | Notifications work only while the app is open |
+| Linux | External launch (`url_launcher`) | No native FCM — Firestore listeners + local notifications | In-app video unsupported; opens in browser; notifications only while app is open |
+| Windows | External launch (`url_launcher`) | No native FCM — Firestore listeners + local notifications | In-app video unsupported; opens in browser; notifications only while app is open |
 
-The other five target rows and the universal footnotes are appended below with the remaining matrix rows.
+### Universal footnotes
+
+1. All video is peer-to-peer. Nothing is recorded or stored on our servers.
+2. Teacher moderator controls are best-effort on the public `meet.jit.si` service; admit/mute-others is not available in v1.
+3. `meet.jit.si` public rooms have no JWT auth — unguessable server-generated room name is the access control.
+
+### Zero-recording notice
+
+All video is peer-to-peer. Nothing is recorded or stored on our servers.
+
+### Moderator ceiling
+
+Teacher moderator controls are best-effort on the public `meet.jit.si` service; admit/mute-others is not available in v1.
+
+### Toolchain-gated UAT
+
+Android, iOS, Windows, and macOS builds were **not executed in this environment** (SDK/toolchain gated). Exact build commands are documented; validation is operator UAT.
+
+### Teacher roster security contract
+
+Teachers can read only their assigned classes and the students in those classes. All other sensitive collections remain Admin-SDK-only. Roles, grades, and room names are never decided by the client.
+
+### Honest test reporting
+
+Report only the targets actually built and tested here (Web and Linux). Record every command run and its result; do not mark a gated target green. The Linux row in `docs/TEST-RESULTS.md` is a scaffold-gated failed attempt with no bundle, so it is never presented as a built target here.
 
 ## 7. No-hard-cap billing caveat
 
-Read [`docs/BILLING.md`](BILLING.md) in full before linking a billing account. The following operator-facing truth is preserved verbatim from that document:
+Read [`docs/BILLING.md`](BILLING.md) in full before linking a billing account. Its operator-facing cost truth is reproduced verbatim here — it is not softened or paraphrased:
+
+> 1. **Blaze is mandatory for Gen 2 Functions.** Cloud Functions for Firebase 2nd gen requires the
+>    **Blaze** (pay-as-you-go) plan with a linked billing account; Spark cannot deploy functions.
+>    Linking a billing account auto-upgrades the project to Blaze. Blaze has **no hard spend cap by
+>    default**.
+>
+> 2. **A budget alert is NOT a spend cap.** It only sends notifications when a threshold is
+>    crossed; it does not pause usage, stop functions, or prevent charges. A "$0 budget alert" was
+>    never a protection mechanism.
+>
+> 4. **Even that spend cap is not a hard cap.** It is **Preview**: enforcement can be delayed by
+>    several minutes, and any spend during that delay is billed. Configure the budget slightly
+>    below your absolute limit. **No cap is instantaneous or hard.** The only true stop is
+>    **disabling billing**.
+
+From the same document, the compact operator copy retained verbatim:
 
 > A **$0 budget alert is NOT a spend cap** — it only notifies. The Cloud Run functions spend cap and budget alerts are Preview and can be delayed; **no cap is instantaneous or hard**. The only true stop is **disabling billing**. Configure the cap below your absolute limit and keep emulator-first development.
->
+
+**Blunt summary ([`docs/BILLING.md`](BILLING.md)):**
+
 > A $0 budget alert alone never kept anything free.
+
+No claim of a hard $0 cap appears in this guide. The mandatory guardrails remain the smallest-positive Cloud Run functions spend cap, low-threshold budget alerts (notify only), `maxInstances: 5`, `256 MiB` memory, region pinning `us-central1`, and emulator-first development; see [`docs/BILLING.md`](BILLING.md) for the full list and the differing no-cost quota cycles.
 
 ## 8. Placeholder / no-credentials guarantee
 
 No real Firebase project ID, API key, service-account JSON, VAPID private key, or populated `.env` is committed. `demo-educonnect` and `PLACEHOLDER_*` are placeholders only.
+
+Concretely: the committed Firebase alias is `demo-educonnect`; `app/lib/firebase_options.dart` and `app/web/firebase-messaging-sw.js` use `PLACEHOLDER_*` values such as `PLACEHOLDER_WEB_API_KEY` and `PLACEHOLDER_PINNED_SDK_VERSION`. The service-worker pin is replaced only with a verified version from FlutterFire on a toolchain-equipped host, never invented here. There are no real credentials to copy from this repository.
 
 ---
 
