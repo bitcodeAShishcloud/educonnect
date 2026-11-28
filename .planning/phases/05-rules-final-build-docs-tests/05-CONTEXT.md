@@ -22,6 +22,11 @@ Finalize the Firestore security contract (including teacher roster reads), prove
 - [PWA audit] Q: "How to audit the PWA?" → Selected: "Use `npx lighthouse` if a Chrome binary is available; otherwise document the audit as operator UAT with the exact command" — cheap to change: one command.
 - [Test matrix] Q: "What counts as green here?" → Selected: "Node unit suite, Flutter analyze/test/web build, rules structural + adversarial emulator suites, and Linux desktop build if dependencies permit" — cheap to change: CI config.
 
+### Research Open Questions (resolved)
+- [Roster reads] Q: "What does teacher roster read mean?" → Selected: "Teacher reads only classes where `teacher_id == uid`; student UIDs come from `student_ids`; individual `users/{uid}` docs stay owner/admin-only." **Reversibility:** costly — security contract; user-approved. No schema change.
+- [Linux toolchain] Q: "Install CMake + ninja to unblock Linux build?" → Selected: "Yes — install build tools via pacman so the Linux target is actually verified here; no new app dependencies." — cheap to change: environment only.
+- [Adversarial harness] Q: "Where does the rewritten harness live?" → Selected: "Track a credential-free copy in `scripts/` so fresh checkouts can run the adversarial suite; the `/tmp` scratch harness remains disposable" — cheap to change: test file only.
+
 ### the agent's Discretion
 
 Internal doc layout and test-file organization are at the agent's discretion within the locked security contract and build matrix.
