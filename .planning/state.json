@@ -26,13 +26,13 @@
     {
       "number": "5",
       "name": "Rules Final, Build Docs & Tests",
-      "status": "in_progress"
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 5 of 5 · 80% · ready to verify"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-11-28T06:27:18.829Z"
+  "updated_at": "2026-11-28T09:28:12.761Z"
 }

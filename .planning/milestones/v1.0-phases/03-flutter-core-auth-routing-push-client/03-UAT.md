@@ -4,6 +4,10 @@ phase: 3-Flutter Core — Auth, Routing & Push Client
 source: [03-VERIFICATION.md]
 started: 2026-11-25T13:12:00Z
 updated: 2026-11-25T13:12:00Z
+audit_acknowledged:
+  milestone: v1.0
+  at: 2026-11-28
+  gap_snapshot: "testing::scenarios=10"
 ---
 
 ## Current Test
