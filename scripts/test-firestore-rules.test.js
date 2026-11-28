@@ -139,3 +139,35 @@ test('no unresolved rule marker comment remains in firestore.rules', () => {
   assert.doesNotMatch(rules, /\/\/\s*TODO\b/);
   assert.doesNotMatch(effectiveRules, /\bTODO\b/);
 });
+
+// --- milestone integration blocker: deploy-time composite index -------------
+// Firestore's emulator auto-creates missing indexes, so a missing entry here
+// passes local rules tests but makes `firebase deploy` / production reads fail.
+test('exams teacher list declares the composite index its query requires', () => {
+  const indexesPath = path.join(__dirname, '..', 'firestore.indexes.json');
+  const indexes = JSON.parse(fs.readFileSync(indexesPath, 'utf8'));
+  const teacherListIndex = (indexes.indexes ?? []).find(
+    (index) =>
+      index.collectionGroup === 'exams' &&
+      index.queryScope === 'COLLECTION' &&
+      Array.isArray(index.fields) &&
+      index.fields.length === 2 &&
+      index.fields[0].fieldPath === 'teacher_id' &&
+      index.fields[0].order === 'ASCENDING' &&
+      index.fields[1].fieldPath === 'start_time' &&
+      index.fields[1].order === 'DESCENDING'
+  );
+  assert.ok(
+    teacherListIndex,
+    'firestore.indexes.json must declare exams(teacher_id ASC, start_time DESC)'
+  );
+
+  // Keep the guard tied to the real query shape so a changed query cannot
+  // leave a stale index claiming coverage it no longer provides.
+  const examSource = fs.readFileSync(
+    path.join(__dirname, '..', 'functions', 'src', 'services', 'examService.js'),
+    'utf8'
+  );
+  assert.match(examSource, /\.where\('teacher_id',\s*'==',\s*actor\.uid\)/);
+  assert.match(examSource, /\.orderBy\('start_time',\s*'desc'\)/);
+});
