@@ -60,15 +60,15 @@ deferred:
 | 5 | [05-01 T4] Fail-closed shape of meetings, exams, submissions, exam_drafts, notification_events unchanged | ✓ VERIFIED | `firestore.rules:52-98` deny-all/owner shapes intact; guard tests for exams/submissions/drafts; harness checks 5–6, 9, 13–15 (meeting writes, draft recipient scoping, notification recipient scoping). |
 | 6 | [05-01 T5] A credential-free adversarial harness tracked in `scripts/` proves the contract against the emulator with `demo-educonnect` | ✓ VERIFIED | `scripts/test-firestore-rules.adversarial.test.js` repo-relative `path.join(__dirname,'..','firestore.rules')`, `PROJECT_ID='demo-educonnect'`, no credential path; 16 `check()` cases; 16/16 PASS exit 0. Manifest declares `@firebase/rules-unit-testing` 6.0.0; nothing installed here. |
 | 7 | [SC2/05-03 T10] One build doc lets a developer produce all six targets with exact commands and honest verified-here flags | ✓ VERIFIED | `docs/BUILD.md`: eight sections in fixed order, seven build commands (Web, Android AAB, Android APK, iOS, Linux, Windows, macOS) each in a fenced block with output path; six-target matrix with `Verified here?`/`UAT owner` citing `TEST-RESULTS.md`. |
-| 8 | [05-03 T11] Build doc states the 840×600 dp desktop minimum before the desktop build steps | ✓ VERIFIED | `docs/BUILD.md:83` statement; first fenced desktop commands at 90/107/115. GTK hint corrected to `840`/`600` in commit `8990e25` (code-review WR-02 fix). |
-| 9 | [05-03 T12] Platform limitation table names every target's video path, push path and caveat, with zero-recording and best-effort-moderation footnotes | ✓ VERIFIED | `docs/BUILD.md:153-174`: six data rows, three numbered universal footnotes, zero-recording notice, moderator ceiling, roster security contract, honest test-reporting line — verbatim from `05-UI-SPEC.md`. |
-| 10 | [05-03 T13] No-hard-cap billing caveat from `docs/BILLING.md` preserved verbatim and cross-linked; no hard $0 cap claim | ✓ VERIFIED | Facts 1/2/4 and blunt summary programmatically matched verbatim against `docs/BILLING.md`; cross-links at BUILD.md:190,210,214; `8990e25` fixed false "same document" attribution (WR-01) to "Phase 5 UI design contract"; only "hard $0 cap" occurrence is the denial at line 213. |
-| 11 | [05-03 T14] PWA prerequisites, Lighthouse operator-UAT command with deprecation note, and placeholder guarantee; no unclaimed audit | ✓ VERIFIED | `docs/BUILD.md:122-149,216-220`: four icon binaries, `PLACEHOLDER_PINNED_SDK_VERSION` substitution, `npx lighthouse <url>` marked OPERATOR UAT with deprecation/DevTools note, "No Lighthouse audit was run"; `demo-educonnect`/`PLACEHOLDER_*` guarantee. |
+| 8 | [05-03 T11] Build doc states the 840×600 dp desktop minimum before the desktop build steps | ✓ VERIFIED | `docs/BUILD.md:82` statement; first fenced desktop commands at 89/106/114. GTK hint corrected to `840`/`600` in commit `8990e25` (code-review WR-02 fix). |
+| 9 | [05-03 T12] Platform limitation table names every target's video path, push path and caveat, with zero-recording and best-effort-moderation footnotes | ✓ VERIFIED | `docs/BUILD.md:152-173`: six data rows, three numbered universal footnotes, zero-recording notice, moderator ceiling, roster security contract, honest test-reporting line — verbatim from `05-UI-SPEC.md`. |
+| 10 | [05-03 T13] No-hard-cap billing caveat from `docs/BILLING.md` preserved verbatim and cross-linked; no hard $0 cap claim | ✓ VERIFIED | Facts 1/2/4 and blunt summary programmatically matched verbatim against `docs/BILLING.md`; cross-links at BUILD.md:189,209,213; `8990e25` fixed false "same document" attribution (WR-01) to "Phase 5 UI design contract"; only "hard $0 cap" occurrence is the denial at line 212. |
+| 11 | [05-03 T14] PWA prerequisites, Lighthouse operator-UAT command with deprecation note, and placeholder guarantee; no unclaimed audit | ✓ VERIFIED | `docs/BUILD.md:121-148,215-219`: four icon binaries, `PLACEHOLDER_PINNED_SDK_VERSION` substitution, `npx lighthouse <url>` marked OPERATOR UAT with deprecation/DevTools note, "No Lighthouse audit was run"; `demo-educonnect`/`PLACEHOLDER_*` guarantee. |
 | 12 | [05-03 T15] Documentation-only phase: no new app screen, widget, color, type role or spacing token | ✓ VERIFIED | Only `docs/BUILD.md` created in plan 03; no app/functions/scripts/rules source touched by plan 03 (per task commits). Material 3 tokens reused unchanged; confirmed by git diff of `53f7e4b`/`e0508bd`/`ddf96dd`. |
 | 13 | [SC3/05-02 T6] Every runnable local suite in the green baseline executed here with exact command and result recorded | ✓ VERIFIED | Re-ran all: root Node 15/15, Functions 56/56, `flutter analyze` no issues, `flutter test` 116/116, `flutter build web --no-wasm-dry-run` ✓ Built build/web + `index.html` present. `docs/TEST-RESULTS.md` has 10 result rows each with exit code. |
 | 14 | [05-02 T7] Each Functions integration test file runs in its own fresh emulator session | ✓ VERIFIED | `emulators:exec --only auth,functions,firestore --project demo-educonnect` invoked for `notification-events.integration.test.js` alone; 1 pass/0 fail, `snap.size == 1` held; shared-state inflation warning documented at TEST-RESULTS.md:46. |
 | 15 | [05-02 T8] Linux desktop build attempted with CMake/ninja installed; outcome recorded honestly as built or toolchain-gated UAT | ✓ VERIFIED | `sudo pacman -S --noconfirm cmake ninja` exit 0 (cmake 4.4.4, ninja 1.13.2); `flutter build linux --release` exit 1 on marker scaffold, no bundle; recorded as toolchain-gated UAT, never green. |
-| 16 | [05-02 T9] Android, iOS, Windows and macOS documented as UAT, not claimed as executed here | ✓ VERIFIED | `docs/TEST-RESULTS.md:138` and `docs/BUILD.md:72-77,178` label all four toolchain-gated UAT with an owner; no green result row for any of them; only Web carries a local pass. |
+| 16 | [05-02 T9] Android, iOS, Windows and macOS documented as UAT, not claimed as executed here | ✓ VERIFIED | `docs/TEST-RESULTS.md:138` and `docs/BUILD.md:71-76,177` label all four toolchain-gated UAT with an owner; no green result row for any of them; only Web carries a local pass. |
 
 **Score:** 16/16 truths verified (0 present-but-behavior-unverified).
 
@@ -98,7 +98,7 @@ Not applicable — initial verification (no re-verification run, no new-scope fi
 | `scripts/test-firestore-rules.test.js` | Extended source-level structural guard | ✓ VERIFIED | 141 lines; 15/15 root suite passes; new classes-membership and marker-absence assertions present. |
 | `scripts/rules-harness/package.json` | Declared dev dependency for fresh checkouts | ✓ VERIFIED | Valid JSON; `@firebase/rules-unit-testing` `6.0.0`; `test` script via `emulators:exec`; nothing installed here. |
 | `docs/TEST-RESULTS.md` | Exact command/result/exit-code evidence log | ✓ VERIFIED | 10 result rows with exit codes; one-file-per-emulator proof; green baseline; Linux UAT; operator-UAT section. |
-| `docs/BUILD.md` | Six-target build/run guide with honest flags | ✓ VERIFIED | 224 lines; 8 sections, 7 commands, 6-row matrix, 840×600 dp, limitation table, verbatim billing copy, placeholder guarantee. |
+| `docs/BUILD.md` | Six-target build/run guide with honest flags | ✓ VERIFIED | 223 lines; 8 sections, 7 commands, 6-row matrix, 840×600 dp, limitation table, verbatim billing copy, placeholder guarantee. |
 
 ### Key Link Verification
 
@@ -107,7 +107,7 @@ Not applicable — initial verification (no re-verification run, no new-scope fi
 | `firestore.rules` | `scripts/test-firestore-rules.adversarial.test.js` | `readFileSync(path.join(__dirname,'..','firestore.rules'))` | ✓ WIRED | Harness loads the exact shipped rules file (line 17/20). |
 | `scripts/test-firestore-rules.test.js` | `firestore.rules` | `collectionBlock('classes')` source guard | ✓ WIRED | Guard extracts and asserts the classes read condition (line 123-134). |
 | `docs/TEST-RESULTS.md` | `functions/test/integration` | `emulators:exec ... integration` | ✓ WIRED | Row at line 13 + fenced reproduction at 27-29; verified by re-run. |
-| `docs/BUILD.md` | `docs/BILLING.md` | cross-link, verbatim no-hard-cap caveat | ✓ WIRED | Cross-links at 190/210/214; facts 1/2/4 + blunt summary matched verbatim. |
+| `docs/BUILD.md` | `docs/BILLING.md` | cross-link, verbatim no-hard-cap caveat | ✓ WIRED | Cross-links at 189/209/213; facts 1/2/4 + blunt summary matched verbatim. |
 | `docs/BUILD.md` | `docs/TEST-RESULTS.md` | build matrix "Verified here?" column | ✓ WIRED | Web/Linux flags point to recorded results; 5 cross-link references. |
 
 ### Data-Flow Trace (Level 4)
@@ -165,7 +165,9 @@ Disabled tests on requirements: 0. Circular patterns detected: 0. Insufficient a
 
 | File | Line | Pattern | Severity | Impact |
 |------|------|---------|----------|--------|
-| `docs/BUILD.md` | 164, 173 | "not available in v1" (moderator ceiling) | ℹ️ Info | Deliberate honest limitation copy from `05-UI-SPEC.md`, not a placeholder stub |
+| `docs/BUILD.md` | 163, 172 | "not available in v1" (moderator ceiling) | ℹ️ Info | Deliberate honest limitation copy from `05-UI-SPEC.md`, not a placeholder stub |
+
+The concurrent UI-review commit `d45ebe6` (22/24 UI score) also fixed the build-matrix blank-line split and the Web command-label mismatch; those clarity fixes postdate the plan commits and are reflected in the line citations above.
 | All six modified files | — | TBD / FIXME / XXX / stub return / hardcoded empty data | none | No debt markers or stub implementations found |
 
 No 🛑 Blocker or ⚠️ Warning anti-pattern. Code-review warnings WR-01, WR-02 and info IN-01 were resolved in commit `8990e25` (in HEAD ancestry) and re-verified above.
