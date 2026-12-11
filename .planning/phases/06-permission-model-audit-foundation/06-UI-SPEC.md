@@ -1,7 +1,8 @@
 ---
 phase: "6"
 slug: "permission-model-audit-foundation"
-status: draft
+status: approved
+reviewed_at: 2026-12-12T06:20:00Z
 shadcn_initialized: false
 preset: none
 created: "2026-12-12"
