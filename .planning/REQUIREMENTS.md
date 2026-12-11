@@ -78,13 +78,34 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| [REQ-ID] | Phase [N] | Pending |
+| PERM-01 | Phase 6 | Pending |
+| PERM-02 | Phase 6 | Pending |
+| PERM-03 | Phase 6 | Pending |
+| PERM-04 | Phase 6 | Pending |
+| AUDT-01 | Phase 6 | Pending |
+| AUDT-02 | Phase 6 | Pending |
+| AUDT-03 | Phase 6 | Pending |
+| BHLF-01 | Phase 7 | Pending |
+| BHLF-02 | Phase 7 | Pending |
+| BHLF-03 | Phase 7 | Pending |
+| BHLF-04 | Phase 7 | Pending |
+| CANC-01 | Phase 8 | Pending |
+| CANC-02 | Phase 8 | Pending |
+| CANC-03 | Phase 8 | Pending |
+| CLAS-01 | Phase 9 | Pending |
+| CLAS-02 | Phase 9 | Pending |
+| CLAS-03 | Phase 9 | Pending |
+| ANNC-01 | Phase 10 | Pending |
+| ANNC-02 | Phase 10 | Pending |
+| ANNC-03 | Phase 10 | Pending |
 
 **Coverage:**
-- v1 requirements: 21 total
-- Mapped to phases: 0
-- Unmapped: 21 ⚠️
+- v1 requirements: 20 total (PERM 4, BHLF 4, CLAS 3, CANC 3, ANNC 3, AUDT 3)
+- Mapped to phases: 20
+- Unmapped: 0 ✓
+
+Per-phase: Phase 6 → 7 requirements, Phase 7 → 4, Phase 8 → 3, Phase 9 → 3, Phase 10 → 3. Phase 11 is the release gate re-verifying all 20.
 
 ---
 *Requirements defined: 2026-12-11*
-*Last updated: 2026-12-11 after initial definition*
+*Last updated: 2026-12-12 after roadmap creation*
