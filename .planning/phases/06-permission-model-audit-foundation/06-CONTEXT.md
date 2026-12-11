@@ -27,6 +27,13 @@ Per-teacher permission flags enforced server-side plus the append-only audit log
 - [Teacher UX] Q: "How does a blocked teacher learn why?" → Selected: "Affected actions disabled with tooltip/semantics label; no banner" (matches milestone decision).
 - [Permission UI] Q: "Admin control shape?" → Selected: "Material switches per teacher row in one admin permission screen" (reversible: UI only).
 
+### Research Open Questions (resolved autonomously)
+- [Gate set] Q: "What does `scheduleClasses` gate?" → Selected: "Creating a meeting and starting/ending it; joining stays open so blocked teachers can still attend admin-scheduled classes" (reversible: middleware wiring).
+- [Audit breadth] Q: "Which actions are audited in this phase?" → Selected: "All new permission and claims actions plus every existing admin route mutation (users, classes, product assignment); later phases add their own actions through the same service" (reversible: additive calls).
+- [Audit filters] Q: "Filter/index strategy?" → Selected: "Filters on actor, action, target and date range; cursor pagination via `startAfter`; composite indexes declared in `firestore.indexes.json` and unit-tested because the emulator ignores missing indexes" (reversible: indexes list).
+- [TOKEN_STALE] Q: "How does the client react to a stale token?" → Selected: "Force one `getIdToken(true)` refresh and retry; if still stale show the fixed client message" (reversible: client handler).
+- [Actor label] Q: "How is the actor displayed?" → Selected: "Store `actor_uid` plus a denormalized `actor_label` (email) at write time; no joins, immutable history" (reversible: one field).
+
 ### the agent's Discretion
 
 Internal file layout, audit schema field names beyond the required actor/action/target/summary/outcome/timestamp, filter set details, and test organization.
