@@ -28,7 +28,7 @@ Per-teacher permission flags enforced server-side plus the append-only audit log
 - [Permission UI] Q: "Admin control shape?" → Selected: "Material switches per teacher row in one admin permission screen" (reversible: UI only).
 
 ### Research Open Questions (resolved autonomously)
-- [Gate set] Q: "What does `scheduleClasses` gate?" → Selected: "Creating a meeting and starting/ending it; joining stays open so blocked teachers can still attend admin-scheduled classes" (reversible: middleware wiring).
+- [Gate set] Q: "What does `scheduleClasses` gate?" → Selected: "Creating a meeting and starting it; ending a live class is never gated (a revoked teacher can always end class); joining stays open so blocked teachers can still attend admin-scheduled classes" (reversible: middleware wiring).
 - [Audit breadth] Q: "Which actions are audited in this phase?" → Selected: "All new permission and claims actions plus every existing admin route mutation (users, classes, product assignment); later phases add their own actions through the same service" (reversible: additive calls).
 - [Audit filters] Q: "Filter/index strategy?" → Selected: "Filters on actor, action, target and date range; cursor pagination via `startAfter`; composite indexes declared in `firestore.indexes.json` and unit-tested because the emulator ignores missing indexes" (reversible: indexes list).
 - [TOKEN_STALE] Q: "How does the client react to a stale token?" → Selected: "Force one `getIdToken(true)` refresh and retry; if still stale show the fixed client message" (reversible: client handler).

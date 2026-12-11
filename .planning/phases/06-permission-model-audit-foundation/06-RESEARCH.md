@@ -492,43 +492,51 @@ if (!allowed) const Padding(
 
 ## Open Questions
 
-1. **Exact gate set for `scheduleClasses`**
+1. **Exact gate set for `scheduleClasses`** (RESOLVED)
    - What we know: UI-SPEC disables "Schedule Meeting"; dialog copy says "scheduling and starting live classes".
    - What's unclear: whether `PATCH /teacher/meetings/:id/status` → `ongoing` is gated, and whether `ended` must always be allowed.
    - Recommendation: gate create + start; never gate end. Reuse the schedule copy on the Start control or confirm with the user.
+   - **Resolution:** 06-CONTEXT.md [Gate set]: `scheduleClasses` gates meeting create and the `ongoing` start transition; `ended` is never gated; joining stays open (A-08).
 
-2. **Audit coverage breadth in Phase 6**
+2. **Audit coverage breadth in Phase 6** (RESOLVED)
    - What we know: AUDT-01 says "every privileged admin action"; later phases add more actions.
    - What's unclear: whether existing v1.0 admin mutations (user create/patch/delete, class create/patch/delete, product assign) must be instrumented now.
    - Recommendation: instrument them now (retrofitting is the known risk) and centralize action codes; if scope must shrink, at minimum cover permission changes, role changes, and user delete.
+   - **Resolution:** 06-CONTEXT.md [Audit breadth]: every existing admin route mutation is instrumented this phase, and later phases add their own actions through the same service (06-02 task 1).
 
-3. **Audit filter/index strategy**
+3. **Audit filter/index strategy** (RESOLVED)
    - What we know: the emulator ignores indexes; each equality filter + `created_at desc` needs a composite index.
    - What's unclear: whether the UI permits combining actor/action/target and how many indexes the team accepts.
    - Recommendation: start with three single-filter indexes + cursor pagination; add combination indexes only if the UI allows combinations, and unit-test the index coverage.
+   - **Resolution:** 06-CONTEXT.md [Audit filters]: actor/action/target/date-range filters with `startAfter` cursor pagination; composite indexes are declared in `firestore.indexes.json` and unit-tested. Every accepted filter shape (including `actor_label+created_at` for an email actor) is enumerated in the shared `AUDIT_FILTER_SHAPES` constant and index-checked (06-02 task 3).
 
-4. **Cursor encoding**
+4. **Cursor encoding** (RESOLVED)
    - What we know: duplicate `created_at` values are possible under batch writes.
    - What's unclear: whether `startAfter(ts, docId)` needs an explicit documentId orderBy/index.
    - Recommendation: encode `created_at` + document id; validate in the emulator with tied timestamps; fallback is resolving the last document with one get.
+   - **Resolution:** the cursor is base64url of `millis:docId`, used with `startAfter(Timestamp, docId)` over `orderBy('created_at','desc')`; ties break on document id and a test with two entries sharing a timestamp proves no skip or duplicate (A-04; 06-02 task 3).
 
-5. **`TOKEN_STALE` client handling**
+5. **`TOKEN_STALE` client handling** (RESOLVED)
    - What we know: the client only handles `tokenRefreshRequired` in 200 responses today.
    - What's unclear: whether a 401 `TOKEN_STALE` should auto-call `refreshRole` or show "sign in again".
    - Recommendation: auto force-refresh once, then show a fixed message if it persists; add a widget test.
+   - **Resolution:** 06-CONTEXT.md [TOKEN_STALE]: force one `getIdToken(true)` refresh and retry once; if still stale show the fixed client message (06-03 task 1).
 
-6. **Actor display and filter semantics in the audit UI**
+6. **Actor display and filter semantics in the audit UI** (RESOLVED)
    - What we know: audit stores `actor_uid`; the UI shows and filters by "Actor".
    - What's unclear: whether to resolve uid → email/name at read time or denormalize a label at write time.
    - Recommendation: resolve in the admin API projection with bounded reads; accept uid or email in the filter.
+   - **Resolution:** 06-CONTEXT.md [Actor label]: `actor_label` (email) is denormalized at write time with no joins; the filter accepts a uid (`actor_uid`) or an exact email (`actor_label`) (06-02 task 3).
 
-7. **Permission-change notification**
+7. **Permission-change notification** (RESOLVED)
    - What we know: not required by PERM-01..04; v1.1 research mentions an optional `permissions-changed` FCM kind.
    - Recommendation: skip in Phase 6; the caller provider refresh on resume covers the UX. Record as deferred.
+   - **Resolution:** skipped in Phase 6 (no new FCM kind); the caller provider invalidates on resume and after a 403 (06-03 task 1). Deferred to a later phase.
 
-8. **Where the TTL policy and role-reconciliation steps are documented**
+8. **Where the TTL policy and role-reconciliation steps are documented** (RESOLVED)
    - What we know: `gcloud` is absent here; no real credentials exist.
    - Recommendation: add a short operator section to `docs/BUILD.md` (or the project's setup doc) with the exact `gcloud` command and a dry-run reconciliation query for `users.role` vs claim.
+   - **Resolution:** `docs/BUILD.md` gains an "Audit retention (operator)" section with the exact gcloud TTL command and the asynchronous-deletion caveat (06-01 task 3); index deploy is documented operator work (A-09).
 
 ## Environment Availability
 
