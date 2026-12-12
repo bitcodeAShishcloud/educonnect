@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 8
 current_phase_name: Exam Continuity & Cancel/Unpublish
 status: executing
-stopped_at: Completed 08-02-PLAN.md
-last_updated: "2026-12-12T16:07:00.000Z"
+stopped_at: Completed 08-03-PLAN.md
+last_updated: "2026-12-12T16:26:05.000Z"
 last_activity: 2026-12-12
-last_activity_desc: Completed 08-02 (meeting cancel, join gate and secret-free event)
-state_head: 8e4921763fbe5bcb29e6d3cff5e92a2c43f23e1f
+last_activity_desc: Completed 08-03 (permission revoke cascade with bounded follow-up passes)
+state_head: e977fa736e759803dd567e30cc36a12c56942649
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 12
-  completed_plans: 10
+  completed_plans: 11
   percent: 33
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 8 (Exam Continuity & Cancel/Unpublish) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Executing Phase 8
-Last activity: 2026-12-12 — Completed 08-02 (meeting cancel, join gate and secret-free event)
+Last activity: 2026-12-12 — Completed 08-03 (permission revoke cascade with bounded follow-up passes)
 
 Progress: [███░░░░░░░] 33%
 
@@ -53,6 +53,7 @@ Progress: [███░░░░░░░] 33%
 | Phase 7 P04 | 42min | 3 tasks | 9 files |
 | Phase 08 P01 | 21min | 3 tasks | 11 files |
 | Phase 08 P02 | 12min | 3 tasks | 9 files |
+| Phase 08 P03 | 10min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -90,6 +91,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 8]: A cancelled meeting is terminal: the join route returns 409 MEETING_CANCELLED with no room field after membership, and setStatus refuses every transition out of it
 - [Phase 8]: MEETING_STATUSES is the persisted enum while LOCKED_STATUSES stays the teacher-settable list, so PATCH still rejects cancelled with 422
 - [Phase 8]: The cancellation push and desktop event carry only kind/classId/meetingId; a repeat cancel is a no-op with exactly one push and one audit row
+- [Phase 8]: Revoke cascade fires only on true->false inside the permission transaction: scheduled meetings cancelled, attempt-free published exams drafted, attempted exams closed; grants and repeated revokes write no cascade entry and send no push
+- [Phase 8]: Cascade is bounded (50 per collection per pass, CASCADE_LIMIT+1 truncation probe, at most 10 follow-up passes) with one permission.cascade summary per productive pass and secret-free pushes only after each commit; setPermissions still returns the merged permissions map
+- [Phase 8]: Composite indexes meetings(teacher_id,status) and exams(teacher_id,status) back the cascade equality queries
 
 ### Pending Todos
 
@@ -119,10 +123,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T16:07:00.000Z
-Stopped at: Completed 08-02-PLAN.md
+Last session: 2026-12-12T16:26:05.000Z
+Stopped at: Completed 08-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Continue Phase 8 with /gsd-execute-phase 8 (08-03 next)
+- Continue Phase 8 with /gsd-execute-phase 8 (08-04 next)
