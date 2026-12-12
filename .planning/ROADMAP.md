@@ -12,7 +12,7 @@
 
 ## Phases
 
-- [ ] **Phase 6: Permission Model & Audit Foundation** - Per-teacher schedule/exam permissions enforced server-side, plus the append-only audit log.
+- [x] **Phase 6: Permission Model & Audit Foundation** - Per-teacher schedule/exam permissions enforced server-side, plus the append-only audit log. (completed 2026-12-12)
 - [ ] **Phase 7: Admin-on-Behalf Actions** - Admin acts for any teacher with explicit actor and on-behalf attribution.
 - [ ] **Phase 8: Exam Continuity & Cancel/Unpublish** - Cancel meetings and unpublish exams while in-progress attempts still finish and grade.
 - [ ] **Phase 9: Class Overrides & Safe Cascades** - Reassign teachers, manage students, and delete classes without orphans or broken attempts.
@@ -31,7 +31,7 @@
   3. Every privileged admin action writes an audit entry carrying actor, action, target, summary, outcome and a server timestamp.
   4. Admin can browse the audit log with pagination and filters by actor, action, target and date.
   5. Audit entries are server-written only, client-immutable, free of secrets and answer keys, and carry an expiry at 180 days.
-**Plans**: 4/4 plans executed
+**Plans**: 4/4 plans complete
 - [x] 06-01-PLAN.md
 - [x] 06-02-PLAN.md
 - [x] 06-03-PLAN.md
@@ -105,7 +105,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 6. Permission Model & Audit Foundation | 3/4 | In Progress | - |
+| 6. Permission Model & Audit Foundation | 4/4 | Complete    | 2026-12-12 |
 | 7. Admin-on-Behalf Actions | 0/TBD | Not started | - |
 | 8. Exam Continuity & Cancel/Unpublish | 0/TBD | Not started | - |
 | 9. Class Overrides & Safe Cascades | 0/TBD | Not started | - |
