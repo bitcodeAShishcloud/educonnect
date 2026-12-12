@@ -426,18 +426,24 @@ function createAdminRouter() {
         throw new ApiError('NOT_FOUND', 404, 'user not found');
       }
       const uid = match.uid;
-      const current = (await getDocument('users', uid)) ?? {};
-      const existing = Array.isArray(current.assigned_products)
-        ? current.assigned_products
-        : [];
-      const assignedProducts = [...new Set([...existing, product])];
       const actor = callerOf(req);
-      await runAuditedTransaction(async (transaction) => {
-        transaction.update(db().collection('users').doc(uid), {
-          assigned_products: assignedProducts,
-        });
+      // Read and merge INSIDE the transaction: two concurrent assignments of
+      // different products must not lose one another (the same race class
+      // patchClassInTransaction solves for class membership).
+      const assignedProducts = await runAuditedTransaction(async (transaction) => {
+        const ref = db().collection('users').doc(uid);
+        const snap = await transaction.get(ref);
+        if (!snap.exists) {
+          throw new ApiError('NOT_FOUND', 404, 'user not found');
+        }
+        const current = snap.data() ?? {};
+        const existing = Array.isArray(current.assigned_products)
+          ? current.assigned_products
+          : [];
+        const merged = [...new Set([...existing, product])];
+        transaction.update(ref, { assigned_products: merged });
         return {
-          result: null,
+          result: merged,
           audit: buildEntry({
             actor,
             action: AUDIT_ACTIONS.PRODUCT_ASSIGN,
