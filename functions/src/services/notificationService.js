@@ -92,6 +92,63 @@ const EVENT_KIND_WHITELIST = Object.freeze([
   'exam-published',
 ]);
 
+// WR-04: secret-freedom is enforced per kind at this service boundary, not
+// by caller discipline. EVENT_FIELD_WHITELIST above stays as the union of
+// everything any kind may persist (existing consumers read it that way);
+// EVENT_FIELDS_BY_KIND is the stricter per-kind allowance actually applied
+// by persistDesktopEvent — meeting-cancelled can never copy joinUrl, so a
+// mistaken or future caller smuggling the room capability into a cancelled
+// payload cannot persist it into the client-readable collection.
+const EVENT_FIELDS_BY_KIND = Object.freeze({
+  'product-assigned': Object.freeze(['kind']),
+  'meeting-created': Object.freeze(['kind', 'classId', 'meetingId', 'joinUrl']),
+  'meeting-status': Object.freeze(['kind', 'classId', 'meetingId', 'joinUrl']),
+  'meeting-cancelled': Object.freeze(['kind', 'classId', 'meetingId']),
+  'exam-published': Object.freeze(['kind', 'classId', 'examId']),
+});
+
+// The same per-kind discipline for the FCM data payload in notify(). The
+// live-meeting kinds legitimately carry the room capability (and title /
+// status) to enrolled devices; the cancelled kind never does.
+const FCM_FIELDS_BY_KIND = Object.freeze({
+  'product-assigned': Object.freeze(['kind']),
+  'meeting-created': Object.freeze([
+    'kind',
+    'classId',
+    'meetingId',
+    'title',
+    'roomName',
+    'joinUrl',
+  ]),
+  'meeting-status': Object.freeze([
+    'kind',
+    'classId',
+    'meetingId',
+    'status',
+    'roomName',
+    'joinUrl',
+  ]),
+  'meeting-cancelled': Object.freeze(['kind', 'classId', 'meetingId']),
+  'exam-published': Object.freeze(['kind', 'classId', 'examId']),
+});
+
+// Build a NEW payload carrying only `allowedFields` present on `payload`.
+// Unknown kinds return the payload unchanged at the FCM layer (their FCM
+// delivery contract is untouched), while persistDesktopEvent below still
+// refuses to persist them at all.
+function projectPayloadForKind(payload, allowedFields) {
+  if (!allowedFields || !payload || typeof payload !== 'object') {
+    return payload;
+  }
+  const projected = {};
+  for (const key of allowedFields) {
+    if (payload[key] !== undefined) {
+      projected[key] = payload[key];
+    }
+  }
+  return projected;
+}
+
 function areRecipientsValid(recipientUids) {
   return (
     Array.isArray(recipientUids) &&
@@ -111,13 +168,19 @@ async function persistDesktopEvent(recipientUids, payload) {
   if (!EVENT_KIND_WHITELIST.includes(payload?.kind)) {
     return null;
   }
+  // WR-04: per-kind allowance, not the global union — a meeting-cancelled
+  // payload can never persist joinUrl/roomName, whatever the caller sent.
+  const allowedFields = EVENT_FIELDS_BY_KIND[payload.kind];
+  if (!allowedFields) {
+    return null;
+  }
   const db = firestoreProvider();
   const ref = db.collection('notification_events').doc();
   const event = {
     recipient_uids: [...recipientUids],
     created_at: FieldValue.serverTimestamp(),
   };
-  for (const key of EVENT_FIELD_WHITELIST) {
+  for (const key of allowedFields) {
     const value = payload?.[key];
     if (typeof value === 'string') {
       event[key] = value;
@@ -137,10 +200,15 @@ async function notify(tokens, payload, send, recipientUids) {
   const sender =
     send || ((message) => messagingProvider().sendEachForMulticast(message));
   const deadTokens = [];
+  // WR-04: the same per-kind filter on the FCM data payload — a
+  // meeting-cancelled push carries only kind/classId/meetingId even if the
+  // caller smuggled joinUrl/roomName in. Unknown kinds keep their existing
+  // verbatim FCM delivery (and are still never persisted below).
+  const data = projectPayloadForKind(payload, FCM_FIELDS_BY_KIND[payload?.kind]);
 
   for (let i = 0; i < unique.length; i += MAX_TOKENS) {
     const chunk = unique.slice(i, i + MAX_TOKENS);
-    const response = await sender({ tokens: chunk, data: payload });
+    const response = await sender({ tokens: chunk, data });
     const responses = Array.isArray(response?.responses)
       ? response.responses
       : [];
@@ -229,4 +297,6 @@ module.exports = {
   DEAD_TOKEN_CODES,
   EVENT_FIELD_WHITELIST,
   EVENT_KIND_WHITELIST,
+  EVENT_FIELDS_BY_KIND,
+  FCM_FIELDS_BY_KIND,
 };

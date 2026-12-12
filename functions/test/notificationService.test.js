@@ -371,11 +371,15 @@ test('notifyClass persists a secret-free meeting-cancelled event for the class',
   __setFirestoreProvider(() => db);
 
   try {
-    const fakeSend = async (message) => ({
-      responses: message.tokens.map(okResult),
-    });
-    // Exactly the payload meetingService.cancelMeeting sends, plus a
-    // non-whitelisted roomName a caller might smuggle in.
+    const sendCalls = [];
+    const fakeSend = async (message) => {
+      sendCalls.push(message);
+      return { responses: message.tokens.map(okResult) };
+    };
+    // Exactly the payload meetingService.cancelMeeting sends, plus the room
+    // capability a mistaken caller might smuggle in (WR-04): joinUrl is on
+    // the GLOBAL event whitelist, so only the per-kind cancelled allowance
+    // (kind/classId/meetingId) can keep it out of both FCM and persistence.
     await notifyClass(
       'class-1',
       {
@@ -383,6 +387,7 @@ test('notifyClass persists a secret-free meeting-cancelled event for the class',
         classId: 'class-1',
         meetingId: 'meeting-1',
         roomName: 'ec-secret-room-name',
+        joinUrl: 'https://meet.jit.si/ec-secret-room-name',
       },
       fakeSend
     );
@@ -399,6 +404,16 @@ test('notifyClass persists a secret-free meeting-cancelled event for the class',
     assert.equal(data.kind, 'meeting-cancelled');
     assert.equal(data.meetingId, 'meeting-1');
     assert.equal(JSON.stringify(data).includes('ec-secret-room-name'), false);
+    assert.equal('joinUrl' in data, false, 'joinUrl must never persist for meeting-cancelled');
+
+    // The FCM data payload is filtered per kind too.
+    assert.equal(sendCalls.length, 1);
+    assert.deepEqual(sendCalls[0].data, {
+      kind: 'meeting-cancelled',
+      classId: 'class-1',
+      meetingId: 'meeting-1',
+    });
+    assert.equal(JSON.stringify(sendCalls[0].data).includes('ec-secret-room-name'), false);
   } finally {
     __resetProviders();
   }
