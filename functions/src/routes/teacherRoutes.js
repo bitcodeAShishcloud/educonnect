@@ -9,7 +9,7 @@
 // enforced inside meetingService, never from a body-supplied teacher id.
 
 const express = require('express');
-const { requirePermission } = require('../middleware');
+const { requirePermission, resolveActionContext } = require('../middleware');
 const { createMeeting, setStatus, listTeacherMeetings } = require('../services/meetingService');
 const {
   createExam,
@@ -33,9 +33,13 @@ function createTeacherRouter() {
 
   // POST /api/teacher/meetings — server generates the unguessable room name.
   // Gated by the per-teacher scheduleClasses permission (admin bypass).
+  // The self-context keeps the teacher's own behavior unchanged; an admin
+  // mutation without an on-behalf target is deliberately 422 INVALID_TEACHER_ID
+  // because the admin surface is /admin/on-behalf (admin reads stay unchanged).
   router.post('/meetings', requirePermission('scheduleClasses'), async (req, res, next) => {
     try {
-      const meeting = await createMeeting(req.user.uid, req.body ?? {});
+      const ctx = await resolveActionContext(req, null);
+      const meeting = await createMeeting(ctx, req.body ?? {});
       res.status(200).json(meeting);
     } catch (err) {
       next(err);

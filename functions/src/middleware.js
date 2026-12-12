@@ -124,6 +124,85 @@ function requirePermission(name) {
   };
 }
 
+// --- Action context: actor vs. subject (Phase 7) --------------------------
+//
+// An on-behalf action has two identities: the admin who pressed the button
+// (actor) and the teacher whose authority is exercised (subject). Services
+// receive this immutable context instead of a bare uid so ownership is always
+// written to the subject, never to the actor. The target profile is re-read on
+// every request (A-01) and never cached in module scope.
+
+// Injectable for unit tests only; production resolves users/{uid} through the
+// shared firestore service on each request (same pattern as callerProfileReader).
+let targetProfileReader = null;
+
+function __setTargetProfileReader(reader) {
+  targetProfileReader = reader;
+}
+
+function __resetTargetProfileReader() {
+  targetProfileReader = null;
+}
+
+function defaultTargetProfileReader(uid) {
+  // Lazy require: firestoreService imports ApiError from this module.
+  const { getDocument } = require('./services/firestoreService');
+  return getDocument('users', uid);
+}
+
+async function resolveActionContext(req, requestedTeacherId) {
+  const caller = req.caller;
+  if (!caller) {
+    throw new ApiError('FORBIDDEN', 403, 'caller context missing');
+  }
+
+  if (caller.role === 'teacher') {
+    // A teacher may only act as themselves; a body-supplied uid never widens
+    // their authority.
+    if (requestedTeacherId && requestedTeacherId !== caller.uid) {
+      throw new ApiError('FORBIDDEN', 403, 'teachers may only act as themselves');
+    }
+    return {
+      actorUid: caller.uid,
+      actorRole: 'teacher',
+      actorEmail: caller.email ?? null,
+      teacherUid: caller.uid,
+      override: false,
+    };
+  }
+
+  if (caller.role !== 'admin') {
+    throw new ApiError('FORBIDDEN', 403, 'insufficient role');
+  }
+
+  if (typeof requestedTeacherId !== 'string' || requestedTeacherId.length === 0) {
+    throw new ApiError(
+      'INVALID_TEACHER_ID',
+      422,
+      'teacher_id is required for on-behalf actions'
+    );
+  }
+
+  const reader = targetProfileReader ?? defaultTargetProfileReader;
+  const target = await reader(requestedTeacherId);
+  if (!target) {
+    throw new ApiError('NOT_FOUND', 404, 'teacher not found');
+  }
+  if (target.role !== 'teacher') {
+    throw new ApiError('INVALID_TEACHER_ID', 422, 'target is not a teacher');
+  }
+
+  // The admin bypasses the TARGET's permission flags (they are never read
+  // here); the action is attributed in the audit log instead (A-06).
+  return {
+    actorUid: caller.uid,
+    actorRole: 'admin',
+    actorEmail: caller.email ?? null,
+    teacherUid: requestedTeacherId,
+    override: true,
+  };
+}
+
 function errorHandler(err, _req, res, _next) {
   const owned = err instanceof ApiError;
   const status = owned ? err.status : 500;
@@ -137,10 +216,13 @@ module.exports = {
   requireRole,
   authorizePrivileged,
   requirePermission,
+  resolveActionContext,
   sanitizePermissions,
   ApiError,
   errorHandler,
   ALLOWED_ROLES,
   __setCallerProfileReader,
   __resetCallerProfileReader,
+  __setTargetProfileReader,
+  __resetTargetProfileReader,
 };

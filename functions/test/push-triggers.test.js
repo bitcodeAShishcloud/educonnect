@@ -470,7 +470,13 @@ test('one suite proves all four desktop kinds share the field whitelist and exac
     });
 
     await createMeeting(
-      'teacher-1',
+      {
+        actorUid: 'teacher-1',
+        actorRole: 'teacher',
+        actorEmail: null,
+        teacherUid: 'teacher-1',
+        override: false,
+      },
       { class_id: 'class-1', title: 'Live class', scheduled_time: Date.now() },
       notifier
     );

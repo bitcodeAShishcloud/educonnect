@@ -13,7 +13,12 @@
 // through claimsService.setRole on the claims route.
 
 const express = require('express');
-const { ApiError, ALLOWED_ROLES, sanitizePermissions } = require('../middleware');
+const {
+  ApiError,
+  ALLOWED_ROLES,
+  sanitizePermissions,
+  resolveActionContext,
+} = require('../middleware');
 const { setRole } = require('../services/claimsService');
 const {
   db,
@@ -39,6 +44,7 @@ const {
   record,
 } = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
+const { createMeeting, setStatus } = require('../services/meetingService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable; membership merges happen in the transaction.
@@ -550,6 +556,25 @@ function createAdminRouter() {
         })
         .sort((a, b) => String(a.email).localeCompare(String(b.email)));
       res.status(200).json(teachers);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- On-behalf actions (Phase 7) -----------------------------------------
+  //
+  // The admin acts FOR a selected teacher: resolveActionContext validates the
+  // target and separates actor from subject, and the service writes ownership
+  // to the teacher while co-writing one attributed audit entry. The target's
+  // permission flags are never read (A-06).
+
+  // POST /api/admin/on-behalf/meetings — schedule a meeting owned by the
+  // selected teacher. A class owned by a different teacher is 409.
+  router.post('/on-behalf/meetings', async (req, res, next) => {
+    try {
+      const ctx = await resolveActionContext(req, req.body?.teacher_id);
+      const meeting = await createMeeting(ctx, req.body ?? {});
+      res.status(200).json(meeting);
     } catch (err) {
       next(err);
     }

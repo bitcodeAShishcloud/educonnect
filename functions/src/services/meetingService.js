@@ -16,6 +16,8 @@ const { getFirestore } = require('../config/firebase');
 const { ApiError } = require('../middleware');
 const { generateJitsiRoomName } = require('../utils/roomName');
 const { toMillis } = require('../utils/time');
+const { buildEntry, recordWithin } = require('./auditService');
+const { AUDIT_ACTIONS } = require('../constants/auditActions');
 
 const JITSI_BASE_URL = 'https://meet.jit.si';
 // Locked status values (meetings schema in PROJECT.md). Nothing else is accepted.
@@ -72,10 +74,20 @@ function toFirestoreTimestamp(value) {
   );
 }
 
-// Create a meeting for a class the caller owns. `input` is deliberately read
+// Create a meeting for a class the subject teacher owns. `ctx` is the action
+// context built by resolveActionContext: the actor (admin or teacher) and the
+// subject whose ownership is written. `input` is deliberately read
 // field-by-field: room-name-like keys are never consulted, so a client cannot
 // influence the stored secret (T-02-09).
-async function createMeeting(teacherUid, input, notifierOverride) {
+async function createMeeting(ctx, input, notifierOverride) {
+  if (
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
+  ) {
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
+  }
   const body = input ?? {};
   const { class_id: classId, title, scheduled_time: scheduledTime } = body;
 
@@ -87,31 +99,66 @@ async function createMeeting(teacherUid, input, notifierOverride) {
   }
   const scheduledTimestamp = toFirestoreTimestamp(scheduledTime);
 
-  const db = firestoreProvider();
-  const classSnap = await db.collection('classes').doc(classId).get();
-  if (!classSnap.exists) {
-    throw new ApiError('NOT_FOUND', 404, 'class not found');
-  }
-  if (classSnap.data()?.teacher_id !== teacherUid) {
-    throw new ApiError('FORBIDDEN', 403, 'only the class teacher may create a meeting');
-  }
-
   const meetingId = randomUUID();
   const jitsiRoomName = generateJitsiRoomName();
   const meeting = {
     meeting_id: meetingId,
     class_id: classId,
-    teacher_id: teacherUid,
+    // Ownership is always the subject teacher, never the admin actor.
+    teacher_id: ctx.teacherUid,
     title,
     scheduled_time: scheduledTimestamp,
     jitsi_room_name: jitsiRoomName,
     status: 'scheduled',
   };
 
-  // The Admin SDK write commits before any side effect. No transaction here:
-  // the push fan-out is external and must not re-run on a Firestore retry.
-  await db.collection('meetings').doc(meetingId).set(meeting);
+  const firestore = firestoreProvider();
+  // The class read, the ownership check, the meeting write and (for an admin)
+  // the audit entry share one transaction: a retry cannot duplicate the audit
+  // row and a mismatch aborts before any write (T-07-02, T-07-03).
+  await firestore.runTransaction(async (transaction) => {
+    const classRef = firestore.collection('classes').doc(classId);
+    const classSnap = await transaction.get(classRef);
+    if (!classSnap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'class not found');
+    }
+    const classDoc = classSnap.data() ?? {};
+    if (ctx.override) {
+      // An admin override changes WHO may act, never WHAT is valid: the
+      // selected teacher must own the class (no split-brain ownership).
+      if (classDoc.teacher_id !== ctx.teacherUid) {
+        throw new ApiError(
+          'CLASS_TEACHER_MISMATCH',
+          409,
+          'the selected teacher does not own this class'
+        );
+      }
+    } else if (classDoc.teacher_id !== ctx.teacherUid) {
+      throw new ApiError('FORBIDDEN', 403, 'only the class teacher may create a meeting');
+    }
 
+    transaction.set(firestore.collection('meetings').doc(meetingId), meeting);
+
+    if (ctx.actorRole === 'admin') {
+      recordWithin(
+        transaction,
+        firestore,
+        buildEntry({
+          actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+          action: AUDIT_ACTIONS.MEETING_CREATE,
+          targetType: 'meeting',
+          targetId: meetingId,
+          // Whitelisted summary only: no room name, no title.
+          summary: { class_id: classId },
+          outcome: 'success',
+          onBehalfOf: classDoc.teacher_id,
+        })
+      );
+    }
+  });
+
+  // The notifier is external: it runs ONLY after the commit, never inside the
+  // retried callback, so a Firestore retry cannot double-send (T-02-12).
   const notify = notifierOverride || resolveNotifier();
   await notify(classId, {
     kind: 'meeting-created',

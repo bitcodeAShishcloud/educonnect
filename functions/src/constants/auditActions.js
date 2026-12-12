@@ -14,6 +14,7 @@ const AUDIT_ACTIONS = Object.freeze({
   CLASS_UPDATE: 'class.update',
   CLASS_DELETE: 'class.delete',
   PRODUCT_ASSIGN: 'product.assign',
+  MEETING_CREATE: 'meeting.create',
 });
 
 const AUDIT_ACTION_CODES = Object.freeze(Object.values(AUDIT_ACTIONS));
