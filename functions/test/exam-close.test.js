@@ -6,6 +6,14 @@
 
 const { afterEach, test } = require('node:test');
 const assert = require('node:assert/strict');
+const express = require('express');
+const {
+  requireRole,
+  errorHandler,
+  __setTargetProfileReader,
+  __resetTargetProfileReader,
+} = require('../src/middleware');
+const { createAdminRouter } = require('../src/routes/adminRoutes');
 const examService = require('../src/services/examService');
 
 const NOW = 2_000_000_000_000;
@@ -75,6 +83,30 @@ function fakeFirestore(initial = {}) {
     };
   }
 
+  // Minimal query support: equality filters over the in-memory store, with an
+  // optional limit. Enough for the unpublish attempt-existence check.
+  function querySnapshot(name, filters, limitN) {
+    let entries = Object.entries(store[name] || {});
+    for (const [field, value] of filters) {
+      entries = entries.filter(([, data]) => data?.[field] === value);
+    }
+    entries = entries.slice(0, limitN);
+    const docs = entries.map(([id, data]) => ({ id, data: () => ({ ...data }) }));
+    return { docs, empty: docs.length === 0, size: docs.length };
+  }
+
+  function queryRef(name, filters, limitN) {
+    return {
+      _name: name,
+      _query: true,
+      _filters: filters,
+      _limit: limitN,
+      async get() {
+        return querySnapshot(name, filters, limitN);
+      },
+    };
+  }
+
   const fake = {
     calls,
     store,
@@ -87,6 +119,14 @@ function fakeFirestore(initial = {}) {
           if (name === 'audit_logs') return docRef(name, `audit-${++auditCounter}`);
           return docRef(name, id);
         },
+        where(field, op, value) {
+          if (op !== '==') throw new Error(`unsupported query operator ${op}`);
+          const filters = [[field, value]];
+          return {
+            limit: (n) => queryRef(name, filters, n),
+            get: () => querySnapshot(name, filters, Infinity),
+          };
+        },
       };
     },
     async runTransaction(updateFunction) {
@@ -96,6 +136,9 @@ function fakeFirestore(initial = {}) {
         const pending = [];
         const tx = {
           async get(ref) {
+            if (ref._query) {
+              return querySnapshot(ref._name, ref._filters, ref._limit);
+            }
             return snapshot(ref._name, ref._id);
           },
           set(ref, data) {
@@ -405,6 +448,109 @@ test('saveDraft without an attempt keeps the published gate', async () => {
     (err) => err.code === 'NOT_FOUND' && err.status === 404
   );
   assert.deepEqual(fake.store.exam_drafts, {});
+});
+
+// --- attempt-aware unpublish ------------------------------------------------
+
+test('unpublish on a published exam with no attempts sets draft and audits once', async () => {
+  const fake = fakeFirestore(seeded(examDoc()));
+  useInjectedDeps(fake);
+
+  const result = await examService.unpublishExam('exam-1', ADMIN_CTX);
+  assert.deepEqual(result, { exam_id: 'exam-1', status: 'draft' });
+  assert.equal(fake.store.exams['exam-1'].status, 'draft');
+
+  const audits = auditEntries(fake);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'exam.unpublish');
+  assert.equal(audits[0].actor_uid, 'admin-1');
+  assert.equal(audits[0].on_behalf_of, 'teacher-1');
+  assert.deepEqual(Object.keys(audits[0].summary), ['status']);
+  assert.equal(audits[0].summary.status, 'draft');
+
+  // A repeat unpublish is a 200 no-op with one audit entry total.
+  const repeat = await examService.unpublishExam('exam-1', ADMIN_CTX);
+  assert.deepEqual(repeat, { exam_id: 'exam-1', status: 'draft' });
+  assert.equal(auditEntries(fake).length, 1);
+});
+
+test('unpublish with an attempt is 409 EXAM_HAS_ATTEMPTS and changes nothing', async () => {
+  const fake = fakeFirestore(
+    seeded(examDoc(), { exam_attempts: { 'exam-1_uid1': attemptDoc(NOW + 60_000) } })
+  );
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => examService.unpublishExam('exam-1', ADMIN_CTX),
+    (err) => err.code === 'EXAM_HAS_ATTEMPTS' && err.status === 409
+  );
+  assert.equal(fake.store.exams['exam-1'].status, 'published');
+  assert.equal(auditEntries(fake).length, 0);
+});
+
+test('unpublish on a closed exam is 409 INVALID_STATUS and never re-opens it', async () => {
+  const fake = fakeFirestore(seeded(examDoc({ status: 'closed' })));
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => examService.unpublishExam('exam-1', ADMIN_CTX),
+    (err) => err.code === 'INVALID_STATUS' && err.status === 409
+  );
+  assert.equal(fake.store.exams['exam-1'].status, 'closed');
+  assert.equal(auditEntries(fake).length, 0);
+});
+
+test('unpublish with a mismatched teacher is 409 TARGET_MISMATCH before any write', async () => {
+  const fake = fakeFirestore(seeded(examDoc()));
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => examService.unpublishExam('exam-1', { ...ADMIN_CTX, teacherUid: 'teacher-2' }),
+    (err) => err.code === 'TARGET_MISMATCH' && err.status === 409
+  );
+  assert.equal(fake.store.exams['exam-1'].status, 'published');
+  assert.equal(auditEntries(fake).length, 0);
+});
+
+test('POST /admin/on-behalf/exams/:examId/unpublish responds 200 with the draft status', async () => {
+  const fake = fakeFirestore(seeded(examDoc()));
+  useInjectedDeps(fake);
+  __setTargetProfileReader(async (uid) =>
+    uid === 'teacher-1' ? { uid, role: 'teacher', email: 't1@example.test' } : null
+  );
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { uid: 'admin-1', role: 'admin' };
+    req.caller = {
+      uid: 'admin-1',
+      role: 'admin',
+      email: 'admin@example.test',
+      permissions: {},
+    };
+    next();
+  });
+  app.use('/admin', requireRole(['admin']), createAdminRouter());
+  app.use(errorHandler);
+
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const res = await fetch(`${base}/admin/on-behalf/exams/exam-1/unpublish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ teacher_id: 'teacher-1' }),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { exam_id: 'exam-1', status: 'draft' });
+    assert.equal(fake.store.exams['exam-1'].status, 'draft');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    __resetTargetProfileReader();
+  }
 });
 
 // --- metadata --------------------------------------------------------------
