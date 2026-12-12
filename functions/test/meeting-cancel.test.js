@@ -318,6 +318,37 @@ test('a second cancel is a 200 no-op with no second notification and no second a
   assert.equal(auditEntries(fake).length, 1, 'a repeat cancel must not write a second audit row');
 });
 
+test('WR-02: a post-commit push failure does not abort a committed cancel or status change', async () => {
+  const fake = fakeFirestore(seeded());
+  useInjectedDeps(fake);
+  meetingService.__setNotifierProvider(async () => {
+    throw new Error('FCM unavailable');
+  });
+
+  // The cancel committed before the push, so the caller still gets the
+  // success result and the stored terminal state stands.
+  const result = await meetingService.cancelMeeting('meeting-1', ADMIN_CTX);
+  assert.deepEqual(result, { meeting_id: 'meeting-1', status: 'cancelled' });
+  assert.equal(fake.store.meetings['meeting-1'].status, 'cancelled');
+  assert.equal(auditEntries(fake).length, 1);
+
+  // Same decoupling on the status path: a fresh scheduled meeting whose
+  // status push throws still transitions.
+  const fake2 = fakeFirestore(seeded());
+  useInjectedDeps(fake2);
+  meetingService.__setNotifierProvider(async () => {
+    throw new Error('FCM unavailable');
+  });
+  const statusResult = await meetingService.setStatus(
+    'meeting-1',
+    'ongoing',
+    undefined,
+    ADMIN_CTX
+  );
+  assert.deepEqual(statusResult, { meeting_id: 'meeting-1', status: 'ongoing' });
+  assert.equal(fake2.store.meetings['meeting-1'].status, 'ongoing');
+});
+
 test('a mismatched admin picker is 409 TARGET_MISMATCH before any write', async () => {
   const fake = fakeFirestore(seeded());
   useInjectedDeps(fake);

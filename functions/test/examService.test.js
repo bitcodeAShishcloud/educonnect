@@ -220,6 +220,49 @@ test('publishExam claims the status in a transaction and notifies only once', as
   assert.equal(status, 'published');
 });
 
+test('WR-02: publishExam still returns success when the post-commit push throws', async () => {
+  let status = 'draft';
+  const ref = { __path: 'exams/ex1' };
+  const db = {
+    collection: () => ({ doc: () => ref }),
+    runTransaction: async (fn) => {
+      const tx = {
+        get: async () => ({
+          exists: true,
+          data: () => ({
+            exam_id: 'ex1',
+            class_id: 'c1',
+            teacher_id: 'teacher1',
+            status,
+          }),
+        }),
+        update: (_ref, patch) => {
+          status = patch.status;
+        },
+      };
+      return fn(tx);
+    },
+  };
+  examService.__setFirestoreProvider(() => db);
+  const actor = {
+    actorUid: 'teacher1',
+    actorRole: 'teacher',
+    actorEmail: null,
+    teacherUid: 'teacher1',
+    override: false,
+  };
+
+  const result = await examService.publishExam(
+    'ex1',
+    async () => {
+      throw new Error('FCM unavailable');
+    },
+    actor
+  );
+  assert.deepEqual(result, { exam_id: 'ex1', status: 'published' });
+  assert.equal(status, 'published', 'the committed claim stands despite the push failure');
+});
+
 test('isWithinWindow uses inclusive bounds with a server-only 60s grace', () => {
   assert.equal(isWithinWindow(START - 1, START, DURATION, GRACE), false);
   assert.equal(isWithinWindow(START, START, DURATION, GRACE), true);

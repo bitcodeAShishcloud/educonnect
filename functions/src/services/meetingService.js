@@ -54,6 +54,23 @@ function resolveNotifier() {
   return require('./notificationService').notifyClass;
 }
 
+// WR-02: every notify below runs only after its Firestore transition has
+// committed. A push failure must never escape as a 500 — the claim-winner
+// retry is an idempotent no-op that would never re-push, so students would
+// silently never be told. Log with the meeting/class ids and keep the
+// committed result as the success it is.
+async function notifyAfterCommit(label, classId, meetingId, send) {
+  try {
+    await send();
+  } catch (err) {
+    console.error(`[meeting-service] ${label} push failed`, {
+      classId,
+      meetingId,
+      error: err && err.message ? err.message : String(err),
+    });
+  }
+}
+
 function buildJoinUrl(roomName) {
   return `${JITSI_BASE_URL}/${roomName}`;
 }
@@ -164,14 +181,16 @@ async function createMeeting(ctx, input, notifierOverride) {
   // The notifier is external: it runs ONLY after the commit, never inside the
   // retried callback, so a Firestore retry cannot double-send (T-02-12).
   const notify = notifierOverride || resolveNotifier();
-  await notify(classId, {
-    kind: 'meeting-created',
-    classId,
-    meetingId,
-    title,
-    roomName: jitsiRoomName,
-    joinUrl: buildJoinUrl(jitsiRoomName),
-  });
+  await notifyAfterCommit('meeting-created', classId, meetingId, () =>
+    notify(classId, {
+      kind: 'meeting-created',
+      classId,
+      meetingId,
+      title,
+      roomName: jitsiRoomName,
+      joinUrl: buildJoinUrl(jitsiRoomName),
+    })
+  );
 
   return meeting;
 }
@@ -372,14 +391,16 @@ async function setStatus(meetingId, status, notifierOverride, ctx) {
 
   if (claim.claimed) {
     const notify = notifierOverride || resolveNotifier();
-    await notify(claim.classId, {
-      kind: 'meeting-status',
-      classId: claim.classId,
-      meetingId,
-      status,
-      roomName: claim.roomName,
-      joinUrl: buildJoinUrl(claim.roomName),
-    });
+    await notifyAfterCommit('meeting-status', claim.classId, meetingId, () =>
+      notify(claim.classId, {
+        kind: 'meeting-status',
+        classId: claim.classId,
+        meetingId,
+        status,
+        roomName: claim.roomName,
+        joinUrl: buildJoinUrl(claim.roomName),
+      })
+    );
   }
 
   return { meeting_id: meetingId, status };
@@ -482,11 +503,13 @@ async function cancelMeeting(meetingId, ctx, notifierOverride) {
     // Post-commit only, and only for the winner. The payload is deliberately
     // {kind, classId, meetingId}: the room secret is withdrawn, not resent.
     const notify = notifierOverride || resolveNotifier();
-    await notify(claim.classId, {
-      kind: 'meeting-cancelled',
-      classId: claim.classId,
-      meetingId,
-    });
+    await notifyAfterCommit('meeting-cancelled', claim.classId, meetingId, () =>
+      notify(claim.classId, {
+        kind: 'meeting-cancelled',
+        classId: claim.classId,
+        meetingId,
+      })
+    );
   }
 
   return { meeting_id: meetingId, status: 'cancelled' };

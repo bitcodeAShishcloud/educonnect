@@ -617,3 +617,33 @@ test('a meeting concurrently cancelled between passes is counted 0 and pushed 0 
   assert.equal(cascades.length, 1);
   assert.equal(cascades[0].summary.meetings_cancelled, 50);
 });
+
+// WR-02: pushes run after the revoke commits. A throwing notifier must not
+// escape setPermissions (its retry would be a false->false no-op), must not
+// skip the remaining meetings in the pass, and must not stop the bounded
+// continuation passes — every meeting still ends cancelled.
+test('WR-02: push failures are logged per meeting and never abort the cascade or its continuation', async () => {
+  const fake = fakeFirestore(seedStore({ meetings: manyMeetings(51) }));
+  const attempted = [];
+
+  __setFirestoreProvider(() => fake);
+  permissionService.__setNotifierProvider(async (classId, payload) => {
+    attempted.push(payload.meetingId);
+    throw new Error('FCM unavailable');
+  });
+  try {
+    const result = await permissionService.setPermissions(ADMIN, 't1', {
+      scheduleClasses: false,
+    });
+    assert.deepEqual(result, { scheduleClasses: false, createExams: true });
+  } finally {
+    __resetFirestoreProvider();
+    permissionService.__resetNotifierProvider();
+  }
+
+  for (const meeting of Object.values(fake.store.meetings)) {
+    assert.equal(meeting.status, 'cancelled', 'continuation passes still drain the backlog');
+  }
+  assert.equal(attempted.length, 51, 'every meeting push is attempted despite earlier failures');
+  assert.equal(new Set(attempted).size, 51);
+});

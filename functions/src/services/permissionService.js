@@ -208,13 +208,25 @@ function applyCascade(transaction, firestore, actor, targetUid, { meetingDocs, e
 
 // Post-commit only: one secret-free push per cancelled meeting. No room
 // name or join URL ever reaches this payload (A-08-08).
+//
+// WR-02: the cascade transition has already committed by the time pushes
+// run, so a push failure must never escape — an escaping throw would turn
+// the committed revoke into a 500 whose retry is a true->false no-op, and
+// (before the continuation loop) would strand every meeting past the first
+// batch. Each push is therefore attempted independently: failures are
+// logged with their meeting id and the remaining pushes and passes proceed.
 async function pushCancelledMeetings(cancelledMeetings) {
-  if (cancelledMeetings.length === 0) {
-    return;
-  }
-  const notify = resolveNotifier();
   for (const { classId, meetingId } of cancelledMeetings) {
-    await notify(classId, { kind: 'meeting-cancelled', classId, meetingId });
+    try {
+      const notify = resolveNotifier();
+      await notify(classId, { kind: 'meeting-cancelled', classId, meetingId });
+    } catch (err) {
+      console.error('[permission-cascade] meeting-cancelled push failed', {
+        classId,
+        meetingId,
+        error: err && err.message ? err.message : String(err),
+      });
+    }
   }
 }
 

@@ -476,8 +476,16 @@ function createAdminRouter() {
       });
 
       // Post-commit only: the assignment (and its audit row) is durable
-      // before any push is attempted.
-      await notifyUser(uid, { kind: 'product-assigned' });
+      // before any push is attempted. WR-02: a push failure must not turn
+      // the committed assignment into a 500 — log it and keep the success.
+      try {
+        await notifyUser(uid, { kind: 'product-assigned' });
+      } catch (err) {
+        console.error('[admin-routes] product-assigned push failed', {
+          uid,
+          error: err && err.message ? err.message : String(err),
+        });
+      }
 
       res.status(200).json({ uid, product, assigned_products: assignedProducts });
     } catch (err) {

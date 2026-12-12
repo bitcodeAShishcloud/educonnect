@@ -699,11 +699,21 @@ async function publishExam(examId, notifierOverride, ctx) {
   }
 
   const notify = notifierOverride || resolveNotifier();
-  await notify(claim.classId, {
-    kind: 'exam-published',
-    classId: claim.classId,
-    examId,
-  });
+  // WR-02: the publish has already committed; a push failure must not turn
+  // it into a 500 whose retry is a claimed:false no-op that never re-pushes.
+  try {
+    await notify(claim.classId, {
+      kind: 'exam-published',
+      classId: claim.classId,
+      examId,
+    });
+  } catch (err) {
+    console.error('[exam-service] exam-published push failed', {
+      classId: claim.classId,
+      examId,
+      error: err && err.message ? err.message : String(err),
+    });
+  }
 
   return { exam_id: examId, status: 'published' };
 }
