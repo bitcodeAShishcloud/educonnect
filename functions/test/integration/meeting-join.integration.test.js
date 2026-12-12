@@ -111,6 +111,9 @@ async function seedScenario() {
       name: user.uid,
       email: `${user.uid}@example.test`,
       role,
+      // Phase 6/7: /teacher re-reads this profile; a teacher needs
+      // scheduleClasses to start a class ('ongoing').
+      permissions: role === 'teacher' ? { scheduleClasses: true } : {},
       fcm_tokens: [], // no FCM send in the function process
       assigned_products: [],
       created_at: Timestamp.now(),
