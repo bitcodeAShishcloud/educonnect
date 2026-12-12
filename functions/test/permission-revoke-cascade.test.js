@@ -461,3 +461,159 @@ test('revoking only scheduleClasses leaves exams published and cascades no exam 
     assert.equal(notifyCalls.length, 1);
   });
 });
+
+// --- Task 2: idempotent repeats and bounded follow-up batches ---------------
+
+function manyMeetings(count) {
+  const meetings = {};
+  for (let i = 1; i <= count; i += 1) {
+    const id = `m${String(i).padStart(3, '0')}`;
+    meetings[id] = {
+      meeting_id: id,
+      class_id: 'c1',
+      teacher_id: 't1',
+      jitsi_room_name: `secret-${id}`,
+      status: 'scheduled',
+    };
+  }
+  return meetings;
+}
+
+test('a repeated identical revoke writes no new cascade entry and sends no new push', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: {
+          meeting_id: 'm1',
+          class_id: 'c1',
+          teacher_id: 't1',
+          jitsi_room_name: 'secret-room-1',
+          status: 'scheduled',
+        },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+      },
+    })
+  );
+  const notifyCalls = [];
+
+  await withProviders(fake, notifyCalls, async () => {
+    const patch = { scheduleClasses: false, createExams: false };
+    await permissionService.setPermissions(ADMIN, 't1', patch);
+    assert.equal(auditEntries(fake, 'permission.cascade').length, 1);
+    assert.equal(notifyCalls.length, 1);
+
+    const again = await permissionService.setPermissions(ADMIN, 't1', patch);
+    assert.deepEqual(again, { scheduleClasses: false, createExams: false });
+    assert.equal(auditEntries(fake, 'permission.cascade').length, 1, 'no second cascade summary');
+    assert.equal(notifyCalls.length, 1, 'no second push');
+    assert.equal(fake.store.meetings.m1.status, 'cancelled');
+    assert.equal(fake.store.exams.e1.status, 'draft');
+  });
+});
+
+test('51 scheduled meetings: the transaction batch plus one follow-up pass cancels every meeting exactly once', async () => {
+  const fake = fakeFirestore(seedStore({ meetings: manyMeetings(51) }));
+  const notifyCalls = [];
+
+  await withProviders(fake, notifyCalls, async () => {
+    const result = await permissionService.setPermissions(ADMIN, 't1', {
+      scheduleClasses: false,
+      createExams: false,
+    });
+    assert.deepEqual(result, { scheduleClasses: false, createExams: false });
+
+    for (const meeting of Object.values(fake.store.meetings)) {
+      assert.equal(meeting.status, 'cancelled');
+      assert.ok(meeting.cancelled_at instanceof Timestamp);
+    }
+
+    // Exactly one push per meeting, each naming its own meetingId.
+    assert.equal(notifyCalls.length, 51);
+    assert.equal(new Set(notifyCalls.map((call) => call.payload.meetingId)).size, 51);
+
+    // One cascade entry per pass (50 + 1), counts summing to 51, no pass
+    // exceeding CASCADE_LIMIT.
+    const cascades = auditEntries(fake, 'permission.cascade');
+    assert.equal(cascades.length, 2);
+    assert.equal(
+      cascades.reduce((sum, entry) => sum + entry.summary.meetings_cancelled, 0),
+      51
+    );
+    for (const entry of cascades) {
+      assert.ok(entry.summary.meetings_cancelled <= 50);
+      assert.equal(entry.summary.exams_unpublished, 0);
+      assert.equal(entry.summary.exams_closed, 0);
+    }
+  });
+});
+
+test('51 published no-attempt exams are all drafted across bounded passes', async () => {
+  const exams = {};
+  for (let i = 1; i <= 51; i += 1) {
+    const id = `e${String(i).padStart(3, '0')}`;
+    exams[id] = { exam_id: id, class_id: 'c1', teacher_id: 't1', status: 'published' };
+  }
+  const fake = fakeFirestore(seedStore({ exams }));
+  const notifyCalls = [];
+
+  await withProviders(fake, notifyCalls, async () => {
+    await permissionService.setPermissions(ADMIN, 't1', { createExams: false });
+    for (const exam of Object.values(fake.store.exams)) {
+      assert.equal(exam.status, 'draft');
+    }
+    const cascades = auditEntries(fake, 'permission.cascade');
+    assert.equal(cascades.length, 2);
+    assert.equal(
+      cascades.reduce((sum, entry) => sum + entry.summary.exams_unpublished, 0),
+      51
+    );
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('a meeting concurrently cancelled between passes is counted 0 and pushed 0 times', async () => {
+  const fake = fakeFirestore(seedStore({ meetings: manyMeetings(51) }));
+  const marker = Timestamp.fromMillis(123456789);
+  const notifyCalls = [];
+  // Simulate a concurrent cancelMeeting landing after the first pass commits
+  // (during its post-commit pushes, before the follow-up pass reads).
+  let concurrentDone = false;
+
+  __setFirestoreProvider(() => fake);
+  if (typeof permissionService.__setNotifierProvider === 'function') {
+    permissionService.__setNotifierProvider(async (classId, payload) => {
+      notifyCalls.push({ classId, payload: { ...payload } });
+      if (!concurrentDone) {
+        concurrentDone = true;
+        fake.store.meetings.m051.status = 'cancelled';
+        fake.store.meetings.m051.cancelled_at = marker;
+      }
+    });
+  }
+  try {
+    await permissionService.setPermissions(ADMIN, 't1', { scheduleClasses: false });
+  } finally {
+    __resetFirestoreProvider();
+    if (typeof permissionService.__resetNotifierProvider === 'function') {
+      permissionService.__resetNotifierProvider();
+    }
+  }
+
+  assert.equal(fake.store.meetings.m051.status, 'cancelled');
+  assert.equal(
+    fake.store.meetings.m051.cancelled_at,
+    marker,
+    'the follow-up pass must not re-transition a concurrently cancelled meeting'
+  );
+  assert.equal(notifyCalls.length, 50);
+  assert.equal(
+    notifyCalls.some((call) => call.payload.meetingId === 'm051'),
+    false,
+    'the concurrently cancelled meeting is never pushed by the cascade'
+  );
+  const cascades = auditEntries(fake, 'permission.cascade');
+  assert.equal(cascades.length, 1);
+  assert.equal(cascades[0].summary.meetings_cancelled, 50);
+});
