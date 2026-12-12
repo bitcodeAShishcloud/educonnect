@@ -31,11 +31,11 @@
   3. Every privileged admin action writes an audit entry carrying actor, action, target, summary, outcome and a server timestamp.
   4. Admin can browse the audit log with pagination and filters by actor, action, target and date.
   5. Audit entries are server-written only, client-immutable, free of secrets and answer keys, and carry an expiry at 180 days.
-**Plans**: 3/4 plans executed
+**Plans**: 4/4 plans executed
 - [x] 06-01-PLAN.md
 - [x] 06-02-PLAN.md
 - [x] 06-03-PLAN.md
-- [ ] 06-04-PLAN.md
+- [x] 06-04-PLAN.md
 **UI hint**: yes
 
 ### Phase 7: Admin-on-Behalf Actions

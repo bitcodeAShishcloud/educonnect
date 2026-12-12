@@ -12,7 +12,7 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 - [x] **PERM-01**: Admin can allow or block each teacher's class scheduling (default blocked; every existing teacher is blocked at rollout)
 - [x] **PERM-02**: Admin can allow or block each teacher's exam creation and publishing (default blocked)
 - [x] **PERM-03**: A blocked teacher sees the affected actions disabled with accessible labels, and the server rejects them regardless of the client
-- [ ] **PERM-04**: Admin sees every teacher's current permission state in one place
+- [x] **PERM-04**: Admin sees every teacher's current permission state in one place
 
 ### Admin Authority
 
@@ -81,7 +81,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PERM-01 | Phase 6 | Complete |
 | PERM-02 | Phase 6 | Complete |
 | PERM-03 | Phase 6 | Complete |
-| PERM-04 | Phase 6 | Pending |
+| PERM-04 | Phase 6 | Complete |
 | AUDT-01 | Phase 6 | Complete |
 | AUDT-02 | Phase 6 | Complete |
 | AUDT-03 | Phase 6 | Complete |

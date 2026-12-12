@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 6
 current_phase_name: Permission Model & Audit Foundation
 status: executing
-stopped_at: Completed 06-03-PLAN.md
-last_updated: "2026-12-12T03:20:00.000Z"
+stopped_at: Completed 06-04-PLAN.md
+last_updated: "2026-12-12T03:36:37.000Z"
 last_activity: 2026-12-12
 last_activity_desc: Phase 6 execution started
-state_head: 6c4007489caca5972dbaff4b3726f9b868ec0d23
+state_head: 312c35d558a99aba8c54b97be74768fec293a8b2
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 4
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 6 (Permission Model & Audit Foundation) — EXECUTING
-Plan: 4 of 4
-Status: Ready to execute
-Last activity: 2026-12-12 — completed 06-03 (client permission gating)
+Plan: 4 of 4 (all plans complete)
+Status: All plans complete — ready for verification
+Last activity: 2026-12-12 — completed 06-04 (admin permission and audit screens)
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -46,6 +46,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 06 P01 | 51min | 3 tasks | 26 files |
 | Phase 6 P2 | 17min | 3 tasks | 11 files |
 | Phase 6 P3 | 17min | 3 tasks | 10 files |
+| Phase 6 P4 | 16min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -63,6 +64,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 6]: Audit equality filters are accepted only in AUDIT_FILTER_SHAPES combinations; the same constant drives the index-coverage test
 - [Phase 6]: The Flutter caller is a default-deny server projection (callerProvider) invalidated on 403 and on resume; a missing/loading caller denies
 - [Phase 6]: TOKEN_STALE forces exactly one refresh and one retry, then fixed copy; 403 copy is keyed by status code, never the server message
+- [Phase 6]: A permission toggle layers an override over the server projection, locks only its row, and restores the exact pre-toggle map on failure
+- [Phase 6]: Audit filters are staged until applied; from/to serialize to the start/end of the picked days and cursor pages de-duplicate by entry id
 
 ### Pending Todos
 
@@ -92,8 +95,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T03:20:00.000Z
-Stopped at: Completed 06-03-PLAN.md
+Last session: 2026-12-12T03:36:37.000Z
+Stopped at: Completed 06-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
