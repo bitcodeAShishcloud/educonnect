@@ -205,7 +205,13 @@ test('publish commits status before calling the notifier with an answer-free pay
   const result = await examService.publishExam(
     DIRECT_EXAM_ID,
     undefined,
-    { uid: teacher.uid, role: 'teacher' }
+    {
+      actorUid: teacher.uid,
+      actorRole: 'teacher',
+      actorEmail: null,
+      teacherUid: teacher.uid,
+      override: false,
+    }
   );
   assert.deepEqual(result, { exam_id: DIRECT_EXAM_ID, status: 'published' });
   assert.equal(calls.length, 1);
@@ -218,7 +224,13 @@ test('publish commits status before calling the notifier with an answer-free pay
   assert.ok(!serialized.includes(SENTINEL_QUESTION), 'no question content in push payload');
 
   // A repeat publish is a no-op: no second push.
-  await examService.publishExam(DIRECT_EXAM_ID, undefined, { uid: teacher.uid, role: 'teacher' });
+  await examService.publishExam(DIRECT_EXAM_ID, undefined, {
+    actorUid: teacher.uid,
+    actorRole: 'teacher',
+    actorEmail: null,
+    teacherUid: teacher.uid,
+    override: false,
+  });
   assert.equal(calls.length, 1);
 });
 

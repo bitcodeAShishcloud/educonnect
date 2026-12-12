@@ -100,13 +100,16 @@ function createTeacherRouter() {
 
   // POST /api/teacher/exams/:examId/publish — commit status, then push an
   // answer-free notification to the class through the injected notifier.
-  // Gated by the per-teacher createExams permission.
+  // Gated by the per-teacher createExams permission. The self-context keeps
+  // teacher behavior unchanged; an admin mutation without an on-behalf target
+  // is deliberately 422 INVALID_TEACHER_ID (admin surface: /admin/on-behalf).
   router.post(
     '/exams/:examId/publish',
     requirePermission('createExams'),
     async (req, res, next) => {
       try {
-        const result = await publishExam(req.params.examId, undefined, req.user);
+        const ctx = await resolveActionContext(req, null);
+        const result = await publishExam(req.params.examId, undefined, ctx);
         res.status(200).json(result);
       } catch (err) {
         next(err);

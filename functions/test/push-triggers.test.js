@@ -495,7 +495,13 @@ test('one suite proves all four desktop kinds share the field whitelist and exac
       teacher_id: 'teacher-1',
       status: 'draft',
     });
-    await publishExam('exam-1', notifier, { uid: 'teacher-1', role: 'teacher' });
+    await publishExam('exam-1', notifier, {
+      actorUid: 'teacher-1',
+      actorRole: 'teacher',
+      actorEmail: null,
+      teacherUid: 'teacher-1',
+      override: false,
+    });
 
     assert.deepEqual(
       fake.eventWrites.map((write) => write.data.kind).sort(),

@@ -104,6 +104,9 @@ function projectExamMetadata(exam) {
   return {
     examId: exam.exam_id,
     classId: exam.class_id,
+    // Non-secret owner uid: the admin on-behalf list groups by selected
+    // teacher with it (Pitfall 9). Never a question or an answer key.
+    teacherId: exam.teacher_id ?? null,
     title: exam.title,
     start_time: toMillis(exam.start_time),
     duration_minutes: exam.duration_minutes,
@@ -383,6 +386,17 @@ function assertTeacherOwner(exam, actor) {
   }
 }
 
+// The subject's stored owner is the truth for status actions: the picker is a
+// hint. An admin acting on another teacher's exam must have selected that
+// exam's owner, else the action would be attributed to the wrong teacher
+// (T-07-07). Runs before any write.
+function ownerCheck(exam, ctx) {
+  assertTeacherOwner(exam, { uid: ctx.actorUid, role: ctx.actorRole });
+  if (ctx.teacherUid !== exam.teacher_id) {
+    throw new ApiError('TARGET_MISMATCH', 409, 'the selected teacher does not own this exam');
+  }
+}
+
 // Create an exam as a draft for a class the subject teacher owns. `ctx` is the
 // action context built by resolveActionContext: the actor (admin or teacher)
 // and the subject whose ownership is written. Answer values remain server-held
@@ -496,7 +510,18 @@ async function createExam(ctx, input) {
 // and never from inside a transaction (T-02-SC / Pitfall 4). Only the caller
 // that won the draft -> published claim notifies, so neither a sequential
 // re-publish nor concurrent double-publish can send two pushes (WR-03).
-async function publishExam(examId, notifierOverride, actor) {
+// `ctx` is the action context: the owner check rejects a mismatched picker
+// before any write, and an admin's publish co-writes one attributed audit
+// entry inside the claim transaction (exactly-once, T-07-10).
+async function publishExam(examId, notifierOverride, ctx) {
+  if (
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
+  ) {
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
+  }
   const db = firestoreProvider();
   const ref = db.collection('exams').doc(examId);
 
@@ -506,11 +531,28 @@ async function publishExam(examId, notifierOverride, actor) {
       throw new ApiError('NOT_FOUND', 404, 'exam not found');
     }
     const exam = snap.data();
-    assertTeacherOwner(exam, actor);
+    ownerCheck(exam, ctx);
     if (exam.status === 'published') {
       return { claimed: false, classId: exam.class_id };
     }
     tx.update(ref, { status: 'published' });
+
+    if (ctx.actorRole === 'admin') {
+      recordWithin(
+        tx,
+        db,
+        buildEntry({
+          actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+          action: AUDIT_ACTIONS.EXAM_PUBLISH,
+          targetType: 'exam',
+          targetId: examId,
+          summary: { status: 'published' },
+          outcome: 'success',
+          onBehalfOf: exam.teacher_id,
+        })
+      );
+    }
+
     return { claimed: true, classId: exam.class_id };
   });
 
@@ -528,6 +570,73 @@ async function publishExam(examId, notifierOverride, actor) {
   });
 
   return { exam_id: examId, status: 'published' };
+}
+
+// Close a published exam as a terminal lifecycle transition (Phase 7:
+// draft -> published -> closed; Phase 8 adds attempt continuity). The same
+// claim shape as publish makes close exactly-once: a repeat close is a 200
+// no-op with no second audit row. The server clock guards the active window:
+// closing mid-attempt would make saveDraft/submitExam 404 for a student who is
+// still working (Pitfall 7, T-07-08), so close is refused until the window
+// (start + duration + grace) has passed. No student notification is sent.
+async function closeExam(examId, ctx) {
+  if (
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
+  ) {
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
+  }
+  const db = firestoreProvider();
+  const ref = db.collection('exams').doc(examId);
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
+    const exam = snap.data();
+    ownerCheck(exam, ctx);
+    if (exam.status === 'closed') {
+      // Idempotent repeat: no write, no second audit row.
+      return;
+    }
+    if (exam.status !== 'published') {
+      throw new ApiError('INVALID_STATUS', 409, 'only a published exam can be closed');
+    }
+
+    let startMillis;
+    try {
+      startMillis = toMillis(exam.start_time);
+    } catch (_err) {
+      throw new ApiError('INVALID_EXAM_STATE', 409, 'exam start time is unreadable');
+    }
+    if (isWithinWindow(nowProvider(), startMillis, exam.duration_minutes)) {
+      throw new ApiError(
+        'EXAM_WINDOW_ACTIVE',
+        409,
+        'exam is in progress; attempts must finish before it can be closed'
+      );
+    }
+
+    tx.update(ref, { status: 'closed', closed_at: FieldValue.serverTimestamp() });
+    recordWithin(
+      tx,
+      db,
+      buildEntry({
+        actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+        action: AUDIT_ACTIONS.EXAM_CLOSE,
+        targetType: 'exam',
+        targetId: examId,
+        summary: { status: 'closed' },
+        outcome: 'success',
+        onBehalfOf: exam.teacher_id,
+      })
+    );
+  });
+
+  return { exam_id: examId, status: 'closed' };
 }
 
 // Results are ordered by submitted_at descending (A-PLAT-03-ORDER) and scoped
@@ -558,6 +667,7 @@ module.exports = {
   submitExam,
   createExam,
   publishExam,
+  closeExam,
   listSubmissions,
   __setFirestoreProvider,
   __setNowProvider,

@@ -204,7 +204,13 @@ test('publishExam claims the status in a transaction and notifies only once', as
   const notifier = async () => {
     notifications.push(1);
   };
-  const actor = { uid: 'teacher1', role: 'teacher' };
+  const actor = {
+    actorUid: 'teacher1',
+    actorRole: 'teacher',
+    actorEmail: null,
+    teacherUid: 'teacher1',
+    override: false,
+  };
 
   await examService.publishExam('ex1', notifier, actor);
   await examService.publishExam('ex1', notifier, actor);
@@ -240,6 +246,7 @@ test('projectExamMetadata builds a new object and drops questions and answer key
     'examId',
     'start_time',
     'status',
+    'teacherId',
     'title',
     'total_marks',
   ]);

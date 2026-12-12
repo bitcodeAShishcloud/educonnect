@@ -225,6 +225,7 @@ test('GET /student/exams returns only published exams for enrolled classes with 
         'examId',
         'start_time',
         'status',
+        'teacherId',
         'title',
         'total_marks',
       ]);

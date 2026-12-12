@@ -129,6 +129,7 @@ test('GET /teacher/exams returns metadata only — no questions and no answer ke
         'examId',
         'start_time',
         'status',
+        'teacherId',
         'title',
         'total_marks',
       ]);

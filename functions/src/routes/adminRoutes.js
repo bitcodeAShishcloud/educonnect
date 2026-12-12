@@ -45,7 +45,7 @@ const {
 } = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 const { createMeeting, setStatus } = require('../services/meetingService');
-const { createExam } = require('../services/examService');
+const { createExam, publishExam, closeExam } = require('../services/examService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable; membership merges happen in the transaction.
@@ -606,6 +606,31 @@ function createAdminRouter() {
       const ctx = await resolveActionContext(req, req.body?.teacher_id);
       const exam = await createExam(ctx, req.body ?? {});
       res.status(200).json(exam);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/on-behalf/exams/:examId/publish — publish the selected
+  // teacher's exam. A picker that disagrees with the stored owner is 409.
+  router.post('/on-behalf/exams/:examId/publish', async (req, res, next) => {
+    try {
+      const ctx = await resolveActionContext(req, req.body?.teacher_id);
+      const result = await publishExam(req.params.examId, undefined, ctx);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/on-behalf/exams/:examId/close — close the selected
+  // teacher's exam. Refused with 409 EXAM_WINDOW_ACTIVE while the server clock
+  // is inside the exam window (attempt continuity is Phase 8).
+  router.post('/on-behalf/exams/:examId/close', async (req, res, next) => {
+    try {
+      const ctx = await resolveActionContext(req, req.body?.teacher_id);
+      const result = await closeExam(req.params.examId, ctx);
+      res.status(200).json(result);
     } catch (err) {
       next(err);
     }
