@@ -16,24 +16,23 @@ const express = require('express');
 const { ApiError, ALLOWED_ROLES } = require('../middleware');
 const { setRole } = require('../services/claimsService');
 const {
+  db,
   createAuthUser,
   deleteAuthUser,
   updateAuthUser,
-  createUserDocument,
-  createClassDocument,
+  buildUserDoc,
+  buildClassDoc,
   getDocument,
   listDocuments,
-  updateDocument,
-  deleteDocument,
   countCollection,
   listClasses,
   getClass,
-  deleteClass,
   patchClassInTransaction,
 } = require('../services/firestoreService');
 const { notifyUser } = require('../services/notificationService');
 const { setPermissions } = require('../services/permissionService');
-const { listAudit } = require('../services/auditService');
+const { listAudit, buildEntry, runAuditedTransaction } = require('../services/auditService');
+const { AUDIT_ACTIONS } = require('../constants/auditActions');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable; membership merges happen in the transaction.
@@ -46,6 +45,22 @@ const MUTABLE_USER_FIELDS = new Set([
   'fcm_tokens',
   'assigned_products',
 ]);
+
+// The audited actor comes only from the fresh caller profile attached by
+// authorizePrivileged; the request body is never an actor source. The fallback
+// only serves unit apps that mount this router without the middleware.
+function callerOf(req) {
+  return req.caller ?? {
+    uid: req.user.uid,
+    role: req.user.role,
+    email: null,
+    permissions: {},
+  };
+}
+
+function sortedFieldNames(keys) {
+  return keys.slice().sort().join(',');
+}
 
 function createAdminRouter() {
   const router = express.Router();
@@ -76,11 +91,32 @@ function createAdminRouter() {
       }
 
       // All Admin SDK access lives in the services; the handler stays thin.
+      const actor = callerOf(req);
       const userRecord = await createAuthUser(email, displayName);
       const uid = userRecord.uid;
       // setRole validates the role again and merges existing claims (D-05).
       const claim = await setRole(uid, role);
-      await createUserDocument(uid, email, role, displayName);
+      // Auth creation and the claim are external steps that cannot join the
+      // Firestore transaction. The document write and its audit row commit
+      // atomically; a failed transaction returns 500 and leaves an orphaned
+      // credential an operator can recover.
+      await runAuditedTransaction(async (transaction) => {
+        transaction.set(
+          db().collection('users').doc(uid),
+          buildUserDoc(uid, email, role, displayName)
+        );
+        return {
+          result: null,
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.USER_CREATE,
+            targetType: 'user',
+            targetId: uid,
+            summary: { role },
+            outcome: 'success',
+          }),
+        };
+      });
 
       res.status(200).json({ ...claim, email });
     } catch (err) {
@@ -143,11 +179,27 @@ function createAdminRouter() {
       }
       // req.user is never assigned from the request body (T-02-17).
       // Auth is the sign-in identity: mirror the email there before writing the
-      // Firestore copy so the two cannot diverge (WR-04).
+      // Firestore copy so the two cannot diverge (WR-04), and so an Auth
+      // failure writes no audit entry.
       if (patch.email !== undefined) {
         await updateAuthUser(req.params.uid, { email: patch.email });
       }
-      await updateDocument('users', req.params.uid, patch);
+      const actor = callerOf(req);
+      await runAuditedTransaction(async (transaction) => {
+        transaction.update(db().collection('users').doc(req.params.uid), patch);
+        return {
+          result: null,
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.USER_UPDATE,
+            targetType: 'user',
+            targetId: req.params.uid,
+            // Field NAMES only: values may be emails or token arrays.
+            summary: { fields: sortedFieldNames(keys) },
+            outcome: 'success',
+          }),
+        };
+      });
       res.status(200).json(await getDocument('users', req.params.uid));
     } catch (err) {
       next(err);
@@ -157,14 +209,29 @@ function createAdminRouter() {
   // DELETE /api/admin/users/:uid
   router.delete('/users/:uid', async (req, res, next) => {
     try {
-      if (!(await getDocument('users', req.params.uid))) {
+      const existing = await getDocument('users', req.params.uid);
+      if (!existing) {
         throw new ApiError('NOT_FOUND', 404, 'user not found');
       }
       // Revoke the credential FIRST: an orphaned doc is safer than a live
       // Auth account whose role-bearing token survives the delete (CR-01).
       // Any failure propagates through next(err) — no misleading success.
       await deleteAuthUser(req.params.uid);
-      await deleteDocument('users', req.params.uid);
+      const actor = callerOf(req);
+      await runAuditedTransaction(async (transaction) => {
+        transaction.delete(db().collection('users').doc(req.params.uid));
+        return {
+          result: null,
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.USER_DELETE,
+            targetType: 'user',
+            targetId: req.params.uid,
+            summary: { role: existing.role ?? null },
+            outcome: 'success',
+          }),
+        };
+      });
       res.status(200).json({ uid: req.params.uid, deleted: true });
     } catch (err) {
       next(err);
@@ -188,7 +255,24 @@ function createAdminRouter() {
         throw new ApiError('INVALID_STUDENT_IDS', 422, 'student_ids must be an array of UIDs');
       }
 
-      await createClassDocument(class_id, batch_name, teacher_id, student_ids);
+      const actor = callerOf(req);
+      await runAuditedTransaction(async (transaction) => {
+        transaction.set(
+          db().collection('classes').doc(class_id),
+          buildClassDoc(class_id, batch_name, teacher_id, student_ids)
+        );
+        return {
+          result: null,
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.CLASS_CREATE,
+            targetType: 'class',
+            targetId: class_id,
+            summary: { class_id },
+            outcome: 'success',
+          }),
+        };
+      });
       res.status(200).json({ class_id, batch_name, teacher_id, student_ids });
     } catch (err) {
       next(err);
@@ -236,7 +320,14 @@ function createAdminRouter() {
         throw new ApiError('INVALID_STUDENT_IDS', 422, 'student_ids must be an array of UIDs');
       }
 
-      await patchClassInTransaction(req.params.classId, patch);
+      await patchClassInTransaction(req.params.classId, patch, buildEntry({
+        actor: callerOf(req),
+        action: AUDIT_ACTIONS.CLASS_UPDATE,
+        targetType: 'class',
+        targetId: req.params.classId,
+        summary: { fields: sortedFieldNames(keys) },
+        outcome: 'success',
+      }));
       res.status(200).json(await getClass(req.params.classId));
     } catch (err) {
       next(err);
@@ -249,7 +340,21 @@ function createAdminRouter() {
       if (!(await getClass(req.params.classId))) {
         throw new ApiError('NOT_FOUND', 404, 'class not found');
       }
-      await deleteClass(req.params.classId);
+      const actor = callerOf(req);
+      await runAuditedTransaction(async (transaction) => {
+        transaction.delete(db().collection('classes').doc(req.params.classId));
+        return {
+          result: null,
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.CLASS_DELETE,
+            targetType: 'class',
+            targetId: req.params.classId,
+            summary: { class_id: req.params.classId },
+            outcome: 'success',
+          }),
+        };
+      });
       res.status(200).json({ class_id: req.params.classId, deleted: true });
     } catch (err) {
       next(err);
@@ -284,10 +389,26 @@ function createAdminRouter() {
         ? current.assigned_products
         : [];
       const assignedProducts = [...new Set([...existing, product])];
-      await updateDocument('users', uid, { assigned_products: assignedProducts });
+      const actor = callerOf(req);
+      await runAuditedTransaction(async (transaction) => {
+        transaction.update(db().collection('users').doc(uid), {
+          assigned_products: assignedProducts,
+        });
+        return {
+          result: null,
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.PRODUCT_ASSIGN,
+            targetType: 'user',
+            targetId: uid,
+            summary: { product },
+            outcome: 'success',
+          }),
+        };
+      });
 
-      // Only `kind` is copied to the client-readable event; the desktop title
-      // and body are derived from the kind, never from operator text (T-04-09).
+      // Post-commit only: the assignment (and its audit row) is durable
+      // before any push is attempted.
       await notifyUser(uid, { kind: 'product-assigned' });
 
       res.status(200).json({ uid, product, assigned_products: assignedProducts });
@@ -325,12 +446,7 @@ function createAdminRouter() {
       }
       // authorizePrivileged populates req.caller on the admin mount; the
       // fallback only serves unit apps that mount this router without it.
-      const actor = req.caller ?? {
-        uid: req.user.uid,
-        role: req.user.role,
-        email: null,
-        permissions: {},
-      };
+      const actor = callerOf(req);
       const merged = await setPermissions(actor, req.params.uid, patch);
       res.status(200).json(merged);
     } catch (err) {

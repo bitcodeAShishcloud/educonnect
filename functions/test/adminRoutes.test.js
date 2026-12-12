@@ -86,14 +86,28 @@ function fakeFirestore(initial = {}) {
       // Emulate Firestore's callback retry: the first attempt is discarded and
       // the callback re-reads the document after a concurrent writer committed.
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        const pending = [];
         const tx = {
           async get(ref) {
             calls.push({ kind: 'tx-get', name: ref._name, id: ref._id });
             return snapshot(ref._name, ref._id);
           },
+          set(ref, data) {
+            calls.push({ kind: 'tx-set', name: ref._name, id: ref._id, data });
+            pending.push(() => {
+              store[ref._name] = store[ref._name] || {};
+              store[ref._name][ref._id] = { ...data };
+            });
+          },
           update(ref, data) {
             calls.push({ kind: 'tx-update', name: ref._name, id: ref._id, data });
-            if (attempt > 0) Object.assign(store[ref._name][ref._id], data);
+            pending.push(() => Object.assign(store[ref._name][ref._id], data));
+          },
+          delete(ref) {
+            calls.push({ kind: 'tx-delete', name: ref._name, id: ref._id });
+            pending.push(() => {
+              if (store[ref._name]) delete store[ref._name][ref._id];
+            });
           },
         };
         result = await updateFunction(tx);
@@ -103,6 +117,7 @@ function fakeFirestore(initial = {}) {
           hook();
           continue;
         }
+        for (const commit of pending) commit();
         break;
       }
       return result;

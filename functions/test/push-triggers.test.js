@@ -42,7 +42,30 @@ function fakeFirestore(initial = {}) {
   let eventCounter = 0;
 
   const db = {
+    async runTransaction(updateFunction) {
+      return updateFunction({
+        async get(ref) {
+          return ref.get();
+        },
+        update(ref, patch) {
+          return ref.update(patch);
+        },
+        set(ref, data) {
+          return ref.set(data);
+        },
+      });
+    },
     collection(name) {
+      if (name === 'audit_logs') {
+        return {
+          doc() {
+            return {
+              id: `audit-${++eventCounter}`,
+              async set(_data) {},
+            };
+          },
+        };
+      }
       if (name === 'notification_events') {
         return {
           doc() {

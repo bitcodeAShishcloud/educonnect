@@ -28,10 +28,22 @@ function db() {
 
 // --- Auth (Admin SDK) -----------------------------------------------------
 
+// Injectable only for unit tests; production always resolves lazily through
+// the config accessor.
+let authProvider = () => getAuth();
+
+function __setAuthProvider(provider) {
+  authProvider = provider;
+}
+
+function __resetAuthProvider() {
+  authProvider = () => getAuth();
+}
+
 async function createAuthUser(email, name) {
   // Admin creates the Auth account; no client-supplied uid/role is honoured.
   // An optional operator-entered display name is mirrored to Auth (WR-08).
-  return getAuth().createUser({
+  return authProvider().createUser({
     email,
     ...(typeof name === 'string' && name.length > 0 ? { displayName: name } : {}),
   });
@@ -41,14 +53,14 @@ async function createAuthUser(email, name) {
 // `deleteUser` throws auth/user-not-found if the account is already gone; the
 // caller treats that as a failure so deletion fails closed.
 async function deleteAuthUser(uid) {
-  await getAuth().deleteUser(uid);
+  await authProvider().deleteUser(uid);
 }
 
 // The Auth account is the sign-in identity, so an email patch must mirror to
 // it before the Firestore copy is written (WR-04). An invalid/duplicate email
 // throws here and leaves the Firestore doc untouched.
 async function updateAuthUser(uid, fields) {
-  await getAuth().updateUser(uid, fields);
+  await authProvider().updateUser(uid, fields);
 }
 
 // --- Firestore document helpers (all document-level, no collection scans) --
@@ -140,8 +152,10 @@ async function deleteClass(classId) {
 // re-runs the callback on contention, so each attempt re-reads the current
 // document: a student committed by a concurrent writer survives our write
 // (A-03). `created_at` is carried over from the stored doc — client time is
-// never accepted (D-06).
-async function patchClassInTransaction(classId, patch) {
+// never accepted (D-06). An optional prebuilt audit entry is written in the
+// same transaction, after the update, so the mutation and its audit row are
+// exactly-once under retry (06-02).
+async function patchClassInTransaction(classId, patch, auditEntry) {
   const firestore = db();
   return firestore.runTransaction(async (transaction) => {
     const ref = firestore.collection('classes').doc(classId);
@@ -164,6 +178,12 @@ async function patchClassInTransaction(classId, patch) {
     }
 
     transaction.update(ref, merged);
+    if (auditEntry) {
+      // Lazy require: auditService imports this module, so a load-time require
+      // here would be a partial-export cycle.
+      const { recordWithin } = require('./auditService');
+      recordWithin(transaction, firestore, auditEntry);
+    }
     return merged;
   });
 }
@@ -189,4 +209,6 @@ module.exports = {
   patchClassInTransaction,
   __setFirestoreProvider,
   __resetFirestoreProvider,
+  __setAuthProvider,
+  __resetAuthProvider,
 };

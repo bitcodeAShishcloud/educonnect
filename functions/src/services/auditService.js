@@ -159,6 +159,39 @@ function recordWithin(transaction, firestore, entry) {
   return ref.id;
 }
 
+// Runs a mutation callback in one Firestore transaction and co-writes its
+// audit entry (one entry, or an array) in the same commit. `work` receives the
+// transaction and the resolved firestore handle and returns `{ result, audit }`;
+// the resolved `result` is returned to the caller. Because Firestore retries
+// the callback on contention but commits once, the audit row is exactly-once.
+// Auth/claims/FCM side effects stay outside the callback and after commit.
+async function runAuditedTransaction(work) {
+  if (typeof work !== 'function') {
+    throw auditError('INVALID_TRANSACTION_WORK', 'work must be a function');
+  }
+  const firestore = db();
+  return firestore.runTransaction(async (transaction) => {
+    const outcome = await work(transaction, firestore);
+    const audit = outcome?.audit;
+    const entries =
+      audit === undefined || audit === null ? [] : Array.isArray(audit) ? audit : [audit];
+    for (const entry of entries) {
+      recordWithin(transaction, firestore, entry);
+    }
+    return outcome?.result;
+  });
+}
+
+// Best-effort write outside a transaction (e.g. a refused action's failure
+// entry). Callers must guard it: an audit failure never replaces the real
+// response.
+async function record(entry) {
+  const firestore = db();
+  const ref = firestore.collection('audit_logs').doc();
+  await ref.set(entry);
+  return ref.id;
+}
+
 // --- admin-only read projection ------------------------------------------
 
 function normalizeLimit(limit) {
@@ -246,6 +279,8 @@ async function listAudit({ limit, cursor } = {}) {
 module.exports = {
   buildEntry,
   recordWithin,
+  runAuditedTransaction,
+  record,
   listAudit,
   assertSafeSummary,
   RETENTION_MS,
