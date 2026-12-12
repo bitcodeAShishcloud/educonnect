@@ -334,6 +334,9 @@ function projectEntry(doc) {
     action: data.action ?? null,
     target_type: data.target_type ?? null,
     target_id: data.target_id ?? null,
+    // The on-behalf target teacher uid: the one attribution field the admin UI
+    // renders. Still no expire_at and no raw Timestamp.
+    on_behalf_of: data.on_behalf_of ?? null,
     summary: data.summary ?? {},
     outcome: data.outcome ?? null,
     created_at: toIsoString(data.created_at),

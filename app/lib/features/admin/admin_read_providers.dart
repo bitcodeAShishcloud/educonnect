@@ -96,6 +96,11 @@ class AuditActionCodes {
   static const String classUpdate = 'class.update';
   static const String classDelete = 'class.delete';
   static const String productAssign = 'product.assign';
+  static const String meetingCreate = 'meeting.create';
+  static const String meetingStatus = 'meeting.status';
+  static const String examCreate = 'exam.create';
+  static const String examPublish = 'exam.publish';
+  static const String examClose = 'exam.close';
 
   static const List<String> all = <String>[
     permissionUpdate,
@@ -107,6 +112,11 @@ class AuditActionCodes {
     classUpdate,
     classDelete,
     productAssign,
+    meetingCreate,
+    meetingStatus,
+    examCreate,
+    examPublish,
+    examClose,
   ];
 }
 
@@ -211,6 +221,13 @@ String formatAuditSummary(
   Set<String> exclude = const <String>{},
 }) {
   if (summary == null) return 'No details';
+  Object? root = summary;
+  if (exclude.isNotEmpty && root is Map) {
+    root = <String, dynamic>{
+      for (final entry in root.entries)
+        if (!exclude.contains('${entry.key}')) '${entry.key}': entry.value,
+    };
+  }
   final parts = <String>[];
   void walk(String prefix, Object? value) {
     if (value is Map) {
@@ -226,7 +243,7 @@ String formatAuditSummary(
     }
   }
 
-  walk('', summary);
+  walk('', root);
   return parts.isEmpty ? 'No details' : parts.join(', ');
 }
 
@@ -279,8 +296,10 @@ class AuditEntry {
   /// One composed accessibility label per entry, so a screen reader reads the
   /// row once instead of cell by cell.
   String get semanticsLabel =>
-      '${action ?? 'Unknown action'} by $actor on $target, $outcomeLabel, '
-      '$timeLabel: ${formatAuditSummary(summary)}';
+      '${action ?? 'Unknown action'} by $actor'
+      '${onBehalfOf == null ? '' : ' on behalf of $onBehalfOf,'} on $target, '
+      '$outcomeLabel, $timeLabel: '
+      '${formatAuditSummary(summary, exclude: const <String>{'on_behalf_of'})}';
 
   factory AuditEntry.fromJson(Map<String, dynamic> json) {
     final rawCreated = json['created_at'];

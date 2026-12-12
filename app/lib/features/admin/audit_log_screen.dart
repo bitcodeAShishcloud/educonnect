@@ -392,7 +392,10 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
     final target = _ellipsized(entry.target);
     final outcome = _outcomeChip(entry);
     final summary = Text(
-      formatAuditSummary(entry.summary),
+      formatAuditSummary(
+        entry.summary,
+        exclude: const <String>{'on_behalf_of'},
+      ),
       style: Theme.of(context).textTheme.bodyLarge,
     );
 
@@ -424,6 +427,32 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
             _cardField('Outcome', outcome),
           ],
           const SizedBox(height: AppTheme.spaceSm),
+          if (entry.onBehalfOf != null) ...<Widget>[
+            Container(
+              key: Key('audit-on-behalf-${entry.id}'),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.spaceSm,
+                vertical: AppTheme.spaceXs,
+              ),
+              color: AppTheme.container,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(Icons.supervisor_account_outlined, size: 16),
+                  const SizedBox(width: AppTheme.spaceXs),
+                  Flexible(
+                    child: Text(
+                      'On behalf of ${entry.onBehalfOf}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppTheme.spaceXs),
+          ],
           summary,
           const Divider(height: AppTheme.spaceMd),
         ],

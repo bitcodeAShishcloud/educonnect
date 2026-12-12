@@ -288,6 +288,7 @@ test('listAudit projects newest first as ISO created_at without expire_at', asyn
         'actor_uid',
         'created_at',
         'id',
+        'on_behalf_of',
         'outcome',
         'summary',
         'target_id',
