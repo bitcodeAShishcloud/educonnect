@@ -176,6 +176,29 @@ void main() {
     expect(find.text(kScheduleDisabledReason), findsOneWidget);
   });
 
+  testWidgets('WR-06: a cancelled meeting offers no End button, a scheduled one does',
+      (tester) async {
+    const cancelledMeeting = TeacherMeeting(
+      meetingId: 'm9',
+      classId: 'c1',
+      title: 'Cancelled Algebra',
+      scheduledTime: 1800000000000,
+      roomName: '',
+      joinUrl: '',
+      status: 'cancelled',
+    );
+    await pumpTeacher(
+      tester,
+      const MeetingsScreen(),
+      meetings: <TeacherMeeting>[scheduledMeeting, cancelledMeeting],
+    );
+
+    expect(find.text('cancelled'), findsOneWidget);
+    expect(find.byKey(const Key('end-m9')), findsNothing,
+        reason: 'the server always refuses a transition out of cancelled');
+    expect(find.byKey(const Key('end-m1')), findsOneWidget);
+  });
+
   testWidgets('schedule posts only allowed fields and renders the server room name',
       (tester) async {
     final stub = _StubClient(

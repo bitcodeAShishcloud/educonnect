@@ -284,11 +284,15 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                 const SizedBox(width: 8),
                 // Ending a live class is never permission-gated: a revoked
                 // teacher can always stop the session they are running.
-                TextButton(
-                  key: Key('end-${meeting.meetingId}'),
-                  onPressed: _submitting ? null : () => _setStatus(meeting, 'ended'),
-                  child: const Text(kEndClassLabel),
-                ),
+                // WR-06: except a cancelled meeting is terminal — the
+                // server always refuses a transition out of it (409), so
+                // End is hidden for cancelled, matching the chip.
+                if (status != 'cancelled')
+                  TextButton(
+                    key: Key('end-${meeting.meetingId}'),
+                    onPressed: _submitting ? null : () => _setStatus(meeting, 'ended'),
+                    child: const Text(kEndClassLabel),
+                  ),
               ],
             ),
           ],

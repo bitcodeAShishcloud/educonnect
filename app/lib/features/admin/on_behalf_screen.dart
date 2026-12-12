@@ -1080,13 +1080,17 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
                   ),
                   const SizedBox(width: AppTheme.spaceSm),
                 ],
-                TextButton(
-                  key: Key('on-behalf-end-${meeting.meetingId}'),
-                  onPressed: enabled && !_meetingBusy
-                      ? () => _setMeetingStatus(teacherUid, meeting, 'ended')
-                      : null,
-                  child: const Text(kEndClassLabel),
-                ),
+                // WR-06: a cancelled meeting is terminal — the server
+                // refuses every status transition out of it with 409, so
+                // End is hidden for cancelled exactly like Start/Cancel.
+                if (status != 'cancelled')
+                  TextButton(
+                    key: Key('on-behalf-end-${meeting.meetingId}'),
+                    onPressed: enabled && !_meetingBusy
+                        ? () => _setMeetingStatus(teacherUid, meeting, 'ended')
+                        : null,
+                    child: const Text(kEndClassLabel),
+                  ),
               ],
             ),
           ],

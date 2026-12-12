@@ -839,6 +839,8 @@ void main() {
     expect(find.text('cancelled'), findsOneWidget);
     expect(find.byKey(const Key('on-behalf-cancel-m1')), findsNothing);
     expect(find.byKey(const Key('on-behalf-start-m1')), findsNothing);
+    // WR-06: End is hidden for cancelled too — the server always 409s it.
+    expect(find.byKey(const Key('on-behalf-end-m1')), findsNothing);
   });
 
   testWidgets(
@@ -857,6 +859,8 @@ void main() {
     expect(find.text('cancelled'), findsOneWidget);
     expect(find.byKey(const Key('on-behalf-cancel-m9')), findsNothing);
     expect(find.byKey(const Key('on-behalf-start-m9')), findsNothing);
+    // WR-06: no End button either — a cancelled meeting is terminal.
+    expect(find.byKey(const Key('on-behalf-end-m9')), findsNothing);
   });
 
   testWidgets(
