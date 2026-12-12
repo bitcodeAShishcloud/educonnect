@@ -45,6 +45,11 @@ const String kOnBehalfMeetingsEmptyBody =
 const String kOnBehalfExamsEmptyBody =
     'No exams yet. Create an exam for this teacher above.';
 
+/// Fixed copy for a 409 EXAM_HAS_ATTEMPTS unpublish refusal: the server's
+/// message is never rendered, and the published chip stays put.
+const String kOnBehalfUnpublishHasAttemptsCopy =
+    'This exam has attempts, so it cannot be unpublished. Close it instead.';
+
 /// Tracks unsaved form content across the on-behalf sections so a teacher
 /// switch can confirm before discarding it (A-09). The composers report into
 /// this guard; the picker only reads it.
@@ -363,6 +368,85 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     }
   }
 
+  Future<void> _confirmCancelMeeting(
+    String teacherUid,
+    TeacherMeeting meeting,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('Cancel meeting'),
+        content: Text(
+          'Cancel ${meeting.title}? Students will no longer be able to join '
+          'this class.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('cancel-meeting-dialog-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.destructive,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Cancel meeting'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _cancelMeeting(teacherUid, meeting);
+  }
+
+  Future<void> _cancelMeeting(
+    String teacherUid,
+    TeacherMeeting meeting,
+  ) async {
+    setState(() {
+      _meetingBusy = true;
+      _meetingError = null;
+      _meetingRetry = null;
+    });
+    try {
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson(
+          'admin/on-behalf/meetings/${meeting.meetingId}/cancel',
+          <String, dynamic>{'teacher_id': teacherUid},
+        ),
+      );
+      final returned = response is Map ? response['status'] : null;
+      // A response applies only to the teacher it was issued for (A-09), and
+      // only a confirmed server state may move the chip (no optimistic status).
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() {
+          _meetingStatus[meeting.meetingId] =
+              returned is String ? returned : 'cancelled';
+        });
+      }
+      ref.invalidate(onBehalfMeetingsProvider(teacherUid));
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfMeetingsProvider(teacherUid));
+      }
+      _handleActionError(
+        error,
+        () => _cancelMeeting(teacherUid, meeting),
+      );
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _meetingError = kOnBehalfActionErrorCopy;
+          _meetingRetry = () => _cancelMeeting(teacherUid, meeting);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _meetingBusy = false);
+    }
+  }
+
   void _handleExamError(ApiException error, VoidCallback retry) {
     if (!mounted) return;
     if (error.statusCode == 404) {
@@ -538,6 +622,88 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
         setState(() {
           _examError = kOnBehalfActionErrorCopy;
           _examRetry = () => _closeExam(teacherUid, exam);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _examBusy = false);
+    }
+  }
+
+  Future<void> _confirmUnpublishExam(
+    String teacherUid,
+    TeacherExamMetadata exam,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('Unpublish exam'),
+        content: Text(
+          'Unpublish ${exam.title}? It returns to draft and students can no '
+          'longer start it.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('unpublish-exam-dialog-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.destructive,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Unpublish exam'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _unpublishExam(teacherUid, exam);
+  }
+
+  Future<void> _unpublishExam(
+    String teacherUid,
+    TeacherExamMetadata exam,
+  ) async {
+    setState(() {
+      _examBusy = true;
+      _examError = null;
+      _examRetry = null;
+    });
+    try {
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson(
+          'admin/on-behalf/exams/${exam.examId}/unpublish',
+          <String, dynamic>{'teacher_id': teacherUid},
+        ),
+      );
+      final returned = response is Map ? response['status'] : null;
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() =>
+            _examStatus[exam.examId] = returned is String ? returned : 'draft');
+      }
+      ref.invalidate(onBehalfExamsProvider(teacherUid));
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfExamsProvider(teacherUid));
+      }
+      if (error.statusCode == 409 && error.code == 'EXAM_HAS_ATTEMPTS') {
+        // Fixed client copy, never the server message; the chip is untouched.
+        if (mounted) {
+          setState(() {
+            _examError = kOnBehalfUnpublishHasAttemptsCopy;
+            _examRetry = () => _unpublishExam(teacherUid, exam);
+          });
+        }
+      } else {
+        _handleExamError(error, () => _unpublishExam(teacherUid, exam));
+      }
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _examError = kOnBehalfActionErrorCopy;
+          _examRetry = () => _unpublishExam(teacherUid, exam);
         });
       }
     } finally {
@@ -733,6 +899,14 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
                         : null,
                     child: const Text('Close exam'),
                   ),
+                if (status == 'published')
+                  TextButton(
+                    key: Key('on-behalf-unpublish-${exam.examId}'),
+                    onPressed: enabled && !_examBusy
+                        ? () => _confirmUnpublishExam(teacherUid, exam)
+                        : null,
+                    child: const Text('Unpublish exam'),
+                  ),
               ],
             ),
           ],
@@ -884,15 +1058,28 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
             const SizedBox(height: AppTheme.spaceSm),
             Row(
               children: <Widget>[
-                // Never permission-gated: the admin acts for the teacher (A-06).
-                FilledButton(
-                  key: Key('on-behalf-start-${meeting.meetingId}'),
-                  onPressed: enabled && !_meetingBusy
-                      ? () => _setMeetingStatus(teacherUid, meeting, 'ongoing')
-                      : null,
-                  child: const Text(kStartClassLabel),
-                ),
-                const SizedBox(width: AppTheme.spaceSm),
+                // A cancelled meeting is terminal: no Start and no Cancel.
+                if (status != 'cancelled') ...<Widget>[
+                  // Never permission-gated: the admin acts for the teacher (A-06).
+                  FilledButton(
+                    key: Key('on-behalf-start-${meeting.meetingId}'),
+                    onPressed: enabled && !_meetingBusy
+                        ? () => _setMeetingStatus(teacherUid, meeting, 'ongoing')
+                        : null,
+                    child: const Text(kStartClassLabel),
+                  ),
+                  const SizedBox(width: AppTheme.spaceSm),
+                ],
+                if (status == 'scheduled') ...<Widget>[
+                  TextButton(
+                    key: Key('on-behalf-cancel-${meeting.meetingId}'),
+                    onPressed: enabled && !_meetingBusy
+                        ? () => _confirmCancelMeeting(teacherUid, meeting)
+                        : null,
+                    child: const Text('Cancel meeting'),
+                  ),
+                  const SizedBox(width: AppTheme.spaceSm),
+                ],
                 TextButton(
                   key: Key('on-behalf-end-${meeting.meetingId}'),
                   onPressed: enabled && !_meetingBusy

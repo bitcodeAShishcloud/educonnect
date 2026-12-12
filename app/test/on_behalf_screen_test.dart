@@ -893,7 +893,10 @@ void main() {
       (jsonDecode(unpublishes.single.body!) as Map<String, dynamic>)['teacher_id'],
       't1',
     );
-    expect(find.text('draft'), findsOneWidget);
+    // e1 was already draft, so two draft chips render; the unpublished e3 now
+    // offers Publish like any draft.
+    expect(find.text('draft'), findsNWidgets(2));
+    expect(find.byKey(const Key('on-behalf-publish-e3')), findsOneWidget);
     expect(find.byKey(const Key('on-behalf-unpublish-e3')), findsNothing);
   });
 
