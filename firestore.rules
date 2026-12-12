@@ -35,7 +35,9 @@ service cloud.firestore {
                     && request.resource.data.diff(resource.data).affectedKeys()
                          .hasOnly(['fcm_tokens'])
                     && roleUnchanged();
-      allow delete: if roleIs('admin');
+      // Deletes go through the audited admin API (last-admin guard cannot be
+      // bypassed by a direct client delete). No client-facing delete grant.
+      allow delete: if false;
     }
 
     match /classes/{classId} {
@@ -95,6 +97,12 @@ service cloud.firestore {
     match /notification_events/{eventId} {
       allow read: if signedIn() && request.auth.uid in resource.data.recipient_uids;
       allow write: if false;
+    }
+
+    // audit_logs: append-only, server-written (AUDT-03). Admins read entries
+    // only through the admin API projection; no client reads or writes them.
+    match /audit_logs/{eventId} {
+      allow read, write: if false;
     }
 
     // Deliberately no catch-all document match, no unconditional allow, and no

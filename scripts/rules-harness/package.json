@@ -4,7 +4,7 @@
   "private": true,
   "description": "Credential-free @firebase/rules-unit-testing harness for firestore.rules (demo-educonnect only). Declared for fresh checkouts; not installed in the verification environment.",
   "scripts": {
-    "test": "npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-educonnect -- \"node ../test-firestore-rules.adversarial.test.js\""
+    "test": "NODE_PATH=$PWD/node_modules npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-educonnect -- \"node ../test-firestore-rules.adversarial.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0"

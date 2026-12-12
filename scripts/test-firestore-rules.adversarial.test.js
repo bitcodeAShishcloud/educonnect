@@ -75,6 +75,12 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
       await db.collection('notification_events').doc('n2').set({
         kind: 'class_scheduled', recipient_uids: ['student-2'],
       });
+      await db.collection('audit_logs').doc('a1').set({
+        action: 'permission.update',
+        actor_uid: 'admin-1',
+        target_id: 'teacher-1',
+        summary: { changed: { scheduleClasses: { from: false, to: true } } },
+      });
     });
   }
 
@@ -129,6 +135,29 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
 
   await check('unauthenticated classes read is denied', () =>
     assertFails(stranger.collection('classes').doc('c1').get()));
+
+  // --- audit_logs: deny-all for every context (AUDT-03, T-06-03) -----------
+  const contexts = [
+    ['admin', admin],
+    ['teacher', teacher],
+    ['student', student],
+    ['unauthenticated', stranger],
+  ];
+  for (const [label, context] of contexts) {
+    await check(`${label} cannot read audit_logs`, () =>
+      assertFails(context.collection('audit_logs').doc('a1').get()));
+    await check(`${label} cannot create audit_logs`, () =>
+      assertFails(context.collection('audit_logs').doc('a-new').set({ action: 'forged' })));
+    await check(`${label} cannot update audit_logs`, () =>
+      assertFails(context.collection('audit_logs').doc('a1').update({ action: 'tampered' })));
+    await check(`${label} cannot delete audit_logs`, () =>
+      assertFails(context.collection('audit_logs').doc('a1').delete()));
+  }
+
+  // The last-admin guard is only meaningful if no client can delete a user
+  // document directly, admin included.
+  await check('admin cannot delete a user document directly', () =>
+    assertFails(admin.collection('users').doc('student-1').delete()));
 
   await testEnv.cleanup();
   console.log('ALL ' + pass + ' EMULATOR RULE CHECKS PASSED');

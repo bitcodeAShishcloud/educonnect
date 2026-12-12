@@ -26,9 +26,9 @@ function collectionBlock(collection) {
   return lines.slice(start, end + 1).join('\n');
 }
 
-const COLLECTIONS = ['users', 'classes', 'meetings', 'exams', 'submissions'];
+const COLLECTIONS = ['users', 'classes', 'meetings', 'exams', 'submissions', 'audit_logs'];
 
-test('rules declare v2 and a match block for each of the five specified collections', () => {
+test('rules declare v2 and a match block for each specified collection', () => {
   assert.ok(rules.startsWith("rules_version = '2';"), "rules must start with rules_version = '2';");
   assert.match(rules, /service cloud\.firestore\s*\{/);
   assert.match(rules, /match \/databases\/\{database\}\/documents\s*\{/);
@@ -55,11 +55,13 @@ test('exams deny every read and point at the Phase 2 sanitized projection', () =
   assert.doesNotMatch(exams, /allow read:\s*if (?!false)/);
 });
 
-test('users update requires unchanged role; create/delete stay admin-only', () => {
+test('users update requires unchanged role; create stays admin-only and delete is server-only', () => {
   const users = collectionBlock('users');
   assert.match(users, /allow update:\s*if isOwner\(uid\)[\s\S]*?affectedKeys\(\)[\s\S]*?hasOnly\(\['fcm_tokens'\]\)[\s\S]*?roleUnchanged\(\)\s*;/);
   assert.match(users, /allow create:\s*if roleIs\('admin'\)\s*;/);
-  assert.match(users, /allow delete:\s*if roleIs\('admin'\)\s*;/);
+  // Deletes go through the audited admin API so the last-admin guard holds.
+  assert.match(users, /allow delete:\s*if false\s*;/);
+  assert.doesNotMatch(users, /allow delete:\s*if roleIs\('admin'\)\s*;/);
   // A student must never be able to write a different role onto their own doc.
   assert.doesNotMatch(users, /allow update:\s*if isOwner\(uid\)\s*;/);
 });
@@ -170,4 +172,51 @@ test('exams teacher list declares the composite index its query requires', () =>
   );
   assert.match(examSource, /\.where\('teacher_id',\s*'==',\s*actor\.uid\)/);
   assert.match(examSource, /\.orderBy\('start_time',\s*'desc'\)/);
+});
+
+// --- 06-01 Task 3: audit_logs deny-all, server-only user delete, TTL indexes --
+
+test('audit_logs is deny-all: one allow line and no per-method grant', () => {
+  const audit = effectiveCollectionBlock('audit_logs');
+  assert.match(audit, /allow read, write:\s*if false\s*;/);
+  const allowLines = audit
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('allow '));
+  assert.deepEqual(allowLines, ['allow read, write: if false;']);
+  // No per-method client path may reopen the collection.
+  assert.doesNotMatch(audit, /allow\s+(?:read|write|create|update|delete)\s*:/);
+});
+
+test('users has no client delete grant (server-only, audited delete)', () => {
+  const users = effectiveCollectionBlock('users');
+  assert.match(users, /allow delete:\s*if false\s*;/);
+  assert.doesNotMatch(users, /allow delete:\s*if (?:roleIs|isOwner|signedIn)/);
+});
+
+test('audit_logs declares the composite indexes and the TTL field exemption', () => {
+  const indexesPath = path.join(__dirname, '..', 'firestore.indexes.json');
+  const indexes = JSON.parse(fs.readFileSync(indexesPath, 'utf8'));
+  for (const field of ['actor_uid', 'action', 'target_id']) {
+    const found = (indexes.indexes ?? []).find(
+      (index) =>
+        index.collectionGroup === 'audit_logs' &&
+        index.queryScope === 'COLLECTION' &&
+        Array.isArray(index.fields) &&
+        index.fields.length === 2 &&
+        index.fields[0].fieldPath === field &&
+        index.fields[0].order === 'ASCENDING' &&
+        index.fields[1].fieldPath === 'created_at' &&
+        index.fields[1].order === 'DESCENDING'
+    );
+    assert.ok(found, `firestore.indexes.json must declare audit_logs(${field} ASC, created_at DESC)`);
+  }
+
+  // TTL field exemption: the expire_at field must not carry single-field
+  // indexes (Firebase TTL requirement).
+  const override = (indexes.fieldOverrides ?? []).find(
+    (entry) => entry.collectionGroup === 'audit_logs' && entry.fieldPath === 'expire_at'
+  );
+  assert.ok(override, 'firestore.indexes.json must exempt audit_logs.expire_at from indexing');
+  assert.deepEqual(override.indexes, []);
 });

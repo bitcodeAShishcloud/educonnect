@@ -218,6 +218,22 @@ No real Firebase project ID, API key, service-account JSON, VAPID private key, o
 
 Concretely: the committed Firebase alias is `demo-educonnect`; `app/lib/firebase_options.dart` and `app/web/firebase-messaging-sw.js` use `PLACEHOLDER_*` values such as `PLACEHOLDER_WEB_API_KEY` and `PLACEHOLDER_PINNED_SDK_VERSION`. The service-worker pin is replaced only with a verified version from FlutterFire on a toolchain-equipped host, never invented here. There are no real credentials to copy from this repository.
 
+## 9. Audit retention (operator)
+
+`audit_logs` entries are server-written with a fixed schema and a server-computed `expire_at` value (180 days after creation). Retention is enforced by a Firestore TTL policy on that field, not by application code, so it is deploy-time configuration:
+
+```bash
+gcloud firestore fields ttls update expire_at --collection-group=audit_logs --enable-ttl   # TTL policy for audit_logs.expire_at
+```
+
+Deploy the rules and the declared indexes (including the TTL field exemption) with:
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes   # audit_logs indexes + expire_at exemption
+```
+
+TTL deletion is asynchronous: Firestore typically deletes expired documents within 24 hours, and an expired document remains queryable until it is actually deleted. Do not treat TTL as a hard retention cutoff or rely on it for query correctness. TTL deletes are billed as delete operations.
+
 ---
 
 *Documentation-only phase: all Material 3 tokens are reused unchanged from `03-UI-SPEC.md` / `04-UI-SPEC.md`. Verification status for every target is recorded in [`docs/TEST-RESULTS.md`](TEST-RESULTS.md).*
