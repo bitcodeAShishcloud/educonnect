@@ -20,7 +20,49 @@ const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 const MAX_CURSOR_LENGTH = 512;
+const MAX_FILTER_LENGTH = 128;
 const OUTCOMES = Object.freeze(['success', 'failure']);
+
+// Every equality-filter combination the API accepts, with the composite index
+// it requires (equality fields ascending, then created_at descending). The
+// route accepts filters ONLY through this list and the index-coverage test
+// iterates the same constant, so a new filter without an index fails a unit
+// test instead of failing in production (the emulator serves any query).
+const AUDIT_FILTER_SHAPES = Object.freeze(
+  [
+    { name: 'none', equality: [], indexFields: [] },
+    { name: 'actor_uid', equality: ['actor_uid'], indexFields: ['actor_uid', 'created_at'] },
+    { name: 'actor_label', equality: ['actor_label'], indexFields: ['actor_label', 'created_at'] },
+    { name: 'action', equality: ['action'], indexFields: ['action', 'created_at'] },
+    { name: 'target_id', equality: ['target_id'], indexFields: ['target_id', 'created_at'] },
+    {
+      name: 'actor_uid+action',
+      equality: ['actor_uid', 'action'],
+      indexFields: ['actor_uid', 'action', 'created_at'],
+    },
+    {
+      name: 'actor_uid+target_id',
+      equality: ['actor_uid', 'target_id'],
+      indexFields: ['actor_uid', 'target_id', 'created_at'],
+    },
+    {
+      name: 'action+target_id',
+      equality: ['action', 'target_id'],
+      indexFields: ['action', 'target_id', 'created_at'],
+    },
+    {
+      name: 'actor_uid+action+target_id',
+      equality: ['actor_uid', 'action', 'target_id'],
+      indexFields: ['actor_uid', 'action', 'target_id', 'created_at'],
+    },
+  ].map((shape) =>
+    Object.freeze({
+      ...shape,
+      equality: Object.freeze(shape.equality),
+      indexFields: Object.freeze(shape.indexFields),
+    })
+  )
+);
 
 // Per-action allow-list. A summary key outside its action's list is a
 // programmer error and fails closed before anything is written.
@@ -199,12 +241,51 @@ function normalizeLimit(limit) {
   const value = typeof limit === 'string' && /^\d+$/.test(limit) ? Number(limit) : limit;
   if (!Number.isInteger(value) || value < 1 || value > MAX_LIMIT) {
     throw new ApiError(
-      'INVALID_LIMIT',
+      'INVALID_QUERY',
       422,
       `limit must be an integer between 1 and ${MAX_LIMIT}`
     );
   }
   return value;
+}
+
+function normalizeFilterString(value, name) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_FILTER_LENGTH) {
+    throw new ApiError(
+      'INVALID_QUERY',
+      422,
+      `${name} must be a non-empty string of at most ${MAX_FILTER_LENGTH} characters`
+    );
+  }
+  return value;
+}
+
+function normalizeDateBound(value, name) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new ApiError('INVALID_QUERY', 422, `${name} must be an ISO date`);
+  }
+  const millis = Date.parse(value);
+  if (!Number.isFinite(millis)) {
+    throw new ApiError('INVALID_QUERY', 422, `${name} must be an ISO date`);
+  }
+  return Timestamp.fromMillis(millis);
+}
+
+function resolveFilterShape(equalityFields) {
+  const sorted = [...equalityFields].sort();
+  const shape = AUDIT_FILTER_SHAPES.find((candidate) => {
+    const fields = [...candidate.equality].sort();
+    return fields.length === sorted.length && fields.every((field, i) => field === sorted[i]);
+  });
+  if (!shape) {
+    throw new ApiError(
+      'INVALID_QUERY',
+      422,
+      `unsupported filter combination: ${sorted.join(', ')}`
+    );
+  }
+  return shape;
 }
 
 // Opaque cursor: base64url of `<created_at millis>:<document id>`. The document
@@ -254,9 +335,41 @@ function projectEntry(doc) {
   };
 }
 
-async function listAudit({ limit, cursor } = {}) {
+async function listAudit({ limit, cursor, actor, action, target, from, to } = {}) {
   const pageSize = normalizeLimit(limit);
-  let query = db().collection('audit_logs').orderBy('created_at', 'desc');
+
+  // Equality filters compose only in an accepted shape (see the constant).
+  const equality = [];
+  if (actor !== undefined && actor !== null) {
+    const value = normalizeFilterString(actor, 'actor');
+    // A '@' marks the exact-email form; anything else is treated as a uid.
+    equality.push([value.includes('@') ? 'actor_label' : 'actor_uid', value]);
+  }
+  if (action !== undefined && action !== null) {
+    const value = normalizeFilterString(action, 'action');
+    if (!AUDIT_ACTION_CODES.includes(value)) {
+      throw new ApiError('INVALID_QUERY', 422, `unknown action '${value}'`);
+    }
+    equality.push(['action', value]);
+  }
+  if (target !== undefined && target !== null) {
+    equality.push(['target_id', normalizeFilterString(target, 'target')]);
+  }
+  resolveFilterShape(equality.map(([field]) => field));
+
+  const fromBound = normalizeDateBound(from, 'from');
+  const toBound = normalizeDateBound(to, 'to');
+  if (fromBound && toBound && fromBound.toMillis() > toBound.toMillis()) {
+    throw new ApiError('INVALID_DATE_RANGE', 422, 'from must not be after to');
+  }
+
+  let query = db().collection('audit_logs');
+  for (const [field, value] of equality) {
+    query = query.where(field, '==', value);
+  }
+  if (fromBound) query = query.where('created_at', '>=', fromBound);
+  if (toBound) query = query.where('created_at', '<=', toBound);
+  query = query.orderBy('created_at', 'desc');
   if (cursor !== undefined && cursor !== null) {
     const { millis, docId } = decodeCursor(cursor);
     query = query.startAfter(Timestamp.fromMillis(millis), docId);
@@ -284,4 +397,5 @@ module.exports = {
   listAudit,
   assertSafeSummary,
   RETENTION_MS,
+  AUDIT_FILTER_SHAPES,
 };

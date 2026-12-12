@@ -13,7 +13,7 @@
 // through claimsService.setRole on the claims route.
 
 const express = require('express');
-const { ApiError, ALLOWED_ROLES } = require('../middleware');
+const { ApiError, ALLOWED_ROLES, sanitizePermissions } = require('../middleware');
 const { setRole } = require('../services/claimsService');
 const {
   db,
@@ -498,24 +498,44 @@ function createAdminRouter() {
 
   // GET /api/admin/audit — the only read path for audit_logs (rules deny all
   // client access). Cursor pagination; the projection never leaks expire_at.
+  // Every parameter is validated inside listAudit against AUDIT_FILTER_SHAPES;
+  // unknown query parameters are ignored.
   router.get('/audit', async (req, res, next) => {
     try {
-      const rawLimit = req.query.limit;
-      let limit;
-      if (rawLimit !== undefined) {
-        if (typeof rawLimit !== 'string' || !/^\d+$/.test(rawLimit)) {
-          throw new ApiError('INVALID_LIMIT', 422, 'limit must be an integer between 1 and 100');
-        }
-        limit = Number(rawLimit);
-        if (limit < 1 || limit > 100) {
-          throw new ApiError('INVALID_LIMIT', 422, 'limit must be an integer between 1 and 100');
-        }
-      }
-      const rawCursor = req.query.cursor;
-      if (rawCursor !== undefined && typeof rawCursor !== 'string') {
-        throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
-      }
-      res.status(200).json(await listAudit({ limit, cursor: rawCursor }));
+      res.status(200).json(
+        await listAudit({
+          limit: req.query.limit,
+          cursor: req.query.cursor,
+          actor: req.query.actor,
+          action: req.query.action,
+          target: req.query.target,
+          from: req.query.from,
+          to: req.query.to,
+        })
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/teachers — the permissions screen projection: teacher
+  // documents only, with the fields the admin UI renders and the default-deny
+  // permission map. Sorted by email for a stable list.
+  router.get('/teachers', async (_req, res, next) => {
+    try {
+      const snap = await db().collection('users').where('role', '==', 'teacher').get();
+      const teachers = (snap.docs ?? [])
+        .map((doc) => {
+          const data = doc.data() ?? {};
+          return {
+            uid: data.uid ?? doc.id,
+            email: data.email ?? null,
+            name: data.name ?? null,
+            permissions: sanitizePermissions(data.permissions),
+          };
+        })
+        .sort((a, b) => String(a.email).localeCompare(String(b.email)));
+      res.status(200).json(teachers);
     } catch (err) {
       next(err);
     }
