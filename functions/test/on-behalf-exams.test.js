@@ -398,3 +398,18 @@ test('a forced transaction retry still commits exactly one audit entry', async (
     });
   });
 });
+
+test('the stored total_marks is derived from the questions, not the request body', async () => {
+  const fake = fakeFirestore(seededState());
+  await withHarness(fake, profiles(), async () => {
+    await withServer(async (base) => {
+      const res = await request(base, 'POST', '/admin/on-behalf/exams', 'admin-token', {
+        teacher_id: 'teacher-1',
+        ...examBody({ total_marks: 999 }),
+      });
+      assert.equal(res.status, 200);
+      const stored = Object.values(fake.store.exams)[0];
+      assert.equal(stored.total_marks, 5, 'the advertised total is the sum of question marks');
+    });
+  });
+});

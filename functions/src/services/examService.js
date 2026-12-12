@@ -423,12 +423,7 @@ async function createExam(ctx, input) {
     throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
   }
   const body = input ?? {};
-  const {
-    class_id: classId,
-    title,
-    duration_minutes: durationMinutes,
-    total_marks: totalMarks,
-  } = body;
+  const { class_id: classId, title, duration_minutes: durationMinutes } = body;
 
   if (typeof classId !== 'string' || classId.length === 0) {
     throw new ApiError('INVALID_CLASS_ID', 422, 'class_id is required');
@@ -443,9 +438,6 @@ async function createExam(ctx, input) {
   ) {
     throw new ApiError('INVALID_DURATION', 422, 'duration_minutes must be a positive number');
   }
-  if (typeof totalMarks !== 'number' || !Number.isFinite(totalMarks) || totalMarks < 0) {
-    throw new ApiError('INVALID_TOTAL_MARKS', 422, 'total_marks must be a non-negative number');
-  }
   // No client constant may decide reachability. When the builder omits a start
   // time, derive a near-future one from the SERVER clock so a freshly published
   // exam is immediately inside its window. Any supplied value is still parsed
@@ -455,6 +447,10 @@ async function createExam(ctx, input) {
       ? Timestamp.fromMillis(nowMillis() + 60_000)
       : toFirestoreTimestamp(body.start_time);
   const questions = validateQuestions(body.questions);
+  // The advertised total is derived from the server-validated questions, never
+  // trusted from the body: grading sums the per-question marks, so a
+  // body-supplied total could contradict the maximum achievable score (WR-05).
+  const totalMarks = questions.reduce((sum, question) => sum + question.marks, 0);
 
   const exam = {
     exam_id: randomUUID(),
