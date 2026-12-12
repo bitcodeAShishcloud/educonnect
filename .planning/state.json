@@ -16,7 +16,7 @@
     {
       "number": "8",
       "name": "Exam Continuity & Cancel/Unpublish",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "9",
@@ -36,8 +36,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 3 of 6 · 33% · executing"
+    "label": "Advance to the next step (verify)",
+    "reason": "Phase 3 of 6 · 33% · ready to verify"
   },
-  "updated_at": "2026-12-12T13:46:48.000Z"
+  "updated_at": "2026-12-12T16:46:58.924Z"
 }
