@@ -138,8 +138,28 @@ function examDoc(overrides = {}) {
   };
 }
 
-function seeded(exam = examDoc()) {
-  return { exams: { 'exam-1': exam }, classes: {}, audit_logs: {} };
+function seeded(exam = examDoc(), extra = {}) {
+  return {
+    exams: { 'exam-1': exam },
+    classes: {},
+    exam_attempts: {},
+    exam_drafts: {},
+    audit_logs: {},
+    ...extra,
+  };
+}
+
+// Timestamp-shaped attempt fixture: the service only calls toMillis().
+function attemptDoc(deadline, overrides = {}) {
+  return {
+    attempt_id: 'exam-1_uid1',
+    exam_id: 'exam-1',
+    student_id: 'uid1',
+    class_id: 'class-1',
+    started_at: { toMillis: () => NOW - 1000 },
+    deadline: { toMillis: () => deadline },
+    ...overrides,
+  };
 }
 
 function useInjectedDeps(fake, now = NOW) {
@@ -263,19 +283,22 @@ test('close outside the window stores closed + closed_at, audits both identities
   assert.equal(notifications.length, 0, 'close must never push to students');
 });
 
-test('close inside the window is 409 EXAM_WINDOW_ACTIVE with status and audit unchanged', async () => {
+test('close inside the window succeeds, stores closed + closed_at and audits exactly once', async () => {
   const fake = fakeFirestore(
     seeded(examDoc({ start_time: { toMillis: () => NOW - 5 * 60 * 1000 } }))
   );
   useInjectedDeps(fake);
 
-  await assert.rejects(
-    () => examService.closeExam('exam-1', ADMIN_CTX),
-    (err) => err.code === 'EXAM_WINDOW_ACTIVE' && err.status === 409
-  );
-  assert.equal(fake.store.exams['exam-1'].status, 'published');
-  assert.equal(fake.store.exams['exam-1'].closed_at, undefined);
-  assert.equal(auditEntries(fake).length, 0);
+  const result = await examService.closeExam('exam-1', ADMIN_CTX);
+  assert.deepEqual(result, { exam_id: 'exam-1', status: 'closed' });
+  assert.equal(fake.store.exams['exam-1'].status, 'closed');
+  assert.ok(fake.store.exams['exam-1'].closed_at, 'closed_at must be written');
+  assert.equal(auditEntries(fake).length, 1);
+
+  // A second close is still a 200 no-op with exactly one audit entry total.
+  const repeat = await examService.closeExam('exam-1', ADMIN_CTX);
+  assert.deepEqual(repeat, { exam_id: 'exam-1', status: 'closed' });
+  assert.equal(auditEntries(fake).length, 1);
 });
 
 test('close on a draft is 409 INVALID_STATUS and writes nothing', async () => {
@@ -336,6 +359,52 @@ test('a forced transaction retry still commits exactly one close audit entry', a
   await examService.closeExam('exam-1', ADMIN_CTX);
   assert.equal(fake.store.exams['exam-1'].status, 'closed');
   assert.equal(auditEntries(fake).length, 1);
+});
+
+// --- attempt-first autosave --------------------------------------------------
+
+test('saveDraft for a live attempt on a closed exam still writes the draft', async () => {
+  const fake = fakeFirestore(
+    seeded(
+      examDoc({
+        status: 'closed',
+        questions: [
+          { id: 'q1', question_text: 'Q1', options: ['a', 'b'], correct_option_index: 0, marks: 5 },
+        ],
+      }),
+      { exam_attempts: { 'exam-1_uid1': attemptDoc(NOW + 60_000) } }
+    )
+  );
+  useInjectedDeps(fake);
+
+  const result = await examService.saveDraft('uid1', 'exam-1', { q1: 1 });
+  assert.equal(result.draftId, 'exam-1_uid1');
+  assert.equal(fake.store.exam_drafts['exam-1_uid1'].student_id, 'uid1');
+  assert.deepEqual(fake.store.exam_drafts['exam-1_uid1'].answers, { q1: 1 });
+});
+
+test('saveDraft for an expired attempt is 422 OUTSIDE_WINDOW and writes no draft', async () => {
+  const fake = fakeFirestore(
+    seeded(examDoc(), { exam_attempts: { 'exam-1_uid1': attemptDoc(NOW - 1) } })
+  );
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => examService.saveDraft('uid1', 'exam-1', { q1: 1 }),
+    (err) => err.code === 'OUTSIDE_WINDOW' && err.status === 422
+  );
+  assert.deepEqual(fake.store.exam_drafts, {});
+});
+
+test('saveDraft without an attempt keeps the published gate', async () => {
+  const fake = fakeFirestore(seeded(examDoc({ status: 'draft' })));
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => examService.saveDraft('uid1', 'exam-1', {}),
+    (err) => err.code === 'NOT_FOUND' && err.status === 404
+  );
+  assert.deepEqual(fake.store.exam_drafts, {});
 });
 
 // --- metadata --------------------------------------------------------------

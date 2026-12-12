@@ -165,29 +165,35 @@ test('admin creates, publishes and closes a teacher exam without voiding an in-w
   assert.equal(publishRes.status, 200);
   assert.deepEqual(await publishRes.json(), { exam_id: examId, status: 'published' });
 
-  // The enrolled student can read the exam while it is in its window.
+  // The enrolled student reads the exam while it is in its window. This first
+  // fetch is what records the server-written attempt.
   const studentRead = await apiRequest('GET', `/student/exams/${examId}`, s.student.idToken);
   assert.equal(studentRead.status, 200);
 
-  // ...and the in-window close is refused, leaving the attempt intact.
+  // The in-window close is ALLOWED (Phase 8): attempt holders are protected
+  // by their attempt deadline, and everyone else is exactly who closing stops.
   const closeInWindow = await apiRequest(
     'POST',
     `/admin/on-behalf/exams/${examId}/close`,
     s.admin.idToken,
     { teacher_id: s.teacher.uid }
   );
-  assert.equal(closeInWindow.status, 409);
-  assert.equal((await closeInWindow.json()).error.code, 'EXAM_WINDOW_ACTIVE');
-  assert.equal((await db.collection('exams').doc(examId).get()).data().status, 'published');
+  assert.equal(closeInWindow.status, 200);
+  assert.deepEqual(await closeInWindow.json(), { exam_id: examId, status: 'closed' });
+  assert.equal((await db.collection('exams').doc(examId).get()).data().status, 'closed');
 
+  // The attempt survives the close: the student can still re-read the
+  // sanitized exam and submit, and the server grades it.
   const studentReadAgain = await apiRequest('GET', `/student/exams/${examId}`, s.student.idToken);
-  assert.equal(studentReadAgain.status, 200, 'the refused close must not void the attempt');
-
-  // Once the window has passed (start moved two hours back), close succeeds.
-  await db
-    .collection('exams')
-    .doc(examId)
-    .update({ start_time: Timestamp.fromMillis(Date.now() - 2 * 60 * 60 * 1000) });
+  assert.equal(studentReadAgain.status, 200, 'the close must not void the attempt');
+  const submitRes = await apiRequest('POST', '/exams/submit', s.student.idToken, {
+    examId,
+    answers: { q1: 2 },
+  });
+  assert.equal(submitRes.status, 200, 'a recorded attempt may submit after the close');
+  const submission = await submitRes.json();
+  assert.equal(typeof submission.marks_obtained, 'number');
+  assert.equal(submission.marks_obtained, 5, 'the closed exam still grades server-side');
 
   // A picker that disagrees with the stored owner is 409 before any write.
   const mismatch = await apiRequest(
