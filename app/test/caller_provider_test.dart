@@ -72,7 +72,7 @@ const Caller _revokedCaller = Caller(
 
 ProviderContainer _container(_StubClient stub, {void Function()? onRefresh}) {
   final container = ProviderContainer(
-    overrides: <Override>[
+    overrides: [
       apiClientProvider.overrideWithValue(
         ApiClient(
           baseUrl: 'http://localhost:5001',
@@ -195,7 +195,7 @@ void main() {
       () async {
     var builds = 0;
     final container = ProviderContainer(
-      overrides: <Override>[
+      overrides: [
         callerProvider.overrideWith((ref) async {
           builds++;
           return builds == 1 ? _grantedCaller : _revokedCaller;
@@ -242,7 +242,7 @@ void main() {
     var callerBuilds = 0;
     await tester.pumpWidget(
       ProviderScope(
-        overrides: <Override>[
+        overrides: [
           tokenRefreshHandlerProvider.overrideWithValue(() async {
             refreshes++;
           }),
