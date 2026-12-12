@@ -173,7 +173,101 @@ function auditEntries(fake) {
   return Object.values(fake.store.audit_logs ?? {});
 }
 
-// --- cancelMeeting: transition, secret-free push, exactly-once audit -------
+// --- join gate after membership + terminal status guard ---------------------
+
+function classDoc(overrides = {}) {
+  return {
+    class_id: 'class-1',
+    batch_name: 'batch',
+    teacher_id: 'teacher-1',
+    student_ids: ['student-1'],
+    ...overrides,
+  };
+}
+
+test('a cancelled meeting refuses join with 409 MEETING_CANCELLED and no room field for members and the owner', async () => {
+  const fake = fakeFirestore({
+    meetings: { 'meeting-1': meetingDoc({ status: 'cancelled' }) },
+    classes: { 'class-1': classDoc() },
+  });
+  useInjectedDeps(fake);
+
+  for (const [uid, role] of [
+    ['student-1', 'student'],
+    ['teacher-1', 'teacher'],
+  ]) {
+    await assert.rejects(
+      () => meetingService.getJoinInfo(uid, 'meeting-1', role),
+      (err) => {
+        assert.equal(err.code, 'MEETING_CANCELLED');
+        assert.equal(err.status, 409);
+        assert.equal(JSON.stringify({ code: err.code, message: err.message }).includes('ec-secret-room-name'), false);
+        return true;
+      },
+      `${role} must be refused after membership`
+    );
+  }
+});
+
+test('an outsider still receives 403 before any status disclosure on a cancelled meeting', async () => {
+  const fake = fakeFirestore({
+    meetings: { 'meeting-1': meetingDoc({ status: 'cancelled' }) },
+    classes: { 'class-1': classDoc() },
+  });
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => meetingService.getJoinInfo('outsider-1', 'meeting-1', 'student'),
+    (err) => err.code === 'FORBIDDEN' && err.status === 403
+  );
+});
+
+test('a scheduled meeting still releases the room info to a member', async () => {
+  const fake = fakeFirestore({
+    meetings: { 'meeting-1': meetingDoc() },
+    classes: { 'class-1': classDoc() },
+  });
+  useInjectedDeps(fake);
+
+  const info = await meetingService.getJoinInfo('student-1', 'meeting-1', 'student');
+  assert.equal(info.jitsi_room_name, 'ec-secret-room-name');
+  assert.equal(info.join_url, 'https://meet.jit.si/ec-secret-room-name');
+});
+
+test('setStatus on a cancelled meeting is 409 INVALID_STATUS and leaves it cancelled', async () => {
+  const fake = fakeFirestore(seeded(meetingDoc({ status: 'cancelled' })));
+  useInjectedDeps(fake);
+  const notifications = [];
+  useNotifier(notifications);
+
+  await assert.rejects(
+    () => meetingService.setStatus('meeting-1', 'ongoing', undefined, ADMIN_CTX),
+    (err) => err.code === 'INVALID_STATUS' && err.status === 409
+  );
+  assert.equal(fake.store.meetings['meeting-1'].status, 'cancelled');
+  assert.equal(notifications.length, 0);
+  assert.equal(auditEntries(fake).length, 0);
+});
+
+test('setStatus still rejects the cancelled value itself with 422 (LOCKED_STATUSES unchanged)', async () => {
+  const fake = fakeFirestore(seeded());
+  useInjectedDeps(fake);
+
+  await assert.rejects(
+    () => meetingService.setStatus('meeting-1', 'cancelled', undefined, ADMIN_CTX),
+    (err) => err.code === 'INVALID_STATUS' && err.status === 422
+  );
+  assert.equal(fake.store.meetings['meeting-1'].status, 'scheduled');
+});
+
+test('MEETING_STATUSES is the persisted enum including cancelled while LOCKED_STATUSES stays teacher-settable', () => {
+  assert.ok(meetingService.MEETING_STATUSES.includes('cancelled'));
+  assert.equal(meetingService.LOCKED_STATUSES.includes('cancelled'), false);
+  for (const status of meetingService.LOCKED_STATUSES) {
+    assert.ok(meetingService.MEETING_STATUSES.includes(status));
+  }
+});
+
 
 test('cancel stores cancelled + cancelled_at, notifies once with only kind/classId/meetingId and audits both identities', async () => {
   const fake = fakeFirestore(seeded());

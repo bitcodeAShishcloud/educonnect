@@ -178,6 +178,33 @@ test('GET /api/meetings/:id/join rejects an outsider with 403', async () => {
   assertErrorEnvelope(await response.json());
 });
 
+test('GET /api/meetings/:id/join refuses a cancelled meeting with 409 MEETING_CANCELLED and no room fields', async () => {
+  const { member, outsider } = await seedScenario();
+  await getFirestore().collection('meetings').doc(MEETING_ID).update({ status: 'cancelled' });
+
+  const response = await apiRequest(
+    'GET',
+    `/meetings/${MEETING_ID}/join`,
+    member.idToken
+  );
+  assert.equal(response.status, 409);
+  const body = await response.json();
+  assertErrorEnvelope(body);
+  assert.equal(body.error.code, 'MEETING_CANCELLED');
+  assert.equal(JSON.stringify(body).includes(ROOM), false, 'no room secret in the 409');
+  assert.equal('jitsi_room_name' in body, false);
+  assert.equal('join_url' in body, false);
+
+  // Membership still gates first: an outsider learns nothing about the status.
+  const outsiderResponse = await apiRequest(
+    'GET',
+    `/meetings/${MEETING_ID}/join`,
+    outsider.idToken
+  );
+  assert.equal(outsiderResponse.status, 403);
+  assertErrorEnvelope(await outsiderResponse.json());
+});
+
 test('GET /api/meetings/:id/join rejects an anonymous caller with 401', async () => {
   const response = await apiRequest('GET', `/meetings/${MEETING_ID}/join`, undefined);
   assert.equal(response.status, 401);
