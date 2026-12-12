@@ -797,4 +797,136 @@ void main() {
     );
     expect(dropdown.value, 'e3');
   });
+
+  // ---- 08-04: cancel / unpublish -------------------------------------------
+
+  testWidgets(
+      'cancel: a scheduled meeting confirms, posts with teacher_id and the '
+      'chip becomes cancelled with no Start or Cancel button', (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: meetingsJson,
+      replies: <String, _Reply>{
+        'POST /api/admin/on-behalf/meetings/m1/cancel': const _Reply(
+          200,
+          '{"meeting_id":"m1","status":"cancelled"}',
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    expect(find.byKey(const Key('on-behalf-cancel-m1')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-cancel-m1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-cancel-m1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Cancel meeting'), findsWidgets);
+    await tester.tap(find.byKey(const Key('cancel-meeting-dialog-confirm')));
+    await tester.pumpAndSettle();
+
+    final cancels = stub.requests
+        .where((r) =>
+            r.method == 'POST' &&
+            r.path == '/api/admin/on-behalf/meetings/m1/cancel')
+        .toList();
+    expect(cancels, hasLength(1));
+    expect(
+      (jsonDecode(cancels.single.body!) as Map<String, dynamic>)['teacher_id'],
+      't1',
+    );
+    expect(find.text('cancelled'), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-cancel-m1')), findsNothing);
+    expect(find.byKey(const Key('on-behalf-start-m1')), findsNothing);
+  });
+
+  testWidgets(
+      'cancel: an already cancelled meeting shows no Start or Cancel button',
+      (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: '['
+          '{"meeting_id":"m9","class_id":"c1","title":"Cancelled class",'
+          '"scheduled_time":1800000000000,"jitsi_room_name":"","join_url":"",'
+          '"status":"cancelled","teacher_id":"t1"}'
+          ']',
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    expect(find.text('cancelled'), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-cancel-m9')), findsNothing);
+    expect(find.byKey(const Key('on-behalf-start-m9')), findsNothing);
+  });
+
+  testWidgets(
+      'unpublish: a published exam confirms, posts with teacher_id and the '
+      'chip becomes draft; a draft exam offers no Unpublish', (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      examsBody: examsJson,
+      replies: <String, _Reply>{
+        'POST /api/admin/on-behalf/exams/e3/unpublish': const _Reply(
+          200,
+          '{"exam_id":"e3","status":"draft"}',
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    expect(find.byKey(const Key('on-behalf-unpublish-e3')), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-unpublish-e1')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-unpublish-e3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-unpublish-e3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unpublish-exam-dialog-confirm')));
+    await tester.pumpAndSettle();
+
+    final unpublishes = stub.requests
+        .where((r) =>
+            r.method == 'POST' &&
+            r.path == '/api/admin/on-behalf/exams/e3/unpublish')
+        .toList();
+    expect(unpublishes, hasLength(1));
+    expect(
+      (jsonDecode(unpublishes.single.body!) as Map<String, dynamic>)['teacher_id'],
+      't1',
+    );
+    expect(find.text('draft'), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-unpublish-e3')), findsNothing);
+  });
+
+  testWidgets(
+      'unpublish: a 409 EXAM_HAS_ATTEMPTS shows close-instead copy and keeps '
+      'the published chip', (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      examsBody: examsJson,
+      replies: <String, _Reply>{
+        'POST /api/admin/on-behalf/exams/e3/unpublish': const _Reply(
+          409,
+          '{"error":{"code":"EXAM_HAS_ATTEMPTS","message":"server text"}}',
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-unpublish-e3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-unpublish-e3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unpublish-exam-dialog-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'This exam has attempts, so it cannot be unpublished. Close it instead.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('server text'), findsNothing);
+    expect(find.text('published'), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-unpublish-e3')), findsOneWidget);
+  });
 }
