@@ -1,7 +1,8 @@
 ---
 phase: "7"
 slug: "admin-on-behalf-actions"
-status: draft
+status: approved
+reviewed_at: 2026-12-12T08:40:00Z
 shadcn_initialized: false
 preset: none
 created: "2026-12-12"
@@ -145,7 +146,7 @@ The UI renders **fixed client copy keyed by HTTP status code**, never the raw se
 
 > Shape-rooted UI *state* coverage for the teacher picker, acting-as banner, on-behalf meeting/exam forms and lists, the close-exam dialog, the All results screen, and the audit on-behalf attribution. Empty-state and error-state **copy** lives in `## Copywriting Contract` above; this section references those rows rather than restating them.
 
-Applicable state considerations resolved: 23 covered, 4 backstop, 0 unresolved.
+Applicable state considerations resolved: 24 covered, 3 backstop, 0 unresolved.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
