@@ -58,7 +58,14 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
   /// failed save can restore exactly the pre-toggle server value (T-06-14).
   final Map<String, Map<String, bool>> _overrides =
       <String, Map<String, bool>>{};
-  String? _savingUid;
+
+  /// Per-uid in-flight saves: one uid finishing must never re-enable another
+  /// uid's row that is still saving.
+  final Set<String> _savingUids = <String>{};
+
+  /// Per-uid request sequence: only the latest response for a uid may apply
+  /// (success or revert), so out-of-order responses cannot clobber each other.
+  final Map<String, int> _requestSeq = <String, int>{};
   String? _actionError;
 
   ApiClient get _api => ref.read(apiClientProvider);
@@ -117,8 +124,11 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
   ) async {
     final uid = teacher.uid;
     final previous = _overrides[uid];
+    final seq = (_requestSeq[uid] ?? 0) + 1;
+    _requestSeq[uid] = seq;
+    bool isLatest() => _requestSeq[uid] == seq;
     setState(() {
-      _savingUid = uid;
+      _savingUids.add(uid);
       _actionError = null;
       _overrides[uid] = <String, bool>{
         ...?previous,
@@ -141,7 +151,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
           <String, dynamic>{permission: value},
         ),
       );
-      if (!mounted) return;
+      if (!mounted || !isLatest()) return;
       setState(() {
         // Reload the row from the server's merged map; only booleans survive.
         if (response is Map) {
@@ -157,7 +167,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
         }
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !isLatest()) return;
       final stale = handleStaleSession(ref.invalidate, error);
       setState(() {
         revert();
@@ -167,13 +177,15 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
                 : kPermissionSaveErrorCopy);
       });
     } on Object {
-      if (!mounted) return;
+      if (!mounted || !isLatest()) return;
       setState(() {
         revert();
         _actionError = kPermissionSaveErrorCopy;
       });
     } finally {
-      if (mounted) setState(() => _savingUid = null);
+      if (mounted && isLatest()) {
+        setState(() => _savingUids.remove(uid));
+      }
     }
   }
 
@@ -252,7 +264,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
   }
 
   Widget _row(TeacherPermission teacher) {
-    final saving = _savingUid == teacher.uid;
+    final saving = _savingUids.contains(teacher.uid);
     final indicator = SizedBox(
       key: Key('permission-saving-${teacher.uid}'),
       width: 16,
