@@ -12,11 +12,15 @@ import '../../core/auth/token_refresh_hook.dart';
 import '../../core/permissions/caller_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/error_banner.dart';
+import '../teacher/exam_builder_screen.dart'
+    show TeacherExamMetadata, examIdFromCreateResponse;
+import '../teacher/exam_composer.dart';
 import '../teacher/meeting_composer.dart';
 import '../teacher/meetings_screen.dart'
     show TeacherMeeting, kEndClassLabel, kStartClassLabel, statusChipLabel;
 import 'acting_as_provider.dart';
 import 'admin_read_providers.dart';
+import 'all_results_screen.dart';
 import 'on_behalf_providers.dart';
 import 'permissions_screen.dart'
     show kPermissionsEmptyBody, kPermissionsEmptyHeading;
@@ -142,6 +146,13 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
   final List<TeacherMeeting> _createdMeetings = <TeacherMeeting>[];
   final Map<String, String> _meetingStatus = <String, String>{};
 
+  final ExamComposerController _examComposer = ExamComposerController();
+  bool _examBusy = false;
+  String? _examError;
+  VoidCallback? _examRetry;
+  String? _createdExamId;
+  final Map<String, String> _examStatus = <String, String>{};
+
   ApiClient get _api => ref.read(apiClientProvider);
 
   @override
@@ -149,10 +160,17 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     super.initState();
     _draft = widget.draftGuard ?? OnBehalfDraftGuard();
     _ownsDraft = widget.draftGuard == null;
+    _examComposer.addListener(_onExamContentChanged);
+  }
+
+  void _onExamContentChanged() {
+    _draft.setExam(_examComposer.hasContent);
   }
 
   @override
   void dispose() {
+    _examComposer.removeListener(_onExamContentChanged);
+    _examComposer.dispose();
     if (_ownsDraft) _draft.dispose();
     super.dispose();
   }
@@ -162,6 +180,7 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     final acting = ref.read(actingAsProvider);
     if (acting != null) {
       ref.invalidate(onBehalfMeetingsProvider(acting.uid));
+      ref.invalidate(onBehalfExamsProvider(acting.uid));
     }
   }
 
@@ -194,11 +213,16 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
       if (confirmed != true || !mounted) return;
     }
     _draft.clear();
+    _examComposer.discard();
     setState(() {
       _createdMeetings.clear();
       _meetingStatus.clear();
       _meetingError = null;
       _meetingRetry = null;
+      _createdExamId = null;
+      _examStatus.clear();
+      _examError = null;
+      _examRetry = null;
     });
     final notifier = ref.read(actingAsProvider.notifier);
     if (next == null) {
@@ -329,6 +353,190 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     }
   }
 
+  void _handleExamError(ApiException error, VoidCallback retry) {
+    if (!mounted) return;
+    if (error.statusCode == 404) {
+      ref.read(actingAsProvider.notifier).clear();
+      setState(() {
+        _examError = kOnBehalfTeacherGoneCopy;
+        _examRetry = null;
+      });
+      return;
+    }
+    final denied = handlePermissionDenied(ref.invalidate, error);
+    final stale = handleStaleSession(ref.invalidate, error);
+    setState(() {
+      _examError = denied ?? stale ?? kOnBehalfActionErrorCopy;
+      _examRetry = retry;
+    });
+  }
+
+  Future<String?> _createExam(String teacherUid) async {
+    setState(() {
+      _examBusy = true;
+      _examError = null;
+      _examRetry = null;
+    });
+    try {
+      final entered = int.tryParse(_examComposer.startTime.text.trim());
+      final body = _examComposer.createBody(startTime: entered);
+      body['teacher_id'] = teacherUid;
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson('admin/on-behalf/exams', body),
+      );
+      final id = examIdFromCreateResponse(response);
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() {
+          // The create response may carry the answer key: it is discarded.
+          _examComposer.clearAnswerKeys();
+          _createdExamId = id.isEmpty ? null : id;
+        });
+      }
+      ref.invalidate(onBehalfExamsProvider(teacherUid));
+      return id.isEmpty ? null : id;
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfExamsProvider(teacherUid));
+      }
+      _handleExamError(error, () => _createExam(teacherUid));
+      return null;
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _examError = kOnBehalfActionErrorCopy;
+          _examRetry = () => _createExam(teacherUid);
+        });
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _examBusy = false);
+    }
+  }
+
+  Future<void> _publishExam(String teacherUid, {String? examId}) async {
+    var id = examId ?? _createdExamId;
+    if (id == null || id.isEmpty) {
+      id = await _createExam(teacherUid);
+      if (id == null || id.isEmpty) return;
+    }
+    setState(() {
+      _examBusy = true;
+      _examError = null;
+      _examRetry = null;
+    });
+    try {
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson(
+          'admin/on-behalf/exams/$id/publish',
+          <String, dynamic>{'teacher_id': teacherUid},
+        ),
+      );
+      final returned = response is Map ? response['status'] : null;
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() =>
+            _examStatus[id!] = returned is String ? returned : 'published');
+      }
+      ref.invalidate(onBehalfExamsProvider(teacherUid));
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfExamsProvider(teacherUid));
+      }
+      _handleExamError(error, () => _publishExam(teacherUid, examId: id));
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _examError = kOnBehalfActionErrorCopy;
+          _examRetry = () => _publishExam(teacherUid, examId: id);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _examBusy = false);
+    }
+  }
+
+  Future<void> _confirmCloseExam(
+    String teacherUid,
+    TeacherExamMetadata exam,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('Close exam'),
+        content: Text(
+          'Close ${exam.title}? It will stop accepting new attempts. '
+          "This can't be undone from this screen.",
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('close-exam-dialog-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.destructive,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Close exam'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _closeExam(teacherUid, exam);
+  }
+
+  Future<void> _closeExam(
+    String teacherUid,
+    TeacherExamMetadata exam,
+  ) async {
+    setState(() {
+      _examBusy = true;
+      _examError = null;
+      _examRetry = null;
+    });
+    try {
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson(
+          'admin/on-behalf/exams/${exam.examId}/close',
+          <String, dynamic>{'teacher_id': teacherUid},
+        ),
+      );
+      final returned = response is Map ? response['status'] : null;
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() =>
+            _examStatus[exam.examId] = returned is String ? returned : 'closed');
+      }
+      ref.invalidate(onBehalfExamsProvider(teacherUid));
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfExamsProvider(teacherUid));
+      }
+      _handleExamError(error, () => _closeExam(teacherUid, exam));
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _examError = kOnBehalfActionErrorCopy;
+          _examRetry = () => _closeExam(teacherUid, exam);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _examBusy = false);
+    }
+  }
+
+  void _discardExam() {
+    setState(() {
+      _examComposer.discard();
+      _createdExamId = null;
+      _examError = null;
+      _examRetry = null;
+    });
+  }
+
   Widget _pickerCard(AsyncValue<List<TeacherPermission>> asyncTeachers) {
     return Container(
       color: AppTheme.container,
@@ -404,7 +612,7 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     final selectedTeacher = selectedValue == null
         ? null
         : sorted.firstWhere((t) => t.uid == selectedValue);
-    final busy = _meetingBusy;
+    final busy = _meetingBusy || _examBusy;
     return KeyedSubtree(
       // DropdownButtonFormField reads its value once; rekeying on the selection
       // makes an external clear or switch rebuild the field from state.
@@ -439,23 +647,191 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     );
   }
 
+  Widget _examCard(TeacherExamMetadata exam, String teacherUid, bool enabled) {
+    final status = _examStatus[exam.examId] ?? exam.status;
+    return Card(
+      key: Key('on-behalf-exam-${exam.examId}'),
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spaceMd),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    exam.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(status),
+                  backgroundColor: AppTheme.container,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTheme.spaceXs),
+            Text(
+              '${exam.totalMarks} marks · ${exam.durationMinutes} min',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppTheme.spaceSm),
+            Wrap(
+              spacing: AppTheme.spaceSm,
+              runSpacing: AppTheme.spaceSm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                TextButton(
+                  key: Key('on-behalf-view-results-${exam.examId}'),
+                  onPressed: () => Navigator.of(context, rootNavigator: true)
+                      .push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          AllResultsScreen(initialExamId: exam.examId),
+                    ),
+                  ),
+                  child: const Text('View results'),
+                ),
+                if (status == 'draft')
+                  FilledButton(
+                    key: Key('on-behalf-publish-${exam.examId}'),
+                    onPressed: enabled && !_examBusy
+                        ? () => _publishExam(teacherUid, examId: exam.examId)
+                        : null,
+                    child: const Text('Publish Exam'),
+                  ),
+                if (status == 'published')
+                  TextButton(
+                    key: Key('on-behalf-close-exam-${exam.examId}'),
+                    onPressed: enabled && !_examBusy
+                        ? () => _confirmCloseExam(teacherUid, exam)
+                        : null,
+                    child: const Text('Close exam'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _examsSection(TeacherPermission? acting, bool enabled) {
+    final uid = acting?.uid ?? '';
+    final asyncExams = ref.watch(onBehalfExamsProvider(uid));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        _sectionHeading('Exams'),
+        const SizedBox(height: AppTheme.spaceMd),
+        if (acting == null)
+          Text(
+            kOnBehalfNoTeacherReason,
+            style: Theme.of(context).textTheme.bodyMedium,
+          )
+        else ...<Widget>[
+          Card(
+            color: AppTheme.container,
+            child: Padding(
+              padding: const EdgeInsets.all(AppTheme.spaceMd),
+              child: ExamComposer(
+                keys: ExamComposerKeys.onBehalf(),
+                controller: _examComposer,
+                enabled: enabled,
+                busy: _examBusy,
+                disabledReason: kOnBehalfNoTeacherReason,
+                onCreate: () => _createExam(uid),
+                onPublish: () => _publishExam(uid),
+                onDiscard: _discardExam,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppTheme.spaceMd),
+          asyncExams.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(AppTheme.spaceMd),
+              child: Center(
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            ),
+            error: (_, __) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const ErrorBanner(message: kAdminLoadErrorCopy),
+                TextButton(
+                  onPressed: () => ref.invalidate(onBehalfExamsProvider(uid)),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+            data: (exams) {
+              if (exams.isEmpty) {
+                return Text(
+                  kOnBehalfExamsEmptyBody,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (var i = 0; i < exams.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(height: AppTheme.spaceMd),
+                    _examCard(exams[i], uid, enabled),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _sectionHeading(String title) {
     return Text(title, style: Theme.of(context).textTheme.headlineSmall);
   }
 
   Widget _actionError() {
-    if (_meetingError == null) return const SizedBox.shrink();
+    if (_meetingError == null && _examError == null) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        ErrorBanner(message: _meetingError ?? kOnBehalfActionErrorCopy),
-        if (_meetingRetry != null)
-          TextButton(
-            onPressed: _meetingBusy ? null : _meetingRetry,
-            child: const Text('Retry'),
-          ),
-        const SizedBox(height: AppTheme.spaceMd),
+        if (_meetingError != null) ...<Widget>[
+          ErrorBanner(message: _meetingError!),
+          if (_meetingRetry != null)
+            TextButton(
+              onPressed: _meetingBusy ? null : _meetingRetry,
+              child: const Text('Retry'),
+            ),
+          const SizedBox(height: AppTheme.spaceMd),
+        ],
+        if (_examError != null) ...<Widget>[
+          ErrorBanner(message: _examError!),
+          if (_examRetry != null)
+            TextButton(
+              onPressed: _examBusy ? null : _examRetry,
+              child: const Text('Retry'),
+            ),
+          const SizedBox(height: AppTheme.spaceMd),
+        ],
       ],
     );
   }
@@ -600,28 +976,6 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     );
   }
 
-  Widget _section({
-    required String title,
-    required bool enabled,
-    required Widget child,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        _sectionHeading(title),
-        const SizedBox(height: AppTheme.spaceMd),
-        if (!enabled)
-          Text(
-            kOnBehalfNoTeacherReason,
-            style: Theme.of(context).textTheme.bodyMedium,
-          )
-        else
-          child,
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final acting = ref.watch(actingAsProvider);
@@ -665,11 +1019,7 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
                   _actionError(),
                   _meetingsSection(acting, enabled),
                   const SizedBox(height: AppTheme.spaceLg),
-                  _section(
-                    title: 'Exams',
-                    enabled: enabled,
-                    child: const SizedBox.shrink(),
-                  ),
+                  _examsSection(acting, enabled),
                 ],
               ),
             ),

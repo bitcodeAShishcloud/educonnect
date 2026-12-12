@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/misc.dart' show FutureProviderFamily;
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
+import '../teacher/exam_builder_screen.dart' show TeacherExamMetadata;
 import '../teacher/meetings_screen.dart' show TeacherMeeting;
 
 /// The selected teacher's meetings. Admin GET teacher/meetings returns every
@@ -28,5 +29,28 @@ final FutureProviderFamily<List<TeacherMeeting>, String>
       .whereType<Map>()
       .map((raw) => TeacherMeeting.fromJson(Map<String, dynamic>.from(raw)))
       .where((meeting) => meeting.teacherId == uid)
+      .toList();
+}, retry: (retryCount, error) => null);
+
+/// The selected teacher's exams. Admin GET teacher/exams returns every exam,
+/// so the filter is what narrows it to the target; `teacherId` is the
+/// non-secret owner uid from the metadata projection (07-02).
+final FutureProviderFamily<List<TeacherExamMetadata>, String>
+    onBehalfExamsProvider =
+    FutureProvider.family<List<TeacherExamMetadata>, String>((ref, uid) async {
+  if (uid.isEmpty) return const <TeacherExamMetadata>[];
+  final body = await ref.watch(apiClientProvider).getJson('teacher/exams');
+  if (body is! List) {
+    throw const ApiException(
+      statusCode: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Malformed exam list',
+    );
+  }
+  return body
+      .whereType<Map>()
+      .map((raw) =>
+          TeacherExamMetadata.fromJson(Map<String, dynamic>.from(raw)))
+      .where((exam) => exam.teacherId == uid)
       .toList();
 }, retry: (retryCount, error) => null);
