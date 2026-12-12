@@ -63,9 +63,9 @@
   2. Admin can unpublish or close any exam; a student who already started can finish and be graded, while new starts are blocked.
   3. Revoking a teacher's permission blocks future scheduling/creation, unpublishes not-started exams, and leaves in-progress attempts finishable.
   4. Cancel and unpublish are soft state transitions: no submission, draft or grade is ever deleted.
-**Plans**: 1/4 plans complete
+**Plans**: 2/4 plans complete
 - [x] 08-01-PLAN.md
-- [ ] 08-02-PLAN.md
+- [x] 08-02-PLAN.md
 - [ ] 08-03-PLAN.md
 - [ ] 08-04-PLAN.md
 
@@ -115,7 +115,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 |-------|----------------|--------|-----------|
 | 6. Permission Model & Audit Foundation | 4/4 | Complete    | 2026-12-12 |
 | 7. Admin-on-Behalf Actions | 4/4 | Complete    | 2026-12-12 |
-| 8. Exam Continuity & Cancel/Unpublish | 1/4 | In progress | - |
+| 8. Exam Continuity & Cancel/Unpublish | 2/4 | In progress | - |
 | 9. Class Overrides & Safe Cascades | 0/TBD | Not started | - |
 | 10. Broadcast Announcements | 0/TBD | Not started | - |
 | 11. Hardening & Adversarial Verification | 0/TBD | Not started | - |

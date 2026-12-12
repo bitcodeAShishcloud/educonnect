@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 8
 current_phase_name: Exam Continuity & Cancel/Unpublish
 status: executing
-stopped_at: Completed 08-01-PLAN.md
-last_updated: "2026-12-12T13:46:48.000Z"
+stopped_at: Completed 08-02-PLAN.md
+last_updated: "2026-12-12T16:07:00.000Z"
 last_activity: 2026-12-12
-last_activity_desc: Completed 08-01 (exam attempt continuity, close and unpublish)
-state_head: 2b6d570e39de18fbb4a7645c2ea8c5bb5dc6e866
+last_activity_desc: Completed 08-02 (meeting cancel, join gate and secret-free event)
+state_head: 8e4921763fbe5bcb29e6d3cff5e92a2c43f23e1f
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 12
-  completed_plans: 9
+  completed_plans: 10
   percent: 33
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 8 (Exam Continuity & Cancel/Unpublish) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Executing Phase 8
-Last activity: 2026-12-12 — Completed 08-01 (exam attempt continuity, close and unpublish)
+Last activity: 2026-12-12 — Completed 08-02 (meeting cancel, join gate and secret-free event)
 
 Progress: [███░░░░░░░] 33%
 
@@ -52,6 +52,7 @@ Progress: [███░░░░░░░] 33%
 | Phase 07 P03 | 19min | 2 tasks | 10 files |
 | Phase 7 P04 | 42min | 3 tasks | 9 files |
 | Phase 08 P01 | 21min | 3 tasks | 11 files |
+| Phase 08 P02 | 12min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,10 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 8]: exam_attempts/{examId_uid} is server-written once on the first in-window fetch; started_at and deadline (start + duration + 60s) are never re-stamped
 - [Phase 8]: A live attempt is the mid-exam authorization fact for fetch/save/submit even after close; an expired attempt falls back to the legacy gates and persists nothing
 - [Phase 8]: Close is always allowed and exactly-once; unpublish to draft is refused 409 EXAM_HAS_ATTEMPTS while any attempt exists
+- [Phase 8]: cancelMeeting is a dedicated terminal transition; the teacher PATCH path (which notifies with the room secret) is never reused for cancellation
+- [Phase 8]: A cancelled meeting is terminal: the join route returns 409 MEETING_CANCELLED with no room field after membership, and setStatus refuses every transition out of it
+- [Phase 8]: MEETING_STATUSES is the persisted enum while LOCKED_STATUSES stays the teacher-settable list, so PATCH still rejects cancelled with 422
+- [Phase 8]: The cancellation push and desktop event carry only kind/classId/meetingId; a repeat cancel is a no-op with exactly one push and one audit row
 
 ### Pending Todos
 
@@ -114,10 +119,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T13:46:48.000Z
-Stopped at: Completed 08-01-PLAN.md
+Last session: 2026-12-12T16:07:00.000Z
+Stopped at: Completed 08-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Continue Phase 8 with /gsd-execute-phase 8 (08-02 next)
+- Continue Phase 8 with /gsd-execute-phase 8 (08-03 next)
