@@ -308,14 +308,22 @@ void main() {
 
     final applied = stub.requests.last;
     expect(applied.method, 'GET');
-    expect(applied.query.queryParameters, <String, String>{
-      'limit': '25',
-      'actor': 'ada@example.test',
-      'action': 'permission.update',
-      'target': 't1',
-      'from': '2026-12-01T00:00:00.000',
-      'to': '2026-12-10T23:59:59.999',
-    });
+    final params = applied.query.queryParameters;
+    expect(params['limit'], '25');
+    expect(params['actor'], 'ada@example.test');
+    expect(params['action'], 'permission.update');
+    expect(params['target'], 't1');
+    // WR-02: date bounds are instants with an explicit UTC offset (a `Z`
+    // suffix), never offset-less wall-clock strings the server would parse in
+    // its own timezone. Parsing back must land on the selected local day.
+    final fromParam = DateTime.parse(params['from']!);
+    expect(fromParam.isUtc, isTrue,
+        reason: 'the from bound must carry a timezone offset');
+    expect(fromParam.toLocal(), DateTime(2026, 12, 1));
+    final toParam = DateTime.parse(params['to']!);
+    expect(toParam.isUtc, isTrue,
+        reason: 'the to bound must carry a timezone offset');
+    expect(toParam.toLocal(), DateTime(2026, 12, 10, 23, 59, 59, 999));
   });
 
   testWidgets(

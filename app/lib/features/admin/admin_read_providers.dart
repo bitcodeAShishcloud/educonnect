@@ -156,13 +156,19 @@ String buildAuditPath({required AuditFilters filters, String? cursor}) {
   if (target != null && target.isNotEmpty) params['target'] = target;
   final from = filters.from;
   if (from != null) {
-    params['from'] =
-        DateTime(from.year, from.month, from.day).toIso8601String();
+    // The server parses with Date.parse, which treats an offset-less string
+    // as the SERVER's local time. Send the instant local midnight represents,
+    // with an explicit UTC offset, so the selected calendar day is not
+    // shifted by the admin's timezone (WR-02).
+    params['from'] = DateTime(from.year, from.month, from.day)
+        .toUtc()
+        .toIso8601String();
   }
   final to = filters.to;
   if (to != null) {
-    params['to'] =
-        DateTime(to.year, to.month, to.day, 23, 59, 59, 999).toIso8601String();
+    params['to'] = DateTime(to.year, to.month, to.day, 23, 59, 59, 999)
+        .toUtc()
+        .toIso8601String();
   }
   return 'admin/audit?${Uri(queryParameters: params).query}';
 }
