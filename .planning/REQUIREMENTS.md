@@ -42,7 +42,7 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 ### Audit Log
 
 - [x] **AUDT-01**: Every privileged admin action records actor, action, target, summary, outcome, and server timestamp
-- [ ] **AUDT-02**: Admin can browse a paginated, filterable audit log
+- [x] **AUDT-02**: Admin can browse a paginated, filterable audit log
 - [x] **AUDT-03**: Audit entries are server-written only, client-immutable, free of secrets or answer keys, and expire after 180 days
 
 ## Future Requirements
@@ -83,7 +83,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PERM-03 | Phase 6 | Complete |
 | PERM-04 | Phase 6 | Pending |
 | AUDT-01 | Phase 6 | Complete |
-| AUDT-02 | Phase 6 | Pending |
+| AUDT-02 | Phase 6 | Complete |
 | AUDT-03 | Phase 6 | Complete |
 | BHLF-01 | Phase 7 | Pending |
 | BHLF-02 | Phase 7 | Pending |

@@ -31,9 +31,9 @@
   3. Every privileged admin action writes an audit entry carrying actor, action, target, summary, outcome and a server timestamp.
   4. Admin can browse the audit log with pagination and filters by actor, action, target and date.
   5. Audit entries are server-written only, client-immutable, free of secrets and answer keys, and carry an expiry at 180 days.
-**Plans**: 1/4 plans executed
+**Plans**: 2/4 plans executed
 - [x] 06-01-PLAN.md
-- [ ] 06-02-PLAN.md
+- [x] 06-02-PLAN.md
 - [ ] 06-03-PLAN.md
 - [ ] 06-04-PLAN.md
 **UI hint**: yes
@@ -105,7 +105,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 6. Permission Model & Audit Foundation | 1/4 | In Progress | - |
+| 6. Permission Model & Audit Foundation | 2/4 | In Progress | - |
 | 7. Admin-on-Behalf Actions | 0/TBD | Not started | - |
 | 8. Exam Continuity & Cancel/Unpublish | 0/TBD | Not started | - |
 | 9. Class Overrides & Safe Cascades | 0/TBD | Not started | - |

@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 6
 current_phase_name: Permission Model & Audit Foundation
 status: executing
-stopped_at: Completed 06-01-PLAN.md
-last_updated: "2026-12-12T02:29:12.969Z"
+stopped_at: Completed 06-02-PLAN.md
+last_updated: "2026-12-12T02:54:02.978Z"
 last_activity: 2026-12-12
 last_activity_desc: Phase 6 execution started
-state_head: d182232a68a2f222dd1801b13b7e8b86b8fd3720
+state_head: 6c4007489caca5972dbaff4b3726f9b868ec0d23
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 4
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 6 (Permission Model & Audit Foundation) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
 Last activity: 2026-12-12 — Phase 6 execution started
 
@@ -44,6 +44,7 @@ Progress: [░░░░░░░░░░] 0%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 06 P01 | 51min | 3 tasks | 26 files |
+| Phase 6 P2 | 17min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -57,6 +58,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - v1.1 research: teacher permissions live in Firestore (`users.permissions`) and are re-read per request, never cached in custom claims (claims lag; revocation must be instant).
 - [Phase 06]: Permission summary safety is centralized in auditService with a per-action allow-list; actor_label is denormalized from the fresh caller profile email at write time
 - [Phase 06]: Audit cursor is opaque base64url of created_at millis + document id over created_at desc, so pagination ties are unambiguous
+- [Phase 6]: Delete commits document+audit before the credential (fail-closed orphan); role changes write users.role before the claim
+- [Phase 6]: Audit equality filters are accepted only in AUDIT_FILTER_SHAPES combinations; the same constant drives the index-coverage test
 
 ### Pending Todos
 
@@ -86,8 +89,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T02:29:12.883Z
-Stopped at: Completed 06-01-PLAN.md
+Last session: 2026-12-12T02:54:02.891Z
+Stopped at: Completed 06-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
