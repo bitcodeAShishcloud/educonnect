@@ -14,6 +14,7 @@ import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/admin/acting_as_provider.dart';
 import 'package:educonnect/features/admin/admin_read_providers.dart';
+import 'package:educonnect/features/admin/all_results_screen.dart';
 import 'package:educonnect/features/admin/on_behalf_screen.dart';
 import 'package:educonnect/features/admin/overview_screen.dart';
 import 'package:educonnect/features/teacher/roster_screen.dart'
@@ -45,12 +46,14 @@ class _Stub extends http.BaseClient {
   _Stub({
     this.teachersBody = '[]',
     this.meetingsBody = '[]',
+    this.examsBody = '[]',
     this.replies = const <String, _Reply>{},
     this.meetingsGate,
   });
 
   final String teachersBody;
   final String meetingsBody;
+  final String examsBody;
 
   /// Exact `METHOD /path` overrides for action responses (create, status,
   /// publish, close, error codes).
@@ -85,6 +88,8 @@ class _Stub extends http.BaseClient {
       payload = teachersBody;
     } else if (request.method == 'GET' && path.endsWith('/teacher/meetings')) {
       payload = meetingsBody;
+    } else if (request.method == 'GET' && path.endsWith('/teacher/exams')) {
+      payload = examsBody;
     }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
@@ -532,5 +537,189 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     expect(find.text('Geometry'), findsOneWidget);
+  });
+
+  // ---- Task 3: exams ------------------------------------------------------
+
+  const String examsJson = '['
+      '{"examId":"e1","classId":"c1","title":"Algebra MCQ",'
+      '"start_time":1800000000000,"duration_minutes":30,"total_marks":10,'
+      '"status":"draft","teacherId":"t1"},'
+      '{"examId":"e2","classId":"c2","title":"Geometry MCQ",'
+      '"start_time":1800000000000,"duration_minutes":45,"total_marks":20,'
+      '"status":"published","teacherId":"t2"},'
+      '{"examId":"e3","classId":"c1","title":"History MCQ",'
+      '"start_time":1800000000000,"duration_minutes":20,"total_marks":10,'
+      '"status":"published","teacherId":"t1"}'
+      ']';
+
+  Future<void> fillOnBehalfExam(WidgetTester tester) async {
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-exam-title')),
+      'New Exam',
+    );
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-exam-class')),
+      'c1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-exam-duration')),
+      '30',
+    );
+    await tester.enterText(
+      find.byKey(const Key('question-text-0')),
+      '2 + 2 = ?',
+    );
+    await tester.enterText(find.byKey(const Key('option-0-0')), '3');
+    await tester.enterText(find.byKey(const Key('option-0-1')), '4');
+    await tester.enterText(find.byKey(const Key('answer-0')), '2');
+    await tester.enterText(find.byKey(const Key('marks-0')), '5');
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+      'exams: only the selected teacher exams render and create/publish send '
+      'the target', (tester) async {
+    final stub = _Stub(teachersBody: _teachersJson, examsBody: examsJson);
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    expect(find.text('Algebra MCQ'), findsOneWidget);
+    expect(find.text('Geometry MCQ'), findsNothing);
+    expect(find.text('History MCQ'), findsOneWidget);
+
+    await fillOnBehalfExam(tester);
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-create-exam')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-create-exam')));
+    await tester.pumpAndSettle();
+
+    final creates = stub.requests
+        .where((r) =>
+            r.method == 'POST' && r.path == '/api/admin/on-behalf/exams')
+        .toList();
+    expect(creates, hasLength(1));
+    final createBody =
+        jsonDecode(creates.single.body!) as Map<String, dynamic>;
+    expect(createBody['teacher_id'], 't1');
+    expect(createBody['class_id'], 'c1');
+    expect(createBody.values, isNot(contains('admin-1')));
+
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-publish-e1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-publish-e1')));
+    await tester.pumpAndSettle();
+
+    final publishes = stub.requests
+        .where((r) =>
+            r.method == 'POST' &&
+            r.path == '/api/admin/on-behalf/exams/e1/publish')
+        .toList();
+    expect(publishes, hasLength(1));
+    expect(
+      (jsonDecode(publishes.single.body!) as Map<String, dynamic>)['teacher_id'],
+      't1',
+    );
+  });
+
+  testWidgets(
+      'exams: a draft row offers Publish only and a published row offers '
+      'Close only', (tester) async {
+    final stub = _Stub(teachersBody: _teachersJson, examsBody: examsJson);
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    expect(find.byKey(const Key('on-behalf-publish-e1')), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-close-exam-e1')), findsNothing);
+    expect(find.byKey(const Key('on-behalf-close-exam-e3')), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-publish-e3')), findsNothing);
+  });
+
+  testWidgets(
+      'exams: Close opens the only destructive confirmation and Cancel sends '
+      'no request', (tester) async {
+    final stub = _Stub(teachersBody: _teachersJson, examsBody: examsJson);
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('on-behalf-close-exam-e3')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-close-exam-e3')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(
+      find.text(
+        "Close History MCQ? It will stop accepting new attempts. This can't "
+        'be undone from this screen.',
+      ),
+      findsOneWidget,
+    );
+    final confirm = tester.widget<FilledButton>(
+      find.byKey(const Key('close-exam-dialog-confirm')),
+    );
+    expect(
+      confirm.style?.backgroundColor?.resolve(<WidgetState>{}),
+      AppTheme.destructive,
+    );
+    final destructive = tester
+        .widgetList<FilledButton>(find.byType(FilledButton))
+        .where((b) =>
+            b.style?.backgroundColor?.resolve(<WidgetState>{}) ==
+            AppTheme.destructive);
+    expect(destructive, hasLength(1));
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(stub.requests.where((r) => r.path.endsWith('/close')), isEmpty);
+  });
+
+  testWidgets(
+      'exams: a 409 in-window close keeps the published chip and shows the '
+      'fixed copy', (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      examsBody: examsJson,
+      replies: <String, _Reply>{
+        'POST /api/admin/on-behalf/exams/e3/close': const _Reply(
+          409,
+          '{"error":{"code":"EXAM_WINDOW_ACTIVE","message":"server text"}}',
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('on-behalf-close-exam-e3')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-close-exam-e3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('close-exam-dialog-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(kOnBehalfActionErrorCopy), findsOneWidget);
+    expect(find.textContaining('server text'), findsNothing);
+    expect(find.text('published'), findsOneWidget);
+    expect(find.byKey(const Key('on-behalf-close-exam-e3')), findsOneWidget);
+  });
+
+  testWidgets(
+      'exams: View results opens All results pre-filtered to that exam',
+      (tester) async {
+    final stub = _Stub(teachersBody: _teachersJson, examsBody: examsJson);
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('on-behalf-view-results-e3')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-view-results-e3')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AllResultsScreen), findsOneWidget);
+    final dropdown = tester.widget<DropdownButton<String?>>(
+      find.byKey(const Key('results-filter-exam')),
+    );
+    expect(dropdown.value, 'e3');
   });
 }
