@@ -168,6 +168,41 @@ void main() {
     expect(find.text(_url), findsNothing);
   });
 
+  testWidgets(
+      'a 409 MEETING_CANCELLED renders fixed cancelled copy and no room',
+      (tester) async {
+    await _pumpMeeting(
+      tester,
+      loader: (id) async => throw const ApiException(
+        statusCode: 409,
+        code: 'MEETING_CANCELLED',
+        message: 'this live class was cancelled',
+      ),
+    );
+
+    expect(find.text('This live class was cancelled.'), findsOneWidget);
+    expect(find.byType(JitsiMeetingRoom), findsNothing);
+    expect(find.text(kMeetingAccessDeniedCopy), findsNothing);
+    expect(find.byKey(const Key('meeting-rejoin')), findsNothing);
+    expect(find.text(_room), findsNothing);
+    expect(find.text(_url), findsNothing);
+  });
+
+  testWidgets('a generic join failure still offers Retry', (tester) async {
+    await _pumpMeeting(
+      tester,
+      loader: (id) async => throw const ApiException(
+        statusCode: 500,
+        code: 'INTERNAL',
+        message: 'boom',
+      ),
+    );
+
+    expect(find.text(kMeetingLoadErrorCopy), findsOneWidget);
+    expect(find.widgetWithText(TextButton, kMeetingRetryLabel), findsOneWidget);
+    expect(find.byType(JitsiMeetingRoom), findsNothing);
+  });
+
   testWidgets('a connecting overlay with Cancel shows while join info loads',
       (tester) async {
     final completer = Completer<MeetingJoinInfo>();

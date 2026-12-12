@@ -203,6 +203,25 @@ void main() {
     expect(find.widgetWithText(FilledButton, kJoinClassLabel), findsOneWidget);
   });
 
+  testWidgets('a cancelled meeting renders no Join button and a cancelled chip',
+      (tester) async {
+    await pumpHome(
+      tester,
+      source: _FakeSource(
+        meetings: <StudentMeetingInfo>[
+          StudentMeetingInfo(id: 'm1', title: 'Algebra live', status: 'scheduled'),
+          StudentMeetingInfo(id: 'm2', title: 'Geometry live', status: 'cancelled'),
+        ],
+      ),
+    );
+
+    // Scheduled still offers Join; cancelled never does (server status only).
+    expect(find.byKey(const Key('join-meeting-m1')), findsOneWidget);
+    expect(find.byKey(const Key('join-meeting-m2')), findsNothing);
+    expect(find.text('cancelled'), findsWidgets);
+    expect(find.text('Geometry live'), findsOneWidget);
+  });
+
   testWidgets('a pending section shows its skeleton until data arrives',
       (tester) async {
     final source = _FakeSource(pending: true);
