@@ -299,8 +299,16 @@ function createAdminRouter() {
 
       const actor = callerOf(req);
       await runAuditedTransaction(async (transaction) => {
+        const ref = db().collection('classes').doc(class_id);
+        // Create-only: `set` on an existing id would silently replace the
+        // class document and wipe its membership (students lose access) while
+        // the audit row still claimed a create.
+        const existing = await transaction.get(ref);
+        if (existing.exists) {
+          throw new ApiError('ALREADY_EXISTS', 409, 'class_id already exists');
+        }
         transaction.set(
-          db().collection('classes').doc(class_id),
+          ref,
           buildClassDoc(class_id, batch_name, teacher_id, student_ids)
         );
         return {
