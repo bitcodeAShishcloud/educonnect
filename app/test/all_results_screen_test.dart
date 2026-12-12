@@ -269,6 +269,24 @@ void main() {
     expect(AdminExamSummary.fromJson(withoutOwner).teacherId, '');
   });
 
+  testWidgets('the first page loading renders a centered 40dp indicator',
+      (tester) async {
+    _setSize(tester, const Size(1100, 1500));
+    final gate = Completer<void>();
+    await pumpResults(
+      tester,
+      client: _ResultsStub(firstGate: gate),
+      settle: false,
+    );
+
+    final indicator = find.byType(CircularProgressIndicator);
+    expect(indicator, findsOneWidget);
+    expect(tester.getSize(indicator), const Size(40, 40));
+
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('the first page renders one row per submission with the teacher '
       'carried from the exam', (tester) async {
     _setSize(tester, const Size(1100, 1500));

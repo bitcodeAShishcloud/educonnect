@@ -1,6 +1,6 @@
 // Admin results aggregation for BHLF-03: every teacher's exams and their
 // submissions through the one bearer-token ApiClient. Filters only narrow the
-// server data the admin may already read; they never widen access.
+// server data the admin may already read; they never widen access (T-07-14).
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
@@ -8,6 +8,24 @@ import '../../core/api/api_providers.dart';
 
 /// Rows revealed per chunk on the results screen.
 const int kResultsChunkSize = 25;
+
+const ApiException _kInvalidExamResponse = ApiException(
+  statusCode: 502,
+  code: 'INVALID_RESPONSE',
+  message: 'Malformed exam list',
+);
+
+const ApiException _kInvalidResultResponse = ApiException(
+  statusCode: 502,
+  code: 'INVALID_RESPONSE',
+  message: 'Malformed submissions response',
+);
+
+const ApiException _kInvalidClassResponse = ApiException(
+  statusCode: 502,
+  code: 'INVALID_RESPONSE',
+  message: 'Malformed class list',
+);
 
 /// One exam row from GET /api/teacher/exams (the admin branch returns every
 /// teacher's exams). `teacherId` is the non-secret owner uid.
@@ -122,7 +140,7 @@ DateTime? parseSubmittedAt(Object? value) {
 }
 
 /// Staged/applied results filters. Value equality keeps one family provider
-/// instance per distinct filter pair.
+/// instance per distinct filter pair, so a rebuild is not a refetch.
 class AdminResultsFilters {
   const AdminResultsFilters({this.classId, this.examId});
 
@@ -142,20 +160,69 @@ class AdminResultsFilters {
 }
 
 /// Every exam visible to the admin (GET teacher/exams admin branch).
+///
+/// `retry` is disabled deliberately: a failed read renders the canonical copy
+/// with an explicit Retry action, never an unbounded background loop.
 final FutureProvider<List<AdminExamSummary>> adminExamsProvider =
     FutureProvider<List<AdminExamSummary>>((ref) async {
-  throw UnimplementedError();
+  final body = await ref.watch(apiClientProvider).getJson('teacher/exams');
+  if (body is! List) throw _kInvalidExamResponse;
+  return body
+      .whereType<Map>()
+      .map((map) => AdminExamSummary.fromJson(Map<String, dynamic>.from(map)))
+      .toList();
 }, retry: (retryCount, error) => null);
 
 /// Every class visible to the admin (GET admin/classes).
 final FutureProvider<List<AdminClassSummary>> adminClassesProvider =
     FutureProvider<List<AdminClassSummary>>((ref) async {
-  throw UnimplementedError();
+  final body = await ref.watch(apiClientProvider).getJson('admin/classes');
+  if (body is! List) throw _kInvalidClassResponse;
+  return body
+      .whereType<Map>()
+      .map((map) => AdminClassSummary.fromJson(Map<String, dynamic>.from(map)))
+      .toList();
 }, retry: (retryCount, error) => null);
 
-/// All submissions for the matching exams, one row each, newest first.
+/// All submissions for the exams matching [filters], one row per submission,
+/// newest first. A class-only or exam-only filter is valid; both empty means
+/// every exam. Rows are de-duplicated by submission id.
 final allResultsProvider =
     FutureProvider.family<List<AdminResultRow>, AdminResultsFilters>(
         (ref, filters) async {
-  throw UnimplementedError();
+  final exams = await ref.watch(adminExamsProvider.future);
+  final matching = exams
+      .where(
+        (exam) =>
+            (filters.classId == null || exam.classId == filters.classId) &&
+            (filters.examId == null || exam.examId == filters.examId),
+      )
+      .toList();
+
+  final api = ref.watch(apiClientProvider);
+  final rows = <String, AdminResultRow>{};
+  for (final exam in matching) {
+    final body = await api.getJson('teacher/exams/${exam.examId}/submissions');
+    if (body is! List) throw _kInvalidResultResponse;
+    for (final raw in body.whereType<Map>()) {
+      final row = AdminResultRow.fromSubmission(
+        Map<String, dynamic>.from(raw),
+        exam,
+      );
+      rows.putIfAbsent(row.submissionId, () => row);
+    }
+  }
+
+  final ordered = rows.values.toList()
+    ..sort((a, b) {
+      final aMillis = a.submittedAt?.millisecondsSinceEpoch;
+      final bMillis = b.submittedAt?.millisecondsSinceEpoch;
+      if (aMillis != bMillis) {
+        if (aMillis == null) return 1;
+        if (bMillis == null) return -1;
+        return bMillis.compareTo(aMillis);
+      }
+      return a.submissionId.compareTo(b.submissionId);
+    });
+  return ordered;
 }, retry: (retryCount, error) => null);

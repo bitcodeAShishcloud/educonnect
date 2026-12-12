@@ -135,12 +135,17 @@ class TeacherExamMetadata {
     required this.startTime,
     required this.durationMinutes,
     required this.totalMarks,
+    this.teacherId = '',
     this.status = 'draft',
   });
 
   final String examId;
   final String classId;
   final String title;
+
+  /// Non-secret owner uid from the metadata projection; the admin on-behalf
+  /// list groups exams by the selected teacher with it (07-02 Pitfall 9).
+  final String teacherId;
   final int startTime;
   final int durationMinutes;
   final int totalMarks;
@@ -154,6 +159,7 @@ class TeacherExamMetadata {
       examId: (json['examId'] as String?) ?? '',
       classId: (json['classId'] as String?) ?? '',
       title: (json['title'] as String?) ?? '',
+      teacherId: (json['teacherId'] as String?) ?? '',
       startTime: start is num ? start.toInt() : 0,
       durationMinutes: duration is num ? duration.toInt() : 0,
       totalMarks: marks is num ? marks.toInt() : 0,
