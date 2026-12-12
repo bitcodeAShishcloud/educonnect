@@ -55,6 +55,9 @@ function makeFake({ exams = [], classes = [], submissions = {} } = {}) {
     exams: new Map(exams.map((item) => [item.exam_id, item])),
     classes: new Map(classes.map((item) => [item.class_id, item])),
     exam_drafts: new Map(),
+    // Attempt-first authorization reads this collection on every student
+    // path; an empty map keeps the legacy gates in these tests.
+    exam_attempts: new Map(),
     submissions: new Map(Object.entries(submissions)),
   };
 

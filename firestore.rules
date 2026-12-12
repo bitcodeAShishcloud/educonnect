@@ -90,6 +90,14 @@ service cloud.firestore {
       allow write: if false;   // server-only: POST /api/exams/draft writes via Admin SDK
     }
 
+    // exam_attempts: server-written attempt authority (CANC-02). The document
+    // id and every field derive from the verified uid and the server-held exam;
+    // a student reaches their attempt only through the exam API, never a
+    // direct read (locked 08-CONTEXT decision, T-08-01/T-08-02).
+    match /exam_attempts/{attemptId} {
+      allow read, write: if false;
+    }
+
     // notification_events: server-written delivery events (NOTIF-06, D-07).
     // The Admin SDK writes one notification_events doc per class fan-out; a
     // signed-in recipient may read only an event that names their UID. There is

@@ -53,6 +53,48 @@ function resolveNotifier() {
   return require('./notificationService').notifyClass;
 }
 
+// --- exam attempts: the mid-exam authorization fact (Phase 8, CANC-02) ------
+//
+// exam_attempts/{examId_uid} is server-written on the first in-window student
+// fetch and never re-stamped. It is unreadable and unwritable by every client
+// (firestore.rules); the exam API is the only path to it.
+//
+// The attempt deadline mirrors isWithinWindow's locked 60s grace: an attempt
+// started at `now` ends at now + duration + grace. It is a snapshot taken from
+// the server clock at creation, never recomputed (08-CONTEXT A1).
+const ATTEMPT_GRACE_MILLIS = 60_000;
+
+function attemptIdFor(examId, uid) {
+  return `${examId}_${uid}`;
+}
+
+function deadlineFor(now, exam) {
+  return now + exam.duration_minutes * 60_000 + ATTEMPT_GRACE_MILLIS;
+}
+
+// Write-once attempt upsert. The transaction reads ONLY the attempt document,
+// so a concurrent admin close can never abort it (Pitfall 8), and an existing
+// record is returned untouched: started_at and deadline cannot be extended by
+// a reconnect or a repeated fetch (Pitfall 2, T-08-03).
+async function ensureAttempt(db, exam, uid, now) {
+  const attemptId = attemptIdFor(exam.exam_id, uid);
+  const attemptRef = db.collection('exam_attempts').doc(attemptId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(attemptRef);
+    if (snap.exists) {
+      return;
+    }
+    tx.set(attemptRef, {
+      attempt_id: attemptId,
+      exam_id: exam.exam_id,
+      student_id: uid, // the verified uid, never a body field
+      class_id: exam.class_id,
+      started_at: Timestamp.fromMillis(now),
+      deadline: Timestamp.fromMillis(deadlineFor(now, exam)),
+    });
+  });
+}
+
 // Teacher-supplied start_time is accepted as a Firestore Timestamp, epoch
 // millis, or ISO string and is always stored as a Timestamp (D-08).
 function toFirestoreTimestamp(value) {
@@ -92,7 +134,7 @@ function projectExam(exam) {
       options: Array.isArray(question.options) ? [...question.options] : [],
       marks: question.marks,
     })),
-    serverTime: nowMillis(),
+    serverTime: nowProvider(),
   };
 }
 
@@ -221,16 +263,31 @@ async function saveDraft(uid, examId, answers) {
 }
 
 // Read an exam on behalf of an enrolled student. Authorization order:
-// exam exists + published -> caller is in class.student_ids -> server clock is
-// at or after start_time. A draft exam is reported as not found so its
-// existence is not disclosed before publish (Rule 2 hardening).
+// exam exists -> live attempt (resume until its deadline, any status) ->
+// published -> caller is in class.student_ids -> server clock is at or after
+// start_time. A draft exam is reported as not found so its existence is not
+// disclosed before publish (Rule 2 hardening). The first in-window fetch
+// writes the write-once attempt record; later fetches never re-stamp it.
 async function getExamForStudent(uid, examId) {
   const db = firestoreProvider();
+  const now = nowProvider();
   const examSnap = await db.collection('exams').doc(examId).get();
   if (!examSnap.exists) {
     throw new ApiError('NOT_FOUND', 404, 'exam not found');
   }
   const exam = examSnap.data();
+
+  // An attempt holder resumes inside the deadline even after a close: the
+  // attempt, not the admin-controlled release flag, is the mid-exam
+  // authorization fact (08-CONTEXT [Resume after close], T-08-02).
+  const attemptSnap = await db
+    .collection('exam_attempts')
+    .doc(attemptIdFor(examId, uid))
+    .get();
+  if (attemptSnap.exists && now <= toMillis(attemptSnap.data().deadline)) {
+    return projectExam(exam);
+  }
+
   if (exam.status !== 'published') {
     throw new ApiError('NOT_FOUND', 404, 'exam not found');
   }
@@ -241,8 +298,14 @@ async function getExamForStudent(uid, examId) {
     throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
   }
 
-  if (nowMillis() < toMillis(exam.start_time)) {
+  if (now < toMillis(exam.start_time)) {
     throw new ApiError('OUTSIDE_WINDOW', 422, 'exam is not yet available');
+  }
+
+  // Record a new start only inside the real window; an expired attempt falls
+  // through to the legacy gates and is never extended.
+  if (isWithinWindow(now, toMillis(exam.start_time), exam.duration_minutes)) {
+    await ensureAttempt(db, exam, uid, now);
   }
 
   return projectExam(exam);
@@ -261,6 +324,7 @@ async function submitExam(uid, examId, answers, autoSubmittedHint) {
   const examRef = db.collection('exams').doc(examId);
   const submissionId = `${examId}_${uid}`;
   const submissionRef = db.collection('submissions').doc(submissionId);
+  const attemptRef = db.collection('exam_attempts').doc(attemptIdFor(examId, uid));
   const now = nowProvider();
   // Non-authoritative client hint (04-CONTEXT.md research Q2). A strict boolean
   // check fails closed on any other value. It is copied into the result only
@@ -287,20 +351,29 @@ async function submitExam(uid, examId, answers, autoSubmittedHint) {
     }
 
     const exam = examSnap.data();
-    // Publish is the release gate. A draft is reported exactly like a missing
-    // exam so its existence is not disclosed to an enrolled student (WR-01).
-    if (exam.status !== 'published') {
-      throw new ApiError('NOT_FOUND', 404, 'exam not found');
-    }
-    const classSnap = await transaction.get(db.collection('classes').doc(exam.class_id));
-    const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
-    if (!studentIds.includes(uid)) {
-      throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
-    }
+    // A recorded attempt inside its deadline survives a close: it is the
+    // mid-exam authorization fact and skips the release/enrollment/window
+    // gates below. Grading stays unchanged and server-side.
+    const attemptSnap = await transaction.get(attemptRef);
+    const liveAttempt =
+      attemptSnap.exists && now <= toMillis(attemptSnap.data().deadline);
+    if (!liveAttempt) {
+      // Publish is the release gate. A draft is reported exactly like a
+      // missing exam so its existence is not disclosed to an enrolled
+      // student (WR-01).
+      if (exam.status !== 'published') {
+        throw new ApiError('NOT_FOUND', 404, 'exam not found');
+      }
+      const classSnap = await transaction.get(db.collection('classes').doc(exam.class_id));
+      const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+      if (!studentIds.includes(uid)) {
+        throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+      }
 
-    const startMillis = toMillis(exam.start_time);
-    if (!isWithinWindow(now, startMillis, exam.duration_minutes)) {
-      throw new ApiError('OUTSIDE_WINDOW', 422, 'Outside exam window');
+      const startMillis = toMillis(exam.start_time);
+      if (!isWithinWindow(now, startMillis, exam.duration_minutes)) {
+        throw new ApiError('OUTSIDE_WINDOW', 422, 'Outside exam window');
+      }
     }
 
     // Full marks per correct MCQ option, zero otherwise (A8). The correct
