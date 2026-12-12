@@ -539,6 +539,53 @@ void main() {
     expect(find.text('Geometry'), findsOneWidget);
   });
 
+  testWidgets(
+      'meetings: a created meeting that the refetched list also contains '
+      'renders once', (tester) async {
+    const String createdMeetingJson = '{"meeting_id":"m3","class_id":"c1",'
+        '"title":"Trigonometry","scheduled_time":1800000000000,'
+        '"jitsi_room_name":"","join_url":"","status":"scheduled",'
+        '"teacher_id":"t1"}';
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: '['
+          '{"meeting_id":"m1","class_id":"c1","title":"Algebra",'
+          '"scheduled_time":1800000000000,"jitsi_room_name":"","join_url":"",'
+          '"status":"scheduled","teacher_id":"t1"},'
+          '{"meeting_id":"m3","class_id":"c1","title":"Trigonometry",'
+          '"scheduled_time":1800000000000,"jitsi_room_name":"","join_url":"",'
+          '"status":"scheduled","teacher_id":"t1"}'
+          ']',
+      replies: <String, _Reply>{
+        'POST /api/admin/on-behalf/meetings': const _Reply(
+          200,
+          createdMeetingJson,
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-meeting-title')),
+      'Trigonometry',
+    );
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-meeting-class')),
+      'c1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-meeting-time')),
+      '1800000000000',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-schedule')));
+    await tester.tap(find.byKey(const Key('on-behalf-schedule')));
+    await tester.pumpAndSettle();
+
+    // The local create echo and the invalidated list both hold m3.
+    expect(find.byKey(const Key('on-behalf-start-m3')), findsOneWidget);
+  });
+
   // ---- Task 3: exams ------------------------------------------------------
 
   const String examsJson = '['

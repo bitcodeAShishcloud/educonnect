@@ -949,10 +949,14 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
               ],
             ),
             data: (stored) {
+              // The create response is echoed locally AND the invalidated list
+              // refetch contains the same row: de-duplicate by id so one
+              // meeting never renders twice (WR-02).
+              final seen = <String>{};
               final meetings = <TeacherMeeting>[
                 ..._createdMeetings.where((m) => m.teacherId == uid),
                 ...stored,
-              ];
+              ].where((m) => seen.add(m.meetingId)).toList();
               if (meetings.isEmpty) {
                 return Text(
                   kOnBehalfMeetingsEmptyBody,
