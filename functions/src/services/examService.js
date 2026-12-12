@@ -72,16 +72,33 @@ function deadlineFor(now, exam) {
   return now + exam.duration_minutes * 60_000 + ATTEMPT_GRACE_MILLIS;
 }
 
-// Write-once attempt upsert. The transaction reads ONLY the attempt document,
-// so a concurrent admin close can never abort it (Pitfall 8), and an existing
-// record is returned untouched: started_at and deadline cannot be extended by
-// a reconnect or a repeated fetch (Pitfall 2, T-08-03).
+// Write-once attempt upsert. The transaction also reads the exam document
+// (WR-01): unpublishExam writes that document, so sharing the read forces a
+// conflict/retry when an unpublish races a first fetch — instead of both
+// committing into the phantom state of a draft exam with a live attempt. On
+// the retry a fresh 'draft' read aborts the write (and the caller reports
+// not-found); a fresh 'closed' read still writes, because a close must never
+// abort an in-flight first fetch (Pitfall 8). An existing record is returned
+// untouched: started_at and deadline cannot be extended by a reconnect or a
+// repeated fetch (Pitfall 2, T-08-03). Returns false only when the fresh
+// exam read forced an abort without writing.
 async function ensureAttempt(db, exam, uid, now) {
   const attemptId = attemptIdFor(exam.exam_id, uid);
   const attemptRef = db.collection('exam_attempts').doc(attemptId);
+  const examRef = db.collection('exams').doc(exam.exam_id);
+  let aborted = false;
   await db.runTransaction(async (tx) => {
+    aborted = false;
     const snap = await tx.get(attemptRef);
     if (snap.exists) {
+      return;
+    }
+    // Shared read with the unpublish write: a concurrent status change to
+    // draft conflicts with this read and retries with the fresh status.
+    const examSnap = await tx.get(examRef);
+    const freshStatus = examSnap.exists ? examSnap.data()?.status : undefined;
+    if (!examSnap.exists || freshStatus === 'draft') {
+      aborted = true;
       return;
     }
     tx.set(attemptRef, {
@@ -93,6 +110,7 @@ async function ensureAttempt(db, exam, uid, now) {
       deadline: Timestamp.fromMillis(deadlineFor(now, exam)),
     });
   });
+  return !aborted;
 }
 
 // Teacher-supplied start_time is accepted as a Firestore Timestamp, epoch
@@ -320,9 +338,15 @@ async function getExamForStudent(uid, examId) {
   }
 
   // Record a new start only inside the real window; an expired attempt falls
-  // through to the legacy gates and is never extended.
+  // through to the legacy gates and is never extended. If the attempt
+  // transaction's fresh exam read shows the exam was unpublished to draft
+  // mid-fetch (WR-01), no attempt is written and the draft is reported as
+  // not found, exactly like the gates above.
   if (isWithinWindow(now, toMillis(exam.start_time), exam.duration_minutes)) {
-    await ensureAttempt(db, exam, uid, now);
+    const recorded = await ensureAttempt(db, exam, uid, now);
+    if (!recorded) {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
   }
 
   return projectExam(exam);
@@ -781,6 +805,9 @@ async function unpublishExam(examId, ctx) {
 
     // A transaction read of a query holds a pessimistic lock (Admin SDK), so
     // no attempt can be created between this check and the status write.
+    // The other direction is closed by ensureAttempt reading this exam
+    // document inside its transaction (WR-01): a first fetch racing this
+    // write retries, then sees 'draft' and aborts without writing.
     const attempts = await tx.get(
       db.collection('exam_attempts').where('exam_id', '==', examId).limit(1)
     );

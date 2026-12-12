@@ -192,6 +192,55 @@ test('first in-window fetch writes one attempt with an exact deadline; a second 
   assert.equal(fake.writes.length, 1, 'the second fetch must not write again');
 });
 
+// WR-01: the exam document is the shared read/write set between a first
+// fetch (ensureAttempt) and an unpublish. Simulate the unpublish landing
+// after the published/enrollment gates read the exam but before the attempt
+// transaction reads fresh state: mutating the stored status at the class
+// read (the last gate before ensureAttempt) stands in for that commit.
+function raceStatusAtClassRead(fake, status) {
+  const original = fake.collection.bind(fake);
+  fake.collection = (name) => {
+    const collection = original(name);
+    if (name !== 'classes') return collection;
+    const originalDoc = collection.doc.bind(collection);
+    collection.doc = (id) => {
+      const ref = originalDoc(id);
+      const originalGet = ref.get.bind(ref);
+      ref.get = async () => {
+        fake.store.exams.ex1.status = status;
+        return originalGet();
+      };
+      return ref;
+    };
+    return collection;
+  };
+}
+
+test('WR-01: a first fetch racing an unpublish writes no attempt and reports not-found', async () => {
+  const fake = fakeFirestore(seeded());
+  raceStatusAtClassRead(fake, 'draft');
+  useInjectedDeps(fake, () => NOW);
+
+  await assert.rejects(
+    () => examService.getExamForStudent(ENROLLED, 'ex1'),
+    (err) => err.code === 'NOT_FOUND' && err.status === 404
+  );
+  assert.deepEqual(fake.store.exam_attempts, {}, 'no phantom attempt under a draft exam');
+});
+
+test('WR-01: a first fetch racing a close still records its attempt (Pitfall 8)', async () => {
+  const fake = fakeFirestore(seeded());
+  raceStatusAtClassRead(fake, 'closed');
+  useInjectedDeps(fake, () => NOW);
+
+  const projection = await examService.getExamForStudent(ENROLLED, 'ex1');
+  assert.equal(projection.examId, 'ex1');
+  assert.ok(
+    fake.store.exam_attempts['ex1_uid1'],
+    'a close must not abort an in-flight first fetch'
+  );
+});
+
 test('a fetch before start_time is 422 OUTSIDE_WINDOW and writes no attempt', async () => {
   const fake = fakeFirestore(seeded());
   useInjectedDeps(fake, () => START - 1);
