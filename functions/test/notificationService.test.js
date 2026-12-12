@@ -318,8 +318,7 @@ test('notify writes no event when recipients are absent, empty or non-string', a
   }
 });
 
-test('notifyClass persists one event for deduplicated existing recipients', async () => {
-  const uidA = 'uid-a';
+test('notifyClass persists one event for deduplicated existing recipients', async () => {  const uidA = 'uid-a';
   const uidB = 'uid-b';
   const { db, eventWrites } = fakeFirestore(
     {
@@ -355,6 +354,70 @@ test('notifyClass persists one event for deduplicated existing recipients', asyn
       'recipient_uids',
     ]);
     assert.equal(data.examId, 'exam-1');
+  } finally {
+    __resetProviders();
+  }
+});
+
+// 08-02: a cancelled class is a terminal, secret-free event. The kind must be
+// whitelisted or the desktop delivery is silently dropped, and the persisted
+// event must never carry the room capability.
+test('notifyClass persists a secret-free meeting-cancelled event for the class', async () => {
+  const uidA = 'uid-a';
+  const { db, eventWrites } = fakeFirestore(
+    { [uidA]: { fcm_tokens: ['tok-a'] } },
+    { 'class-1': { student_ids: [uidA] } }
+  );
+  __setFirestoreProvider(() => db);
+
+  try {
+    const fakeSend = async (message) => ({
+      responses: message.tokens.map(okResult),
+    });
+    // Exactly the payload meetingService.cancelMeeting sends, plus a
+    // non-whitelisted roomName a caller might smuggle in.
+    await notifyClass(
+      'class-1',
+      {
+        kind: 'meeting-cancelled',
+        classId: 'class-1',
+        meetingId: 'meeting-1',
+        roomName: 'ec-secret-room-name',
+      },
+      fakeSend
+    );
+
+    assert.equal(eventWrites.length, 1, 'the cancelled kind must not be dropped');
+    const data = eventWrites[0].data;
+    assert.deepEqual(Object.keys(data).sort(), [
+      'classId',
+      'created_at',
+      'kind',
+      'meetingId',
+      'recipient_uids',
+    ]);
+    assert.equal(data.kind, 'meeting-cancelled');
+    assert.equal(data.meetingId, 'meeting-1');
+    assert.equal(JSON.stringify(data).includes('ec-secret-room-name'), false);
+  } finally {
+    __resetProviders();
+  }
+});
+
+test('notifyClass persists nothing for an unlisted kind', async () => {
+  const uidA = 'uid-a';
+  const { db, eventWrites } = fakeFirestore(
+    { [uidA]: { fcm_tokens: ['tok-a'] } },
+    { 'class-1': { student_ids: [uidA] } }
+  );
+  __setFirestoreProvider(() => db);
+
+  try {
+    const fakeSend = async (message) => ({
+      responses: message.tokens.map(okResult),
+    });
+    await notifyClass('class-1', { kind: 'not-a-kind', classId: 'class-1' }, fakeSend);
+    assert.deepEqual(eventWrites, []);
   } finally {
     __resetProviders();
   }
