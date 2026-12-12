@@ -13,6 +13,7 @@ import 'package:educonnect/core/permissions/caller.dart';
 import 'package:educonnect/core/permissions/caller_provider.dart';
 import 'package:educonnect/core/permissions/permission_keys.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/teacher/exam_builder_screen.dart';
 import 'package:educonnect/features/teacher/meetings_screen.dart';
 import 'package:educonnect/features/teacher/roster_screen.dart'
     show teacherUidProvider;
@@ -225,6 +226,117 @@ void main() {
         find.byKey(const Key('meeting-title')),
       );
       expect(title.controller!.text, 'Geometry');
+      expect(callerBuilds, 2);
+    });
+  });
+
+  group('exams', () {
+    Future<void> fillCompleteExam(WidgetTester tester) async {
+      await tester.enterText(find.byKey(const Key('exam-title')), 'Algebra MCQ');
+      await tester.enterText(find.byKey(const Key('exam-class-id')), 'c1');
+      await tester.enterText(find.byKey(const Key('question-text-0')), '2 + 2 = ?');
+      await tester.enterText(find.byKey(const Key('option-0-0')), '3');
+      await tester.enterText(find.byKey(const Key('option-0-1')), '4');
+      await tester.enterText(find.byKey(const Key('answer-0')), '2');
+      await tester.enterText(find.byKey(const Key('marks-0')), '5');
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+        'blocked teacher sees Create Exam and Publish Exam disabled with the reason',
+        (tester) async {
+      await _pumpGated(tester, const ExamBuilderScreen(), caller: _blockedCaller);
+      // Complete the questions first: the permission alone must still block.
+      await fillCompleteExam(tester);
+
+      final create = tester.widget<FilledButton>(
+        find.byKey(const Key('create-exam')),
+      );
+      final publish = tester.widget<FilledButton>(
+        find.byKey(const Key('publish-exam')),
+      );
+      expect(create.onPressed, isNull);
+      expect(publish.onPressed, isNull);
+
+      expect(find.text(kExamPermissionReason), findsNWidgets(2));
+      expect(find.byTooltip(kExamPermissionReason), findsNWidgets(2));
+      expect(
+        _gatingSemantics(tester, const Key('create-exam'), kExamPermissionReason)
+            .properties
+            .enabled,
+        isFalse,
+      );
+      expect(
+        _gatingSemantics(
+          tester,
+          const Key('publish-exam'),
+          kExamPermissionReason,
+        ).properties.enabled,
+        isFalse,
+      );
+    });
+
+    testWidgets('granted teacher keeps the existing completeness gate',
+        (tester) async {
+      await _pumpGated(tester, const ExamBuilderScreen(), caller: _grantedCaller);
+
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('create-exam')))
+            .onPressed,
+        isNull,
+      );
+      expect(find.text(kExamPermissionReason), findsNothing);
+
+      await fillCompleteExam(tester);
+
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('create-exam')))
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('publish-exam')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('a 403 from create shows fixed copy and invalidates the caller',
+        (tester) async {
+      var callerBuilds = 0;
+      final stub = _StubClient(
+        postStatus: 403,
+        postBody: jsonEncode(<String, dynamic>{
+          'error': <String, dynamic>{
+            'code': 'PERMISSION_REQUIRED',
+            'message': 'server says createExams is missing',
+          },
+        }),
+      );
+      await _pumpGated(
+        tester,
+        const ExamBuilderScreen(),
+        caller: _grantedCaller,
+        client: stub,
+        onCallerBuild: () => callerBuilds++,
+      );
+      expect(callerBuilds, 1);
+      await fillCompleteExam(tester);
+
+      await tester.ensureVisible(find.byKey(const Key('create-exam')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('create-exam')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(kPermissionDeniedActionCopy), findsOneWidget);
+      expect(find.textContaining('server says'), findsNothing);
+      final title = tester.widget<TextField>(
+        find.byKey(const Key('exam-title')),
+      );
+      expect(title.controller!.text, 'Algebra MCQ');
       expect(callerBuilds, 2);
     });
   });
