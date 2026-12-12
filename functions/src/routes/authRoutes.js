@@ -9,7 +9,13 @@
 
 const express = require('express');
 const { FieldValue } = require('firebase-admin/firestore');
-const { requireRole, authorizePrivileged, sanitizePermissions, ApiError } = require('../middleware');
+const {
+  requireRole,
+  authorizePrivileged,
+  sanitizePermissions,
+  ApiError,
+  ALLOWED_ROLES,
+} = require('../middleware');
 const { setRole } = require('../services/claimsService');
 const { getDocument, db, adminRoleQuery } = require('../services/firestoreService');
 const { buildEntry, recordWithin, record } = require('../services/auditService');
@@ -61,6 +67,17 @@ function createAuthRouter() {
         }
         if (typeof role !== 'string' || role.length === 0) {
           throw new ApiError('INVALID_ROLE', 422, 'role is required');
+        }
+        // Validate BEFORE the transaction: an invalid role must never be
+        // committed to the user document (the token would then be stale
+        // forever) and must never be audited as a successful role change.
+        // setRole validates again as defense in depth.
+        if (!ALLOWED_ROLES.includes(role)) {
+          throw new ApiError(
+            'INVALID_ROLE',
+            422,
+            `invalid role '${role}'; allowed roles: ${ALLOWED_ROLES.join(', ')}`
+          );
         }
 
         const actor = callerOf(req);
