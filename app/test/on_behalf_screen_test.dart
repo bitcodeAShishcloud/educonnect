@@ -33,28 +33,12 @@ class _Recorded {
   String toString() => '$method $path $body';
 }
 
-class _Reply {
-  const _Reply(this.status, this.body);
-
-  final int status;
-  final String body;
-}
-
 class _Stub extends http.BaseClient {
   _Stub({
     this.teachersBody = '[]',
-    this.meetingsBody = '[]',
-    this.examsBody = '[]',
-    this.replies = const <String, _Reply>{},
   });
 
   final String teachersBody;
-  final String meetingsBody;
-  final String examsBody;
-
-  /// Exact `METHOD /path` overrides for action responses (create, status,
-  /// publish, close, error codes).
-  final Map<String, _Reply> replies;
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -63,22 +47,13 @@ class _Stub extends http.BaseClient {
     final path = request.url.path;
     requests.add(_Recorded(request.method, path, body));
 
-    final override = replies['${request.method} $path'];
-    var status = 200;
     var payload = request.method == 'GET' ? '[]' : '{}';
-    if (override != null) {
-      status = override.status;
-      payload = override.body;
-    } else if (request.method == 'GET' && path.endsWith('/admin/teachers')) {
+    if (request.method == 'GET' && path.endsWith('/admin/teachers')) {
       payload = teachersBody;
-    } else if (request.method == 'GET' && path.endsWith('/teacher/meetings')) {
-      payload = meetingsBody;
-    } else if (request.method == 'GET' && path.endsWith('/teacher/exams')) {
-      payload = examsBody;
     }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
-      status,
+      200,
       request: request,
     );
   }
@@ -236,11 +211,23 @@ void main() {
 
     await chooseTeacher(tester, 'Grace Hopper');
 
-    expect(find.text('Acting as Grace Hopper'), findsOneWidget);
-    expect(find.text('grace@example.test'), findsOneWidget);
+    final bannerFinder = find.byKey(const Key('acting-as-banner'));
+    expect(
+      find.descendant(
+        of: bannerFinder,
+        matching: find.text('Acting as Grace Hopper'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: bannerFinder,
+        matching: find.text('grace@example.test'),
+      ),
+      findsOneWidget,
+    );
     expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
-    final banner =
-        tester.widget<Semantics>(find.byKey(const Key('acting-as-banner')));
+    final banner = tester.widget<Semantics>(bannerFinder);
     expect(banner.properties.liveRegion, isTrue);
     expect(
       banner.properties.label,
@@ -270,6 +257,7 @@ void main() {
     await chooseTeacher(tester, 'Grace Hopper');
     expect(find.text('Switch teacher?'), findsNothing);
     expect(find.text('Acting as Grace Hopper'), findsOneWidget);
+    expect(harness.container.read(actingAsProvider)?.uid, _grace.uid);
 
     // With unsaved content the switch must be confirmed.
     guard.setMeeting(true);
@@ -320,8 +308,11 @@ void main() {
     );
     await pumpOnBehalf(tester, client: stub, acting: longTeacher);
 
-    for (final value in <String>[longName, longEmail]) {
-      final text = tester.widget<Text>(find.text(value));
+    final bannerFinder = find.byKey(const Key('acting-as-banner'));
+    for (final value in <String>['Acting as $longName', longEmail]) {
+      final text = tester.widget<Text>(
+        find.descendant(of: bannerFinder, matching: find.text(value)),
+      );
       expect(text.maxLines, 1, reason: '$value must occupy one line');
       expect(
         text.overflow,
@@ -329,8 +320,7 @@ void main() {
         reason: '$value must ellipsize, never clip',
       );
     }
-    final banner =
-        tester.widget<Semantics>(find.byKey(const Key('acting-as-banner')));
+    final banner = tester.widget<Semantics>(bannerFinder);
     expect(banner.properties.label, 'Acting as $longName, $longEmail');
   });
 }

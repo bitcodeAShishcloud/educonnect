@@ -12,7 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/error_banner.dart';
+import 'all_results_screen.dart';
 import 'audit_log_screen.dart';
+import 'on_behalf_screen.dart';
 import 'permissions_screen.dart';
 
 /// Verbatim UI-SPEC generic load-failure copy.
@@ -85,6 +87,22 @@ class OverviewScreen extends ConsumerWidget {
                 subtitle:
                     'Allow or block scheduling and exam creation for each teacher.',
                 onTap: () => _push(context, const PermissionsScreen()),
+              ),
+              const SizedBox(height: AppTheme.spaceSm),
+              AdminToolTile(
+                key: const Key('admin-tools-on-behalf'),
+                icon: Icons.switch_account_outlined,
+                title: 'Act on behalf',
+                subtitle: "Take a teacher's actions with full attribution.",
+                onTap: () => _push(context, const OnBehalfScreen()),
+              ),
+              const SizedBox(height: AppTheme.spaceSm),
+              AdminToolTile(
+                key: const Key('admin-tools-results'),
+                icon: Icons.assessment_outlined,
+                title: 'All results',
+                subtitle: "Review every teacher's submissions and results.",
+                onTap: () => _push(context, const AllResultsScreen()),
               ),
               const SizedBox(height: AppTheme.spaceSm),
               AdminToolTile(
