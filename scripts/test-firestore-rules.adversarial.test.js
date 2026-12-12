@@ -81,6 +81,14 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
         target_id: 'teacher-1',
         summary: { changed: { scheduleClasses: { from: false, to: true } } },
       });
+      await db.collection('exam_attempts').doc('e1_student-1').set({
+        attempt_id: 'e1_student-1',
+        exam_id: 'e1',
+        student_id: 'student-1',
+        class_id: 'c1',
+        started_at: new Date(),
+        deadline: new Date(),
+      });
     });
   }
 
@@ -152,6 +160,30 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
       assertFails(context.collection('audit_logs').doc('a1').update({ action: 'tampered' })));
     await check(`${label} cannot delete audit_logs`, () =>
       assertFails(context.collection('audit_logs').doc('a1').delete()));
+  }
+
+  // --- exam_attempts: Admin-SDK-only attempt records (CANC-02, T-08-01) ----
+  // The attempt is the mid-exam authorization fact: a client that could read
+  // or write it could forge or extend an attempt. Every role is denied.
+  for (const [label, context] of [
+    ['admin', admin],
+    ['teacher', teacher],
+    ['student', student],
+  ]) {
+    await check(`${label} cannot read exam_attempts`, () =>
+      assertFails(context.collection('exam_attempts').doc('e1_student-1').get()));
+    await check(`${label} cannot create exam_attempts`, () =>
+      assertFails(context.collection('exam_attempts').doc('e1_student-1-new').set({
+        attempt_id: 'e1_student-1-new',
+        exam_id: 'e1',
+        student_id: 'student-1',
+      })));
+    await check(`${label} cannot update exam_attempts`, () =>
+      assertFails(context.collection('exam_attempts').doc('e1_student-1').update({
+        deadline: new Date(Date.now() + 86_400_000),
+      })));
+    await check(`${label} cannot delete exam_attempts`, () =>
+      assertFails(context.collection('exam_attempts').doc('e1_student-1').delete()));
   }
 
   // The last-admin guard is only meaningful if no client can delete a user
