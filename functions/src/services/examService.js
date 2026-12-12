@@ -419,8 +419,13 @@ async function submitExam(uid, examId, answers, autoSubmittedHint) {
 
     // Full marks per correct MCQ option, zero otherwise (A8). The correct
     // answer values come from the server-held exam only; `answers` supplies
-    // neither the key nor the score.
-    const selected = answers ?? {};
+    // neither the key nor the score. WR-05: the stored map is the same strict
+    // whitelist drafts use (real question ids, in-range integer options), so
+    // arbitrary keys, nested objects, oversized values and non-object bodies
+    // never reach the submissions document. Grading below compares only
+    // selected[question.id] against the server key, and every valid correct
+    // index survives the projection, so marks are unchanged.
+    const selected = projectDraftAnswers(exam, answers ?? {});
     const marks = (exam.questions ?? []).reduce(
       (sum, question) =>
         sum + (selected[question.id] === question.correct_option_index ? question.marks : 0),
@@ -848,7 +853,23 @@ async function unpublishExam(examId, ctx) {
 }
 
 // Results are ordered by submitted_at descending (A-PLAT-03-ORDER) and scoped
-// to exams the calling teacher owns.
+// to exams the calling teacher owns. WR-05: each row is projected
+// field-by-field and its answers re-whitelisted against the exam's real
+// questions, instead of returning doc.data() raw — a legacy or smuggled
+// field in a stored submission never crosses to the teacher client.
+function projectSubmission(exam, doc) {
+  const data = doc.data() ?? {};
+  return {
+    submission_id: data.submission_id ?? doc.id,
+    exam_id: data.exam_id ?? exam.exam_id ?? null,
+    student_id: data.student_id ?? null,
+    answers: projectDraftAnswers(exam, data.answers),
+    marks_obtained: data.marks_obtained ?? 0,
+    auto_submitted: data.auto_submitted === true,
+    submitted_at: data.submitted_at ?? null,
+  };
+}
+
 async function listSubmissions(examId, actor) {
   const db = firestoreProvider();
   const examSnap = await db.collection('exams').doc(examId).get();
@@ -862,7 +883,7 @@ async function listSubmissions(examId, actor) {
     .where('exam_id', '==', examId)
     .orderBy('submitted_at', 'desc')
     .get();
-  return snap.docs.map((doc) => doc.data());
+  return snap.docs.map((doc) => projectSubmission(examSnap.data(), doc));
 }
 
 module.exports = {

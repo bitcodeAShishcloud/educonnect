@@ -332,6 +332,52 @@ test('autoSubmitted is copied to auto_submitted only after the window check and 
   }
 });
 
+test('WR-05: listSubmissions projects fields and re-whitelists stored answers instead of returning raw docs', async () => {
+  const { db } = makeFake({
+    exams: [exam('ex1')],
+    classes: ENROLLED_CLASSES,
+    submissions: {
+      ex1_uid1: {
+        submission_id: 'ex1_uid1',
+        exam_id: 'ex1',
+        student_id: ENROLLED,
+        answers: { q1: 2, q2: 99, smuggled: { nested: true } },
+        marks_obtained: 5,
+        submitted_at: { toMillis: () => START + 5000 },
+        auto_submitted: true,
+        // Legacy/smuggled stored fields must never cross to the client.
+        answer_key: 'DO-NOT-LEAK',
+        correct_option_index: 2,
+        role: 'admin',
+      },
+    },
+  });
+  examService.__setFirestoreProvider(() => db);
+  try {
+    const rows = await examService.listSubmissions('ex1', {
+      uid: 'teacher1',
+      role: 'teacher',
+    });
+    assert.equal(rows.length, 1);
+    assert.deepEqual(Object.keys(rows[0]).sort(), [
+      'answers',
+      'auto_submitted',
+      'exam_id',
+      'marks_obtained',
+      'student_id',
+      'submission_id',
+      'submitted_at',
+    ]);
+    assert.deepEqual(rows[0].answers, { q1: 2 }, 'only in-range answers for real questions survive');
+    assert.equal(rows[0].marks_obtained, 5);
+    assert.equal(rows[0].auto_submitted, true);
+    assert.equal(JSON.stringify(rows).includes('DO-NOT-LEAK'), false);
+    assert.equal(JSON.stringify(rows).includes('smuggled'), false);
+  } finally {
+    examService.__resetProviders();
+  }
+});
+
 test('an autoSubmitted hint cannot open the exam window early', async () => {
   const { db, writes } = makeFake({
     classes: ENROLLED_CLASSES,

@@ -121,6 +121,25 @@ test('submitExam grades from server-held answers and ignores a client score', as
   assert.equal(result.auto_submitted, false);
 });
 
+test('WR-05: submitExam stores only whitelisted answers for real questions and grades from them', async () => {
+  const { db, writes } = makeFakeFirestore();
+  useInjectedDeps(db, START + 1000);
+
+  const result = await examService.submitExam(ENROLLED, 'ex1', {
+    q1: 2, // correct, in range -> kept
+    q2: 99, // out of range -> dropped
+    q99: 0, // unknown question -> dropped
+    hacked: { nested: 'evil' }, // smuggled object -> dropped
+    marks_obtained: 999,
+  });
+
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].data.answers, { q1: 2 }, 'stored answers are the draft whitelist');
+  assert.deepEqual(result.answers, { q1: 2 });
+  assert.equal(result.marks_obtained, 5, 'marks are unchanged by projection');
+  assert.equal(JSON.stringify(writes[0].data).includes('evil'), false);
+});
+
 test('submitExam rejects an early submission with 422 and writes nothing', async () => {
   const { db, writes } = makeFakeFirestore();
   useInjectedDeps(db, START - 1);
