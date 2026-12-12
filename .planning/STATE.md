@@ -5,11 +5,11 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 7
 current_phase_name: Admin-on-Behalf Actions
 status: executing
-stopped_at: Completed 07-02-PLAN.md
-last_updated: "2026-12-12T07:12:00.000Z"
+stopped_at: Completed 07-03-PLAN.md
+last_updated: "2026-12-12T07:38:15.000Z"
 last_activity: 2026-12-12
-last_activity_desc: Completed 07-02 (admin on-behalf exam actions)
-state_head: 252b0c5cba0d5bbd8c5001234e162b7cc8fc2686
+last_activity_desc: Completed 07-03 (admin read surfaces for on-behalf actions)
+state_head: fee1b5094e51fe27c7e41f171c1bdfffb097c082
 progress:
   total_phases: 6
   completed_phases: 1
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 7 (Admin-on-Behalf Actions) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Executing Phase 7
-Last activity: 2026-12-12 — Completed 07-02 (admin on-behalf exam actions)
+Last activity: 2026-12-12 — Completed 07-03 (admin read surfaces for on-behalf actions)
 
 Progress: [██░░░░░░░░] 17%
 
@@ -49,6 +49,7 @@ Progress: [██░░░░░░░░] 17%
 | Phase 6 P4 | 16min | 2 tasks | 6 files |
 | Phase 07 P01 | 55min | 3 tasks | 11 files |
 | Phase 07 P02 | 15min | 3 tasks | 13 files |
+| Phase 07 P03 | 19min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -74,6 +75,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 7]: Exam close is a server-window-guarded lifecycle transition (draft → published → closed) storing closed_at only; a repeat close is a 200 no-op
 - [Phase 7]: Exam metadata exposes teacherId (non-secret owner uid) so admin on-behalf lists can group by the selected teacher
 - [Phase 7]: Exam publish audits only the admin on-behalf path and notifies only the transaction claim winner
+- [Phase 7]: on_behalf_of is projected by the audit API, rendered once as a chip, excluded from the flattened summary and inserted into the semantics phrase after the actor
+- [Phase 7]: All results reads the existing admin branches and reveals 25-row chunks client-side (the submissions route has no server cursor); filters are value-equal family keys applied only on Apply filters
+- [Phase 7]: AuditActionCodes mirrors the Node constants and a Dart test parses the Node file so drift fails a test
 
 ### Pending Todos
 
@@ -103,10 +107,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T07:12:00.000Z
-Stopped at: Completed 07-02-PLAN.md
+Last session: 2026-12-12T07:38:15.000Z
+Stopped at: Completed 07-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Continue Phase 7 with /gsd-execute-phase 7 (07-03 next)
+- Continue Phase 7 with /gsd-execute-phase 7 (07-04 next)
