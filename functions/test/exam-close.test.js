@@ -198,6 +198,32 @@ test('publish with a mismatched teacher is 409 TARGET_MISMATCH before any write'
   assert.equal(notifications.length, 0);
 });
 
+test('publish after close is 409 INVALID_STATUS and never reopens the exam', async () => {
+  const fake = fakeFirestore(seeded());
+  useInjectedDeps(fake);
+  const notifications = [];
+  examService.__setNotifierProvider(async () => {
+    notifications.push(1);
+  });
+
+  await examService.closeExam('exam-1', ADMIN_CTX);
+  const closedAt = fake.store.exams['exam-1'].closed_at;
+  assert.equal(auditEntries(fake).length, 1);
+
+  await assert.rejects(
+    () => examService.publishExam('exam-1', undefined, ADMIN_CTX),
+    (err) => err.code === 'INVALID_STATUS' && err.status === 409
+  );
+  assert.equal(fake.store.exams['exam-1'].status, 'closed', 'close is terminal');
+  assert.equal(fake.store.exams['exam-1'].closed_at, closedAt, 'closed_at must not go stale');
+  assert.equal(auditEntries(fake).length, 1, 'the refused publish must not audit');
+  assert.equal(notifications.length, 0, 'the refused publish must not notify');
+
+  // And the exam still cannot accumulate a second close audit row.
+  await examService.closeExam('exam-1', ADMIN_CTX);
+  assert.equal(auditEntries(fake).length, 1);
+});
+
 test('a teacher self-publish keeps its behavior and writes no on-behalf audit', async () => {
   const fake = fakeFirestore(seeded(examDoc({ status: 'draft' })));
   useInjectedDeps(fake);

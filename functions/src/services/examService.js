@@ -535,6 +535,12 @@ async function publishExam(examId, notifierOverride, ctx) {
     if (exam.status === 'published') {
       return { claimed: false, classId: exam.class_id };
     }
+    // Close is terminal (draft -> published -> closed). Re-publishing a closed
+    // exam would silently reopen it, keep the stale closed_at and allow a
+    // second exam.close audit row (WR-01).
+    if (exam.status !== 'draft') {
+      throw new ApiError('INVALID_STATUS', 409, 'only a draft exam can be published');
+    }
     tx.update(ref, { status: 'published' });
 
     if (ctx.actorRole === 'admin') {
