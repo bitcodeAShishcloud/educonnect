@@ -88,6 +88,7 @@ class AuditActionCodes {
   const AuditActionCodes._();
 
   static const String permissionUpdate = 'permission.update';
+  static const String permissionCascade = 'permission.cascade';
   static const String roleChange = 'role.change';
   static const String userCreate = 'user.create';
   static const String userUpdate = 'user.update';
@@ -106,6 +107,7 @@ class AuditActionCodes {
 
   static const List<String> all = <String>[
     permissionUpdate,
+    permissionCascade,
     roleChange,
     userCreate,
     userUpdate,

@@ -6,6 +6,7 @@
 
 const AUDIT_ACTIONS = Object.freeze({
   PERMISSION_UPDATE: 'permission.update',
+  PERMISSION_CASCADE: 'permission.cascade',
   ROLE_CHANGE: 'role.change',
   USER_CREATE: 'user.create',
   USER_UPDATE: 'user.update',

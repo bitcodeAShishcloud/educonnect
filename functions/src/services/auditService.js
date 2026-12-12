@@ -68,6 +68,11 @@ const AUDIT_FILTER_SHAPES = Object.freeze(
 // programmer error and fails closed before anything is written.
 const SUMMARY_KEYS = Object.freeze({
   [AUDIT_ACTIONS.PERMISSION_UPDATE]: Object.freeze(['changed']),
+  [AUDIT_ACTIONS.PERMISSION_CASCADE]: Object.freeze([
+    'meetings_cancelled',
+    'exams_unpublished',
+    'exams_closed',
+  ]),
   [AUDIT_ACTIONS.ROLE_CHANGE]: Object.freeze(['from', 'to']),
   [AUDIT_ACTIONS.USER_CREATE]: Object.freeze(['role']),
   [AUDIT_ACTIONS.USER_UPDATE]: Object.freeze(['fields']),
