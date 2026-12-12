@@ -23,10 +23,14 @@
 //
 // The cascade is bounded per transaction: each query reads CASCADE_LIMIT + 1
 // documents to detect truncation, transitions only the first CASCADE_LIMIT,
-// and continues in idempotent post-commit follow-up transactions (at most
-// MAX_CASCADE_PASSES) until nothing matching remains. The status filters
-// plus an explicit status check are the per-document guards, so a document
-// concurrently transitioned between passes contributes no count and no push.
+// and continues in idempotent post-commit follow-up transactions until
+// nothing matching remains (WR-03). MAX_CASCADE_PASSES is only a high safety
+// bound against a non-progressing loop — 50,000 documents per collection at
+// CASCADE_LIMIT per pass — and hitting it (or a zero-progress pass) logs an
+// error with the exact transitioned counts instead of silently returning
+// success with leftovers still joinable. The status filters plus an explicit
+// status check are the per-document guards, so a document concurrently
+// transitioned between passes contributes no count and no push.
 
 const { FieldValue } = require('firebase-admin/firestore');
 const { ApiError } = require('../middleware');
@@ -37,8 +41,13 @@ const { buildEntry, recordWithin } = require('./auditService');
 
 // Documents transitioned per collection per transaction pass.
 const CASCADE_LIMIT = 50;
-// Bounded post-commit follow-up passes after the permission transaction.
-const MAX_CASCADE_PASSES = 10;
+// Safety bound on post-commit follow-up passes after the permission
+// transaction (WR-03). Normal completion is draining to truncated=false;
+// this bound (1,000 passes x CASCADE_LIMIT = 50,000 documents per
+// collection) exists only so a pathological non-progressing loop terminates
+// loudly instead of hanging the request. Kept exported under its original
+// name for callers/tests that read it as the cascade bound.
+const MAX_CASCADE_PASSES = 1000;
 
 // Injectable notifier seam (same shape as meetingService): production
 // resolves lazily; tests replace it without touching FCM or credentials.
@@ -245,6 +254,9 @@ async function setPermissions(actor, targetUid, patch) {
   let cancelledMeetings = [];
   let truncated = false;
   let cascadeRevoked = [];
+  // WR-03: accurate per-collection transition totals across every pass, for
+  // the escalation log if the cascade ever stops with leftovers behind.
+  let firstPassCounts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
 
   const result = await firestore.runTransaction(async (transaction) => {
     const ref = firestore.collection('users').doc(targetUid);
@@ -297,6 +309,7 @@ async function setPermissions(actor, targetUid, patch) {
 
     const applied = applyCascade(transaction, firestore, actor, targetUid, read);
     cancelledMeetings = applied.cancelled;
+    firstPassCounts = applied.counts;
     truncated = read.truncated;
     cascadeRevoked = revoked;
     return after;
@@ -304,22 +317,56 @@ async function setPermissions(actor, targetUid, patch) {
 
   await pushCancelledMeetings(cancelledMeetings);
 
-  // Bounded idempotent continuation: while the previous pass was truncated,
-  // run a fresh transaction per pass (all reads before any write, same
-  // guards) and push for that pass only after it commits.
+  // Idempotent continuation until drained (WR-03): while the previous pass
+  // was truncated, run a fresh transaction per pass (all reads before any
+  // write, same guards) and push for that pass only after it commits. The
+  // loop normally exits on truncated=false with nothing left behind; the
+  // MAX_CASCADE_PASSES safety bound and the zero-progress guard below exist
+  // only to terminate a pathological loop, and both escalate with the exact
+  // transitioned counts instead of silently looking complete.
+  const totals = { ...firstPassCounts };
   let passes = 0;
-  while (truncated && passes < MAX_CASCADE_PASSES) {
+  while (truncated) {
+    if (passes >= MAX_CASCADE_PASSES) {
+      console.error('[permission-cascade] revoke cascade INCOMPLETE: safety bound reached', {
+        targetUid,
+        passes,
+        truncated,
+        meetings_cancelled: totals.meetings_cancelled,
+        exams_unpublished: totals.exams_unpublished,
+        exams_closed: totals.exams_closed,
+      });
+      break;
+    }
     passes += 1;
     let passCancelled = [];
     let passTruncated = false;
+    let passCounts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
     await firestore.runTransaction(async (transaction) => {
       const read = await readCascade(transaction, firestore, targetUid, cascadeRevoked);
       const applied = applyCascade(transaction, firestore, actor, targetUid, read);
       passCancelled = applied.cancelled;
+      passCounts = applied.counts;
       passTruncated = read.truncated;
     });
     await pushCancelledMeetings(passCancelled);
+    totals.meetings_cancelled += passCounts.meetings_cancelled;
+    totals.exams_unpublished += passCounts.exams_unpublished;
+    totals.exams_closed += passCounts.exams_closed;
     truncated = passTruncated;
+    const madeProgress =
+      passCounts.meetings_cancelled + passCounts.exams_unpublished + passCounts.exams_closed > 0;
+    if (truncated && !madeProgress) {
+      console.error('[permission-cascade] revoke cascade INCOMPLETE: pass made no progress', {
+        targetUid,
+        passes,
+        truncated,
+        meetings_cancelled: totals.meetings_cancelled,
+        exams_unpublished: totals.exams_unpublished,
+        exams_closed: totals.exams_closed,
+      });
+      break;
+    }
   }
 
   return result;

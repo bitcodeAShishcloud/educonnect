@@ -618,6 +618,38 @@ test('a meeting concurrently cancelled between passes is counted 0 and pushed 0 
   assert.equal(cascades[0].summary.meetings_cancelled, 50);
 });
 
+// WR-03: the old hard stop (first pass + 10 follow-ups = 550 meetings)
+// could silently strand a prolific teacher's remaining scheduled classes,
+// still fully joinable. Continuation now drains until no truncated pass
+// remains: 601 meetings — past the old ceiling — all end cancelled.
+test('WR-03: 601 scheduled meetings drain completely, past the old 550 hard stop', async () => {
+  const fake = fakeFirestore(seedStore({ meetings: manyMeetings(601) }));
+  const notifyCalls = [];
+
+  await withProviders(fake, notifyCalls, async () => {
+    const result = await permissionService.setPermissions(ADMIN, 't1', {
+      scheduleClasses: false,
+    });
+    assert.deepEqual(result, { scheduleClasses: false, createExams: true });
+
+    for (const meeting of Object.values(fake.store.meetings)) {
+      assert.equal(meeting.status, 'cancelled', 'no leftover scheduled meeting may remain');
+    }
+    assert.equal(notifyCalls.length, 601);
+    assert.equal(new Set(notifyCalls.map((call) => call.payload.meetingId)).size, 601);
+
+    const cascades = auditEntries(fake, 'permission.cascade');
+    assert.equal(
+      cascades.reduce((sum, entry) => sum + entry.summary.meetings_cancelled, 0),
+      601,
+      'per-pass counts sum to every drained meeting'
+    );
+    for (const entry of cascades) {
+      assert.ok(entry.summary.meetings_cancelled <= 50, 'each transaction stays bounded');
+    }
+  });
+});
+
 // WR-02: pushes run after the revoke commits. A throwing notifier must not
 // escape setPermissions (its retry would be a false->false no-op), must not
 // skip the remaining meetings in the pass, and must not stop the bounded
