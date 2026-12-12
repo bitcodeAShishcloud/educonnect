@@ -253,7 +253,7 @@ test('resolveActionContext separates the admin actor from the teacher target', a
   }
 });
 
-test('resolveActionContext rejects a missing target with 404 NOT_FOUND', async () => {
+test('resolveActionContext rejects a missing target with 404 TARGET_NOT_FOUND', async () => {
   __setTargetProfileReader(async () => null);
   try {
     await assert.rejects(
@@ -262,7 +262,7 @@ test('resolveActionContext rejects a missing target with 404 NOT_FOUND', async (
           { caller: { uid: 'admin-1', role: 'admin', email: null, permissions: {} } },
           'ghost'
         ),
-      (err) => err instanceof ApiError && err.status === 404 && err.code === 'NOT_FOUND'
+      (err) => err instanceof ApiError && err.status === 404 && err.code === 'TARGET_NOT_FOUND'
     );
   } finally {
     __resetTargetProfileReader();
@@ -371,7 +371,7 @@ test('on-behalf create rejects a missing target with 404 and a student target wi
         scheduled_time: Date.now(),
       });
       assert.equal(missing.status, 404);
-      assert.equal((await missing.json()).error.code, 'NOT_FOUND');
+      assert.equal((await missing.json()).error.code, 'TARGET_NOT_FOUND');
 
       const student = await request(base, 'POST', '/admin/on-behalf/meetings', 'admin-token', {
         teacher_id: 'student-1',

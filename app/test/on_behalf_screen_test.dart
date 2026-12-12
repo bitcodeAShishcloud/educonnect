@@ -488,8 +488,34 @@ void main() {
   });
 
   testWidgets(
-      'meetings: a 404 clears the selection with the teacher-gone copy',
-      (tester) async {
+      'meetings: a TARGET_NOT_FOUND 404 clears the selection with the '
+      'teacher-gone copy', (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: meetingsJson,
+      replies: <String, _Reply>{
+        'PATCH /api/admin/on-behalf/meetings/m1/status': const _Reply(
+          404,
+          '{"error":{"code":"TARGET_NOT_FOUND","message":"missing"}}',
+        ),
+      },
+    );
+    final harness = await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(kOnBehalfTeacherGoneCopy), findsOneWidget);
+    expect(find.byKey(const Key('acting-as-banner')), findsNothing);
+    expect(harness.container.read(actingAsProvider), isNull);
+    expect(find.text(kOnBehalfNoTeacherReason), findsNWidgets(2));
+  });
+
+  testWidgets(
+      'meetings: a missing meeting 404 keeps the selection and shows the '
+      'item-gone copy', (tester) async {
     final stub = _Stub(
       teachersBody: _teachersJson,
       meetingsBody: meetingsJson,
@@ -507,10 +533,12 @@ void main() {
     await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
     await tester.pumpAndSettle();
 
-    expect(find.text(kOnBehalfTeacherGoneCopy), findsOneWidget);
-    expect(find.byKey(const Key('acting-as-banner')), findsNothing);
-    expect(harness.container.read(actingAsProvider), isNull);
-    expect(find.text(kOnBehalfNoTeacherReason), findsNWidgets(2));
+    expect(find.text(kOnBehalfItemGoneCopy), findsOneWidget);
+    expect(find.text(kOnBehalfTeacherGoneCopy), findsNothing);
+    expect(find.byKey(const Key('acting-as-banner')), findsOneWidget);
+    expect(harness.container.read(actingAsProvider)?.uid, _ada.uid);
+    // The failed action stays retryable.
+    expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
   });
 
   testWidgets(

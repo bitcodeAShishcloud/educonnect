@@ -292,7 +292,7 @@ test('on-behalf exam create rejects a missing target with 404 and a student targ
         ...examBody(),
       });
       assert.equal(missing.status, 404);
-      assert.equal((await missing.json()).error.code, 'NOT_FOUND');
+      assert.equal((await missing.json()).error.code, 'TARGET_NOT_FOUND');
 
       const student = await request(base, 'POST', '/admin/on-behalf/exams', 'admin-token', {
         teacher_id: 'student-1',

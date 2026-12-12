@@ -186,7 +186,9 @@ async function resolveActionContext(req, requestedTeacherId) {
   const reader = targetProfileReader ?? defaultTargetProfileReader;
   const target = await reader(requestedTeacherId);
   if (!target) {
-    throw new ApiError('NOT_FOUND', 404, 'teacher not found');
+    // Distinct from a missing class/meeting/exam: the client clears the teacher
+    // selection only when the TARGET itself is gone (WR-03).
+    throw new ApiError('TARGET_NOT_FOUND', 404, 'teacher not found');
   }
   if (target.role !== 'teacher') {
     throw new ApiError('INVALID_TEACHER_ID', 422, 'target is not a teacher');

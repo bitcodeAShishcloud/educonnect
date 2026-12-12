@@ -36,6 +36,8 @@ const String kOnBehalfPickerLabel = 'Act as teacher';
 const String kSwitchTeacherTitle = 'Switch teacher?';
 const String kOnBehalfTeacherGoneCopy =
     'That teacher no longer exists. Pick another teacher.';
+const String kOnBehalfItemGoneCopy =
+    'That item no longer exists. Refresh the list and try again.';
 const String kOnBehalfActionErrorCopy =
     "We couldn't complete that action. Check your connection and try again.";
 const String kOnBehalfMeetingsEmptyBody =
@@ -232,16 +234,24 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     }
   }
 
-  /// Fixed client copy keyed by status code, never the server message. A 404
-  /// means the target vanished: the selection is cleared and the forms are
-  /// disabled. Anything else keeps the action retryable.
+  /// Fixed client copy keyed by code, never the server message. Only a 404
+  /// from target resolution (`TARGET_NOT_FOUND`) means the teacher vanished:
+  /// then the selection is cleared and the forms are disabled. A missing
+  /// class/meeting/exam is retryable and keeps the picker intact (WR-03).
   void _handleActionError(ApiException error, VoidCallback retry) {
     if (!mounted) return;
     if (error.statusCode == 404) {
-      ref.read(actingAsProvider.notifier).clear();
+      if (error.code == 'TARGET_NOT_FOUND') {
+        ref.read(actingAsProvider.notifier).clear();
+        setState(() {
+          _meetingError = kOnBehalfTeacherGoneCopy;
+          _meetingRetry = null;
+        });
+        return;
+      }
       setState(() {
-        _meetingError = kOnBehalfTeacherGoneCopy;
-        _meetingRetry = null;
+        _meetingError = kOnBehalfItemGoneCopy;
+        _meetingRetry = retry;
       });
       return;
     }
@@ -356,10 +366,17 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
   void _handleExamError(ApiException error, VoidCallback retry) {
     if (!mounted) return;
     if (error.statusCode == 404) {
-      ref.read(actingAsProvider.notifier).clear();
+      if (error.code == 'TARGET_NOT_FOUND') {
+        ref.read(actingAsProvider.notifier).clear();
+        setState(() {
+          _examError = kOnBehalfTeacherGoneCopy;
+          _examRetry = null;
+        });
+        return;
+      }
       setState(() {
-        _examError = kOnBehalfTeacherGoneCopy;
-        _examRetry = null;
+        _examError = kOnBehalfItemGoneCopy;
+        _examRetry = retry;
       });
       return;
     }
