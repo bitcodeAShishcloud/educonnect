@@ -38,8 +38,6 @@ class _StubClient extends http.BaseClient {
     this.teachersStatus = 200,
     this.patchStatus = 200,
     this.patchBody,
-    this.auditBody = '{"entries":[],"has_more":false,"next_cursor":null}',
-    this.auditStatus = 200,
     this.gate,
     this.patchGate,
   });
@@ -48,8 +46,6 @@ class _StubClient extends http.BaseClient {
   final int teachersStatus;
   final int patchStatus;
   final String? patchBody;
-  final String auditBody;
-  final int auditStatus;
 
   /// When set, the first GET waits for the test to complete it (loading test).
   final Completer<void>? gate;
@@ -75,7 +71,11 @@ class _StubClient extends http.BaseClient {
       return _response(request, patchStatus, patchBody ?? '{}');
     }
     if (request.method == 'GET' && path.endsWith('/admin/audit')) {
-      return _response(request, auditStatus, auditBody);
+      return _response(
+        request,
+        200,
+        '{"entries":[],"has_more":false,"next_cursor":null}',
+      );
     }
     return _response(request, 200, '{}');
   }
@@ -124,7 +124,7 @@ Future<_StubClient> pumpPermissions(
   final stub = client ?? _StubClient();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: <Override>[
+      overrides: [
         apiClientProvider.overrideWithValue(_api(stub)),
       ],
       child: MaterialApp(
@@ -147,7 +147,7 @@ Future<ProviderContainer> pumpOverview(
 }) async {
   final stub = client ?? _StubClient(teachersBody: kOneTeacherJson);
   final container = ProviderContainer(
-    overrides: <Override>[
+    overrides: [
       apiClientProvider.overrideWithValue(_api(stub)),
       adminDashboardProvider.overrideWith(
         (ref) async =>
