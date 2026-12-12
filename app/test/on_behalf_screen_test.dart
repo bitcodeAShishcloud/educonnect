@@ -45,15 +45,12 @@ class _Stub extends http.BaseClient {
   _Stub({
     this.teachersBody = '[]',
     this.meetingsBody = '[]',
-    this.examsBody = '[]',
     this.replies = const <String, _Reply>{},
     this.meetingsGate,
-    this.holdMeetings = false,
   });
 
   final String teachersBody;
   final String meetingsBody;
-  final String examsBody;
 
   /// Exact `METHOD /path` overrides for action responses (create, status,
   /// publish, close, error codes).
@@ -62,7 +59,7 @@ class _Stub extends http.BaseClient {
   /// When [holdMeetings] is true a meetings GET waits for this gate, so a
   /// switch can be observed mid-load.
   final Completer<void>? meetingsGate;
-  bool holdMeetings;
+  bool holdMeetings = false;
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -88,8 +85,6 @@ class _Stub extends http.BaseClient {
       payload = teachersBody;
     } else if (request.method == 'GET' && path.endsWith('/teacher/meetings')) {
       payload = meetingsBody;
-    } else if (request.method == 'GET' && path.endsWith('/teacher/exams')) {
-      payload = examsBody;
     }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
@@ -412,6 +407,8 @@ void main() {
     expect(scheduleBody['title'], 'Trigonometry');
     expect(scheduleBody.values, isNot(contains('admin-1')));
 
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
     await tester.pumpAndSettle();
     final starts = stub.requests
@@ -424,6 +421,8 @@ void main() {
     );
     expect(find.text('live'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-end-m1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('on-behalf-end-m1')));
     await tester.pumpAndSettle();
     final end = stub.requests.lastWhere(
@@ -473,6 +472,8 @@ void main() {
     await pumpOnBehalf(tester, client: stub, acting: _ada);
     final before = stub.callsTo('/teacher/meetings').length;
 
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
     await tester.pumpAndSettle();
 
@@ -496,6 +497,8 @@ void main() {
     );
     final harness = await pumpOnBehalf(tester, client: stub, acting: _ada);
 
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
     await tester.pumpAndSettle();
 

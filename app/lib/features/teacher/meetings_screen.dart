@@ -7,24 +7,23 @@ import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/core/auth/token_refresh_hook.dart';
 import 'package:educonnect/core/permissions/caller_provider.dart';
-import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'roster_screen.dart' show teacherUidProvider;
+import 'meeting_composer.dart';
+
+export 'meeting_composer.dart' show kScheduleDisabledReason;
 
 const String kTeacherMeetingsEmptyBody =
     'No meetings scheduled. Schedule a meeting to start a live class.';
 const String kTeacherMeetingsErrorCopy =
     "We couldn't load this. Check your connection and try again.";
-const String kScheduleDisabledReason =
-    'Enter a meeting title and a class id to schedule a meeting.';
 const String kSchedulePermissionReason =
     "You don't have permission to schedule classes. Ask an admin to enable it.";
 const String kStartClassLabel = 'Start class';
 const String kEndClassLabel = 'End class';
-const int kDefaultMeetingTime = 1800000000000;
 
 /// A meeting row. `roomName` is always server-returned; the client never builds
 /// a join URL from local state.
@@ -37,6 +36,7 @@ class TeacherMeeting {
     required this.roomName,
     required this.joinUrl,
     required this.status,
+    this.teacherId = '',
   });
 
   final String meetingId;
@@ -46,6 +46,10 @@ class TeacherMeeting {
   final String roomName;
   final String joinUrl;
   final String status;
+
+  /// Non-secret owner uid from the metadata projection; the admin on-behalf
+  /// list groups rows by the selected teacher with it (07-01).
+  final String teacherId;
 
   factory TeacherMeeting.fromJson(Map<String, dynamic> json) {
     final scheduled = json['scheduled_time'];
@@ -57,6 +61,7 @@ class TeacherMeeting {
       roomName: (json['jitsi_room_name'] as String?) ?? '',
       joinUrl: (json['join_url'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'scheduled',
+      teacherId: (json['teacher_id'] as String?) ?? '',
     );
   }
 }
@@ -102,11 +107,6 @@ class MeetingsScreen extends ConsumerStatefulWidget {
 }
 
 class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
-  final TextEditingController _title = TextEditingController();
-  final TextEditingController _classId = TextEditingController();
-  final TextEditingController _scheduledTime =
-      TextEditingController(text: '$kDefaultMeetingTime');
-
   final List<TeacherMeeting> _created = <TeacherMeeting>[];
   final Map<String, String> _statusOverrides = <String, String>{};
 
@@ -119,40 +119,9 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
 
   ApiClient get _api => ref.read(apiClientProvider);
 
-  @override
-  void initState() {
-    super.initState();
-    // Listen to the controllers themselves: a text change must rebuild the
-    // enablement even when it arrives without an onChanged callback.
-    _title.addListener(_onTextChanged);
-    _classId.addListener(_onTextChanged);
-  }
-
-  void _onTextChanged() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    _title.removeListener(_onTextChanged);
-    _classId.removeListener(_onTextChanged);
-    _title.dispose();
-    _classId.dispose();
-    _scheduledTime.dispose();
-    super.dispose();
-  }
-
-  bool get _canSchedule =>
-      !_submitting &&
-      _title.text.trim().isNotEmpty &&
-      _classId.text.trim().isNotEmpty;
-
-  Future<void> _schedule() async {
-    final title = _title.text.trim();
-    final classId = _classId.text.trim();
+  Future<void> _schedule(String title, String classId, int scheduled) async {
     if (title.isEmpty || classId.isEmpty) return;
 
-    final scheduled = int.tryParse(_scheduledTime.text.trim()) ?? kDefaultMeetingTime;
     setState(() {
       _submitting = true;
       _actionError = null;
@@ -185,14 +154,14 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
       if (mounted) {
         setState(() {
           _actionError = denied ?? stale ?? kTeacherMeetingsErrorCopy;
-          _retryAction = _schedule;
+          _retryAction = () => _schedule(title, classId, scheduled);
         });
       }
     } on Object {
       if (mounted) {
         setState(() {
           _actionError = kTeacherMeetingsErrorCopy;
-          _retryAction = _schedule;
+          _retryAction = () => _schedule(title, classId, scheduled);
         });
       }
     } finally {
@@ -242,85 +211,16 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
   }
 
   Widget _form(bool allowed) {
-    final hasEmptyField =
-        _title.text.trim().isEmpty || _classId.text.trim().isEmpty;
     return Card(
       color: const Color(0xFFE8F0FE),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextField(
-              key: const Key('meeting-title'),
-              controller: _title,
-              enabled: !_submitting,
-              decoration: const InputDecoration(labelText: 'Meeting title'),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('meeting-class-id'),
-              controller: _classId,
-              enabled: !_submitting,
-              decoration: const InputDecoration(labelText: 'Class id'),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('meeting-scheduled-time'),
-              controller: _scheduledTime,
-              enabled: !_submitting,
-              decoration: const InputDecoration(
-                labelText: 'Scheduled time (epoch millis)',
-              ),
-            ),
-            if (allowed && hasEmptyField)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  kScheduleDisabledReason,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w400,
-                    color: Color(0xFFB3261E),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 16),
-            Semantics(
-              enabled: allowed,
-              label: allowed ? 'Schedule Meeting' : kSchedulePermissionReason,
-              // The reason tooltip is only attached to a blocked control.
-              child: allowed
-                  ? FilledButton(
-                      key: const Key('schedule-meeting'),
-                      onPressed: _canSchedule ? _schedule : null,
-                      child: const Text('Schedule Meeting'),
-                    )
-                  : Tooltip(
-                      message: kSchedulePermissionReason,
-                      child: FilledButton(
-                        key: const Key('schedule-meeting'),
-                        onPressed: null,
-                        child: const Text('Schedule Meeting'),
-                      ),
-                    ),
-            ),
-            if (!allowed)
-              Padding(
-                padding: const EdgeInsets.only(top: AppTheme.spaceSm),
-                child: Text(
-                  kSchedulePermissionReason,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w400,
-                    height: 1.5,
-                  ),
-                ),
-              ),
-          ],
+        child: MeetingComposer(
+          keys: MeetingComposerKeys.teacher(),
+          enabled: allowed,
+          busy: _submitting,
+          disabledReason: kSchedulePermissionReason,
+          onSubmit: _schedule,
         ),
       ),
     );

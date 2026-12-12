@@ -6,11 +6,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api/api_client.dart';
+import '../../core/api/api_providers.dart';
+import '../../core/auth/token_refresh_hook.dart';
 import '../../core/permissions/caller_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/error_banner.dart';
+import '../teacher/meeting_composer.dart';
+import '../teacher/meetings_screen.dart'
+    show TeacherMeeting, kEndClassLabel, kStartClassLabel, statusChipLabel;
 import 'acting_as_provider.dart';
 import 'admin_read_providers.dart';
+import 'on_behalf_providers.dart';
 import 'permissions_screen.dart'
     show kPermissionsEmptyBody, kPermissionsEmptyHeading;
 
@@ -129,6 +136,14 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
   late final OnBehalfDraftGuard _draft;
   late final bool _ownsDraft;
 
+  bool _meetingBusy = false;
+  String? _meetingError;
+  VoidCallback? _meetingRetry;
+  final List<TeacherMeeting> _createdMeetings = <TeacherMeeting>[];
+  final Map<String, String> _meetingStatus = <String, String>{};
+
+  ApiClient get _api => ref.read(apiClientProvider);
+
   @override
   void initState() {
     super.initState();
@@ -144,6 +159,10 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
 
   void _refresh() {
     ref.invalidate(teacherPermissionsProvider);
+    final acting = ref.read(actingAsProvider);
+    if (acting != null) {
+      ref.invalidate(onBehalfMeetingsProvider(acting.uid));
+    }
   }
 
   /// Switching or clearing the teacher discards unsaved form content, so it is
@@ -175,11 +194,138 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
       if (confirmed != true || !mounted) return;
     }
     _draft.clear();
+    setState(() {
+      _createdMeetings.clear();
+      _meetingStatus.clear();
+      _meetingError = null;
+      _meetingRetry = null;
+    });
     final notifier = ref.read(actingAsProvider.notifier);
     if (next == null) {
       notifier.clear();
     } else {
       notifier.select(next);
+    }
+  }
+
+  /// Fixed client copy keyed by status code, never the server message. A 404
+  /// means the target vanished: the selection is cleared and the forms are
+  /// disabled. Anything else keeps the action retryable.
+  void _handleActionError(ApiException error, VoidCallback retry) {
+    if (!mounted) return;
+    if (error.statusCode == 404) {
+      ref.read(actingAsProvider.notifier).clear();
+      setState(() {
+        _meetingError = kOnBehalfTeacherGoneCopy;
+        _meetingRetry = null;
+      });
+      return;
+    }
+    final denied = handlePermissionDenied(ref.invalidate, error);
+    final stale = handleStaleSession(ref.invalidate, error);
+    setState(() {
+      _meetingError = denied ?? stale ?? kOnBehalfActionErrorCopy;
+      _meetingRetry = retry;
+    });
+  }
+
+  Future<void> _scheduleMeeting(
+    String teacherUid,
+    String title,
+    String classId,
+    int scheduled,
+  ) async {
+    setState(() {
+      _meetingBusy = true;
+      _meetingError = null;
+      _meetingRetry = null;
+    });
+    try {
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson('admin/on-behalf/meetings', <String, dynamic>{
+          'class_id': classId,
+          'title': title,
+          'scheduled_time': scheduled,
+          'teacher_id': teacherUid,
+        }),
+      );
+      final created = response is Map
+          ? TeacherMeeting.fromJson(Map<String, dynamic>.from(response))
+          : null;
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() {
+          if (created != null && created.meetingId.isNotEmpty) {
+            _createdMeetings.add(created);
+          }
+        });
+      }
+      ref.invalidate(onBehalfMeetingsProvider(teacherUid));
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfMeetingsProvider(teacherUid));
+      }
+      _handleActionError(
+        error,
+        () => _scheduleMeeting(teacherUid, title, classId, scheduled),
+      );
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _meetingError = kOnBehalfActionErrorCopy;
+          _meetingRetry = () =>
+              _scheduleMeeting(teacherUid, title, classId, scheduled);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _meetingBusy = false);
+    }
+  }
+
+  Future<void> _setMeetingStatus(
+    String teacherUid,
+    TeacherMeeting meeting,
+    String status,
+  ) async {
+    setState(() {
+      _meetingBusy = true;
+      _meetingError = null;
+      _meetingRetry = null;
+    });
+    try {
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.patchJson(
+          'admin/on-behalf/meetings/${meeting.meetingId}/status',
+          <String, dynamic>{'status': status, 'teacher_id': teacherUid},
+        ),
+      );
+      final returned = response is Map ? response['status'] : null;
+      // A response applies only to the teacher it was issued for (A-09).
+      if (mounted && ref.read(actingAsProvider)?.uid == teacherUid) {
+        setState(() {
+          _meetingStatus[meeting.meetingId] =
+              returned is String ? returned : status;
+        });
+      }
+      ref.invalidate(onBehalfMeetingsProvider(teacherUid));
+    } on ApiException catch (error) {
+      if (error.statusCode == 409) {
+        ref.invalidate(onBehalfMeetingsProvider(teacherUid));
+      }
+      _handleActionError(
+        error,
+        () => _setMeetingStatus(teacherUid, meeting, status),
+      );
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _meetingError = kOnBehalfActionErrorCopy;
+          _meetingRetry = () => _setMeetingStatus(teacherUid, meeting, status);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _meetingBusy = false);
     }
   }
 
@@ -255,8 +401,10 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
         selected != null && sorted.any((t) => t.uid == selected.uid)
             ? selected.uid
             : null;
-    final selectedTeacher =
-        selectedValue == null ? null : sorted.firstWhere((t) => t.uid == selectedValue);
+    final selectedTeacher = selectedValue == null
+        ? null
+        : sorted.firstWhere((t) => t.uid == selectedValue);
+    final busy = _meetingBusy;
     return KeyedSubtree(
       // DropdownButtonFormField reads its value once; rekeying on the selection
       // makes an external clear or switch rebuild the field from state.
@@ -281,11 +429,174 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
               ),
             ),
         ],
-        onChanged: (String? uid) {
-          if (uid == null) return;
-          _requestSwitch(sorted.firstWhere((t) => t.uid == uid));
-        },
+        onChanged: busy
+            ? null
+            : (String? uid) {
+                if (uid == null) return;
+                _requestSwitch(sorted.firstWhere((t) => t.uid == uid));
+              },
       ),
+    );
+  }
+
+  Widget _sectionHeading(String title) {
+    return Text(title, style: Theme.of(context).textTheme.headlineSmall);
+  }
+
+  Widget _actionError() {
+    if (_meetingError == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ErrorBanner(message: _meetingError ?? kOnBehalfActionErrorCopy),
+        if (_meetingRetry != null)
+          TextButton(
+            onPressed: _meetingBusy ? null : _meetingRetry,
+            child: const Text('Retry'),
+          ),
+        const SizedBox(height: AppTheme.spaceMd),
+      ],
+    );
+  }
+
+  Widget _meetingCard(TeacherMeeting meeting, String teacherUid, bool enabled) {
+    final status = _meetingStatus[meeting.meetingId] ?? meeting.status;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spaceMd),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    meeting.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Chip(
+                  label: Text(statusChipLabel(status)),
+                  backgroundColor: AppTheme.container,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTheme.spaceSm),
+            Row(
+              children: <Widget>[
+                // Never permission-gated: the admin acts for the teacher (A-06).
+                FilledButton(
+                  key: Key('on-behalf-start-${meeting.meetingId}'),
+                  onPressed: enabled && !_meetingBusy
+                      ? () => _setMeetingStatus(teacherUid, meeting, 'ongoing')
+                      : null,
+                  child: const Text(kStartClassLabel),
+                ),
+                const SizedBox(width: AppTheme.spaceSm),
+                TextButton(
+                  key: Key('on-behalf-end-${meeting.meetingId}'),
+                  onPressed: enabled && !_meetingBusy
+                      ? () => _setMeetingStatus(teacherUid, meeting, 'ended')
+                      : null,
+                  child: const Text(kEndClassLabel),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _meetingsSection(TeacherPermission? acting, bool enabled) {
+    final uid = acting?.uid ?? '';
+    final asyncMeetings = ref.watch(onBehalfMeetingsProvider(uid));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        _sectionHeading('Meetings'),
+        const SizedBox(height: AppTheme.spaceMd),
+        if (acting == null)
+          Text(
+            kOnBehalfNoTeacherReason,
+            style: Theme.of(context).textTheme.bodyMedium,
+          )
+        else ...<Widget>[
+          Card(
+            color: AppTheme.container,
+            child: Padding(
+              padding: const EdgeInsets.all(AppTheme.spaceMd),
+              child: MeetingComposer(
+                // A new teacher means a new form: the keyed composer drops the
+                // previous teacher's text instead of leaking it across (A-09).
+                key: ValueKey<String>('on-behalf-meeting-composer-$uid'),
+                keys: MeetingComposerKeys.onBehalf(),
+                enabled: enabled,
+                busy: _meetingBusy,
+                disabledReason: kOnBehalfNoTeacherReason,
+                onContentChanged: _draft.setMeeting,
+                onSubmit: (String title, String classId, int scheduled) =>
+                    _scheduleMeeting(uid, title, classId, scheduled),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppTheme.spaceMd),
+          asyncMeetings.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(AppTheme.spaceMd),
+              child: Center(
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+            ),
+            error: (_, __) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const ErrorBanner(message: kAdminLoadErrorCopy),
+                TextButton(
+                  onPressed: () =>
+                      ref.invalidate(onBehalfMeetingsProvider(uid)),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+            data: (stored) {
+              final meetings = <TeacherMeeting>[
+                ..._createdMeetings.where((m) => m.teacherId == uid),
+                ...stored,
+              ];
+              if (meetings.isEmpty) {
+                return Text(
+                  kOnBehalfMeetingsEmptyBody,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (var i = 0; i < meetings.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(height: AppTheme.spaceMd),
+                    _meetingCard(meetings[i], uid, enabled),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ],
     );
   }
 
@@ -298,7 +609,7 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(title, style: Theme.of(context).textTheme.headlineSmall),
+        _sectionHeading(title),
         const SizedBox(height: AppTheme.spaceMd),
         if (!enabled)
           Text(
@@ -349,11 +660,10 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
                 children: <Widget>[
                   _pickerCard(asyncTeachers),
                   const SizedBox(height: AppTheme.spaceLg),
-                  _section(
-                    title: 'Meetings',
-                    enabled: enabled,
-                    child: const SizedBox.shrink(),
-                  ),
+                  // Outside the per-section branches: a 404 that clears the
+                  // selection must still explain itself.
+                  _actionError(),
+                  _meetingsSection(acting, enabled),
                   const SizedBox(height: AppTheme.spaceLg),
                   _section(
                     title: 'Exams',
