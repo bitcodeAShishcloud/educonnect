@@ -497,31 +497,33 @@ final rows  = await api.getJson('teacher/exams/$examId/submissions');
 | A5 | `closed_by` is optional; if stored it records the actor, while `teacher_id` remains the ownership field | Open Questions | A strict reading of "never silently attribute to the admin" might prefer omitting it |
 | A6 | Audit filters need not include `on_behalf_of` in this phase | Standard Stack / Open Questions | Admins cannot filter by target teacher; display still works |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All five questions below are RESOLVED for Phase 7 planning (revision 2026-12-12); the plan set implements each resolution and 07-CONTEXT.md records the same decisions.
 
 1. **Audit teacher self-actions too?**
    - What we know: Phase 6 audited privileged admin mutations; BHLF-04 requires on-behalf entries.
    - What's unclear: whether the same service path should write `on_behalf_of: null` entries for teacher self-service.
-   - Recommendation: audit only when `ctx.actorRole === 'admin'` in Phase 7 (tight scope, fewer writes); the helper already accepts a null attribution if the planner later widens it.
+   - **RESOLVED:** audit only when `ctx.actorRole === 'admin'` in Phase 7 (tight scope, fewer writes); the helper already accepts a null attribution if a later phase widens it.
 
 2. **Close semantics vs. in-progress attempts**
    - What we know: `closed` breaks `saveDraft`/`submitExam` today; Phase 8 owns continuity.
    - What's unclear: whether Phase 7 should block in-window close or accept `closed` in the student path now.
-   - Recommendation: block in-window close with 409 `EXAM_WINDOW_ACTIVE` in Phase 7; Phase 8 relaxes it with attempt continuity. Document the restriction in the UI copy.
+   - **RESOLVED:** block in-window close with 409 `EXAM_WINDOW_ACTIVE` in Phase 7 (07-02); Phase 8 relaxes it with attempt continuity. The restriction is documented in the UI copy.
 
 3. **`closed_by` field**
    - What we know: `closed_at` is needed; `teacher_id` stays the owner.
    - What's unclear: whether storing the admin uid as `closed_by` reads as attributing ownership to the admin.
-   - Recommendation: store `closed_at` only, and rely on the audit entry for actor/target; add `closed_by` later only if a screen needs it.
+   - **RESOLVED:** store `closed_at` only (07-02), and rely on the audit entry for actor/target; add `closed_by` later only if a screen needs it.
 
 4. **Reuse vs. new admin screens**
    - What we know: teacher screens gate on flags and some direct reads are rules-denied for admins.
    - What's unclear: how much of the meeting/exam form can be shared without destabilizing the 166-test Flutter suite.
-   - Recommendation: new admin screens that reuse exported models (`TeacherMeeting`, `TeacherExamMetadata`, `ResultsScreen`) and Material widgets; extract shared form widgets only if duplication proves painful.
+   - **RESOLVED:** new admin screens plus shared composer widgets (`MeetingComposer`, `ExamComposer`) reused by the teacher screens, which must keep their exact keys (07-04).
 
 5. **`on_behalf_of` audit filter**
    - What we know: filtering needs `AUDIT_FILTER_SHAPES`, a composite index and the index-coverage test.
-   - Recommendation: defer; display-only satisfies BHLF-04.
+   - **RESOLVED:** defer the filter; display-only satisfies BHLF-04 (07-03).
 
 ## Environment Availability
 
