@@ -481,7 +481,13 @@ test('one suite proves all four desktop kinds share the field whitelist and exac
       notifier
     );
     const meetingId = Object.keys(fake.store.meetings)[0];
-    await setStatus(meetingId, 'ongoing', notifier);
+    await setStatus(meetingId, 'ongoing', notifier, {
+      actorUid: 'teacher-1',
+      actorRole: 'teacher',
+      actorEmail: null,
+      teacherUid: 'teacher-1',
+      override: false,
+    });
 
     await fake.db.collection('exams').doc('exam-1').set({
       exam_id: 'exam-1',

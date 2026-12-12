@@ -580,6 +580,24 @@ function createAdminRouter() {
     }
   });
 
+  // PATCH /api/admin/on-behalf/meetings/:meetingId/status — start or end a
+  // meeting for the selected teacher. Attribution is derived from the meeting's
+  // stored owner; a mismatched selection is 409 TARGET_MISMATCH.
+  router.patch('/on-behalf/meetings/:meetingId/status', async (req, res, next) => {
+    try {
+      const ctx = await resolveActionContext(req, req.body?.teacher_id);
+      const result = await setStatus(
+        req.params.meetingId,
+        req.body?.status,
+        undefined,
+        ctx
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }
 

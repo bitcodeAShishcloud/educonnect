@@ -261,11 +261,20 @@ test('createMeeting calls the injected notifier after commit with room name and 
   __setNotifierProvider(fakeNotifier);
 
   try {
-    const meeting = await createMeeting(ownerUid, {
-      class_id: ownerClassId,
-      title: 'Notify Meeting',
-      scheduled_time: Date.now(),
-    });
+    const meeting = await createMeeting(
+      {
+        actorUid: ownerUid,
+        actorRole: 'teacher',
+        actorEmail: null,
+        teacherUid: ownerUid,
+        override: false,
+      },
+      {
+        class_id: ownerClassId,
+        title: 'Notify Meeting',
+        scheduled_time: Date.now(),
+      }
+    );
     assert.equal(calls.length, 1);
     assert.equal(calls[0].classId, ownerClassId);
     assert.equal(calls[0].payload.kind, 'meeting-created');
@@ -288,30 +297,38 @@ test('setStatus calls the injected notifier after commit and never on invalid st
   };
   __setNotifierProvider(fakeNotifier);
 
+  const ctx = {
+    actorUid: teacher.uid,
+    actorRole: 'teacher',
+    actorEmail: null,
+    teacherUid: teacher.uid,
+    override: false,
+  };
   try {
-    for (const status of LOCKED_STATUSES) {
-      const result = await setStatus(MEETING_ID, status, undefined, {
-        uid: teacher.uid,
-        role: 'teacher',
-      });
+    // The seeded meeting starts 'scheduled': a repeat of that value is a
+    // no-op claim (no push), so exercise the two real transitions.
+    const transitions = ['ongoing', 'ended'];
+    for (const status of transitions) {
+      const result = await setStatus(MEETING_ID, status, undefined, ctx);
       assert.deepEqual(result, { meeting_id: MEETING_ID, status });
     }
-    assert.equal(calls.length, LOCKED_STATUSES.length);
+    assert.equal(calls.length, transitions.length);
     for (const call of calls) {
       assert.equal(call.classId, CLASS_ID);
       assert.equal(call.payload.roomName, ROOM);
       assert.equal(call.payload.joinUrl, JOIN_URL);
     }
 
+    // A repeated transition is claimed once: 200, no second push (A-04).
+    const repeat = await setStatus(MEETING_ID, 'ended', undefined, ctx);
+    assert.deepEqual(repeat, { meeting_id: MEETING_ID, status: 'ended' });
+    assert.equal(calls.length, transitions.length, 'a repeat must not notify');
+
     await assert.rejects(
-      () =>
-        setStatus(MEETING_ID, 'cancelled', undefined, {
-          uid: teacher.uid,
-          role: 'teacher',
-        }),
+      () => setStatus(MEETING_ID, 'cancelled', undefined, ctx),
       (err) => err.code === 'INVALID_STATUS' && err.status === 422
     );
-    assert.equal(calls.length, LOCKED_STATUSES.length, 'invalid status must not notify');
+    assert.equal(calls.length, transitions.length, 'invalid status must not notify');
   } finally {
     __resetProviders();
   }

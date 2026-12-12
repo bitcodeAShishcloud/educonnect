@@ -17,10 +17,12 @@ const {
   __resetTargetProfileReader,
 } = require('../src/middleware');
 const { createAdminRouter } = require('../src/routes/adminRoutes');
+const { createTeacherRouter } = require('../src/routes/teacherRoutes');
 const {
   __setFirestoreProvider,
   __setNotifierProvider,
   __resetProviders,
+  projectMeetingMetadata,
 } = require('../src/services/meetingService');
 
 // --- fake Firestore with the retry hook (same seam as adminRoutes.test.js) ---
@@ -79,6 +81,13 @@ function fakeFirestore(initial = {}) {
           if (name === 'audit_logs') return docRef(name, `audit-${++auditCounter}`);
           return docRef(name, id);
         },
+        async get() {
+          const docs = Object.entries(store[name] || {}).map(([id, data]) => ({
+            id,
+            data: () => ({ ...data }),
+          }));
+          return { docs };
+        },
       };
     },
     async runTransaction(updateFunction) {
@@ -130,11 +139,14 @@ function profiles() {
 }
 
 async function withHarness(fake, seedProfiles, fn) {
+  const notifications = [];
   __setFirestoreProvider(() => fake);
-  __setNotifierProvider(async () => {});
+  __setNotifierProvider(async (classId, payload) => {
+    notifications.push({ classId, payload });
+  });
   __setTargetProfileReader(async (uid) => seedProfiles[uid] ?? null);
   try {
-    return await fn();
+    return await fn({ notifications });
   } finally {
     __resetProviders();
     __resetTargetProfileReader();
@@ -170,6 +182,7 @@ function makeApp() {
     return next();
   });
   app.use('/admin', requireRole(['admin']), createAdminRouter());
+  app.use('/teacher', requireRole(['teacher', 'admin']), createTeacherRouter());
   app.use(errorHandler);
   return app;
 }
@@ -410,6 +423,136 @@ test('a forced transaction retry still commits exactly one audit entry', async (
       assert.equal(res.status, 200);
       assert.equal(Object.keys(fake.store.meetings).length, 1);
       assert.equal(Object.keys(fake.store.audit_logs).length, 1);
+    });
+  });
+});
+
+// --- Task 2: on-behalf meeting status ---------------------------------------
+
+function seededMeeting(status = 'scheduled', teacherId = 'teacher-1') {
+  return {
+    ...seededState(),
+    meetings: {
+      'meeting-1': {
+        meeting_id: 'meeting-1',
+        class_id: 'class-1',
+        teacher_id: teacherId,
+        title: 'Live class',
+        scheduled_time: Date.now(),
+        jitsi_room_name: `ec-${'a'.repeat(24)}`,
+        status,
+      },
+      'meeting-2': {
+        meeting_id: 'meeting-2',
+        class_id: 'class-2',
+        teacher_id: 'teacher-2',
+        title: 'Other class',
+        scheduled_time: Date.now(),
+        jitsi_room_name: `ec-${'c'.repeat(24)}`,
+        status: 'scheduled',
+      },
+    },
+  };
+}
+
+test('admin status change is attributed to the subject and claimed once', async () => {
+  const fake = fakeFirestore(seededMeeting());
+  await withHarness(fake, profiles(), async ({ notifications }) => {
+    await withServer(async (base) => {
+      const body = { teacher_id: 'teacher-1', status: 'ongoing' };
+      const first = await request(
+        base, 'PATCH', '/admin/on-behalf/meetings/meeting-1/status', 'admin-token', body
+      );
+      assert.equal(first.status, 200);
+      assert.deepEqual(await first.json(), { meeting_id: 'meeting-1', status: 'ongoing' });
+      assert.equal(fake.store.meetings['meeting-1'].status, 'ongoing');
+      assert.equal(notifications.length, 1);
+
+      const audits = Object.values(fake.store.audit_logs);
+      assert.equal(audits.length, 1);
+      const entry = audits[0];
+      assert.equal(entry.actor_uid, 'admin-1');
+      assert.equal(entry.on_behalf_of, 'teacher-1');
+      assert.equal(entry.action, 'meeting.status');
+      assert.deepEqual(Object.keys(entry.summary), ['status']);
+      assert.equal(entry.summary.status, 'ongoing');
+
+      // A repeat transition is idempotent: 200, no second audit row, no push.
+      const second = await request(
+        base, 'PATCH', '/admin/on-behalf/meetings/meeting-1/status', 'admin-token', body
+      );
+      assert.equal(second.status, 200);
+      assert.deepEqual(await second.json(), { meeting_id: 'meeting-1', status: 'ongoing' });
+      assert.equal(Object.keys(fake.store.audit_logs).length, 1);
+      assert.equal(notifications.length, 1);
+    });
+  });
+});
+
+test('admin status change with a mismatched teacher is 409 and writes nothing', async () => {
+  const fake = fakeFirestore(seededMeeting());
+  await withHarness(fake, profiles(), async ({ notifications }) => {
+    await withServer(async (base) => {
+      const res = await request(
+        base,
+        'PATCH',
+        '/admin/on-behalf/meetings/meeting-1/status',
+        'admin-token',
+        { teacher_id: 'teacher-2', status: 'ended' }
+      );
+      assert.equal(res.status, 409);
+      assert.equal((await res.json()).error.code, 'TARGET_MISMATCH');
+      assert.equal(fake.store.meetings['meeting-1'].status, 'scheduled');
+      assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+      assert.equal(notifications.length, 0);
+    });
+  });
+});
+
+test('a teacher still cannot change another teacher\'s meeting and writes no audit', async () => {
+  const fake = fakeFirestore(seededMeeting());
+  await withHarness(fake, profiles(), async ({ notifications }) => {
+    await withServer(async (base) => {
+      // 'ended' skips the scheduleClasses gate so the ownership check itself
+      // is what rejects the request.
+      const res = await request(
+        base, 'PATCH', '/teacher/meetings/meeting-2/status', 'teacher-token', { status: 'ended' }
+      );
+      assert.equal(res.status, 403);
+      assert.equal(fake.store.meetings['meeting-2'].status, 'scheduled');
+      assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+      assert.equal(notifications.length, 0);
+    });
+  });
+});
+
+test('meeting metadata projects teacher_id and never the room name', () => {
+  const projected = projectMeetingMetadata({
+    meeting_id: 'm1',
+    class_id: 'c1',
+    teacher_id: 't1',
+    title: 'x',
+    scheduled_time: Date.now(),
+    status: 'scheduled',
+    jitsi_room_name: `ec-${'a'.repeat(24)}`,
+  });
+  assert.equal(projected.teacher_id, 't1');
+  assert.ok(!Object.prototype.hasOwnProperty.call(projected, 'jitsi_room_name'));
+});
+
+test('an admin mutation on /teacher is 422 without a target while the read stays 200', async () => {
+  const fake = fakeFirestore(seededMeeting());
+  await withHarness(fake, profiles(), async () => {
+    await withServer(async (base) => {
+      const patch = await request(
+        base, 'PATCH', '/teacher/meetings/meeting-1/status', 'admin-token', { status: 'ended' }
+      );
+      assert.equal(patch.status, 422);
+      assert.equal((await patch.json()).error.code, 'INVALID_TEACHER_ID');
+
+      const read = await request(base, 'GET', '/teacher/meetings', 'admin-token');
+      assert.equal(read.status, 200);
+      assert.equal(Array.isArray(await read.json()), true);
     });
   });
 });

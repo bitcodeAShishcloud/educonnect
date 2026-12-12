@@ -158,6 +158,7 @@ test('GET /api/student/meetings returns room-free metadata for an enrolled stude
       {
         meeting_id: 'm1',
         class_id: 'c1',
+        teacher_id: 'teacher-1',
         title: 'Algebra',
         scheduled_time: 1_700_000_000_000,
         status: 'scheduled',

@@ -77,6 +77,7 @@ const SUMMARY_KEYS = Object.freeze({
   [AUDIT_ACTIONS.CLASS_DELETE]: Object.freeze(['class_id']),
   [AUDIT_ACTIONS.PRODUCT_ASSIGN]: Object.freeze(['product']),
   [AUDIT_ACTIONS.MEETING_CREATE]: Object.freeze(['class_id']),
+  [AUDIT_ACTIONS.MEETING_STATUS]: Object.freeze(['status']),
 });
 
 function auditError(code, message) {

@@ -212,11 +212,13 @@ async function getJoinInfo(uid, meetingId, role) {
 
 // Metadata-only projection for list routes. Built field by field: the room
 // secret and join URL are bearer capabilities released ONLY by getJoinInfo,
-// never by a collection listing (CR-02, WR-03).
+// never by a collection listing (CR-02, WR-03). teacher_id is non-secret and
+// lets the admin on-behalf list filter by the selected teacher (Pitfall 9).
 function projectMeetingMetadata(meeting) {
   return {
     meeting_id: meeting.meeting_id,
     class_id: meeting.class_id,
+    teacher_id: meeting.teacher_id,
     title: meeting.title,
     scheduled_time: toMillis(meeting.scheduled_time),
     status: meeting.status,
@@ -271,12 +273,14 @@ async function listStudentMeetings(uid) {
   return rows.sort((a, b) => a.title.localeCompare(b.title));
 }
 
-// Status transitions are restricted to the three locked values. The write
-// commits first; only then is the notifier called (never inside a transaction),
-// so a Firestore retry cannot double-send (T-02-12). `actor` is optional and,
-// when supplied from req.user, enforces that a teacher may only change a
-// meeting they own while an admin may change any meeting.
-async function setStatus(meetingId, status, notifierOverride, actor) {
+// Status transitions are restricted to the three locked values. `ctx` is the
+// action context: for a teacher self-context the ownership 403 is unchanged;
+// for an admin on-behalf context the selected teacher must be the meeting's
+// stored owner (409 TARGET_MISMATCH) and the audit attribution comes from the
+// SUBJECT document, never the request body. The transition is claimed inside
+// one transaction so a retry or a repeat cannot duplicate the audit row, and
+// the notifier runs after commit only for the claim winner (A-04, T-07-04).
+async function setStatus(meetingId, status, notifierOverride, ctx) {
   if (!LOCKED_STATUSES.includes(status)) {
     throw new ApiError(
       'INVALID_STATUS',
@@ -284,33 +288,83 @@ async function setStatus(meetingId, status, notifierOverride, actor) {
       `invalid status '${status}'; allowed statuses: ${LOCKED_STATUSES.join(', ')}`
     );
   }
-
-  const db = firestoreProvider();
-  const ref = db.collection('meetings').doc(meetingId);
-  const snap = await ref.get();
-  if (!snap.exists) {
-    throw new ApiError('NOT_FOUND', 404, 'meeting not found');
-  }
-  const meeting = snap.data();
   if (
-    actor &&
-    actor.role !== 'admin' &&
-    actor.uid !== meeting.teacher_id
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
   ) {
-    throw new ApiError('FORBIDDEN', 403, 'only the class teacher may change meeting status');
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
   }
 
-  await ref.update({ status });
+  const firestore = firestoreProvider();
+  const ref = firestore.collection('meetings').doc(meetingId);
 
-  const notify = notifierOverride || resolveNotifier();
-  await notify(meeting.class_id, {
-    kind: 'meeting-status',
-    classId: meeting.class_id,
-    meetingId,
-    status,
-    roomName: meeting.jitsi_room_name,
-    joinUrl: buildJoinUrl(meeting.jitsi_room_name),
+  const claim = await firestore.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'meeting not found');
+    }
+    const meeting = snap.data() ?? {};
+
+    if (ctx.override) {
+      // The picker is a hint; the subject's stored owner is the truth.
+      if (ctx.teacherUid !== meeting.teacher_id) {
+        throw new ApiError(
+          'TARGET_MISMATCH',
+          409,
+          'the selected teacher does not own this meeting'
+        );
+      }
+    } else if (ctx.teacherUid !== meeting.teacher_id) {
+      throw new ApiError(
+        'FORBIDDEN',
+        403,
+        'only the class teacher may change meeting status'
+      );
+    }
+
+    if (meeting.status === status) {
+      // Repeat transition: same 200 shape, no write, no audit, no push.
+      return {
+        claimed: false,
+        classId: meeting.class_id,
+        roomName: meeting.jitsi_room_name,
+      };
+    }
+
+    transaction.update(ref, { status });
+
+    if (ctx.actorRole === 'admin') {
+      recordWithin(
+        transaction,
+        firestore,
+        buildEntry({
+          actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+          action: AUDIT_ACTIONS.MEETING_STATUS,
+          targetType: 'meeting',
+          targetId: meetingId,
+          summary: { status },
+          outcome: 'success',
+          onBehalfOf: meeting.teacher_id,
+        })
+      );
+    }
+
+    return { claimed: true, classId: meeting.class_id, roomName: meeting.jitsi_room_name };
   });
+
+  if (claim.claimed) {
+    const notify = notifierOverride || resolveNotifier();
+    await notify(claim.classId, {
+      kind: 'meeting-status',
+      classId: claim.classId,
+      meetingId,
+      status,
+      roomName: claim.roomName,
+      joinUrl: buildJoinUrl(claim.roomName),
+    });
+  }
 
   return { meeting_id: meetingId, status };
 }

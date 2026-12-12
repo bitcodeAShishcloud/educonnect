@@ -47,8 +47,9 @@ function createTeacherRouter() {
   });
 
   // PATCH /api/teacher/meetings/:meetingId/status — only the locked statuses
-  // are accepted. Ownership/role is checked in the service with req.user;
-  // the status value itself always comes from the server-side whitelist.
+  // are accepted. The self-context keeps teacher behavior unchanged; an admin
+  // mutation without an on-behalf target is deliberately 422 INVALID_TEACHER_ID
+  // (the admin surface is /admin/on-behalf) while admin reads stay unchanged.
   // Starting (ongoing) is gated by scheduleClasses; ending is never gated so a
   // revoked teacher can always end a live class.
   router.patch(
@@ -60,7 +61,8 @@ function createTeacherRouter() {
     async (req, res, next) => {
       try {
         const status = req.body?.status;
-        const result = await setStatus(req.params.meetingId, status, undefined, req.user);
+        const ctx = await resolveActionContext(req, null);
+        const result = await setStatus(req.params.meetingId, status, undefined, ctx);
         res.status(200).json(result);
       } catch (err) {
         next(err);
