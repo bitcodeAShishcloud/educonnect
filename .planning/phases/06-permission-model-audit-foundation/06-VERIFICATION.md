@@ -1,8 +1,8 @@
 ---
 phase: 06-permission-model-audit-foundation
-verified: 2026-12-12T04:31:08Z
-status: human_needed
-score: 30/33 must-haves verified
+verified: 2026-12-12T04:49:22Z
+status: passed
+score: 33/33 must-haves verified
 covered_files:
   - ".planning/phases/06-permission-model-audit-foundation/06-01-PLAN.md"
   - ".planning/phases/06-permission-model-audit-foundation/06-01-SUMMARY.md"
@@ -52,47 +52,43 @@ covered_files:
   - "scripts/rules-harness/package.json"
   - "scripts/test-firestore-rules.adversarial.test.js"
   - "scripts/test-firestore-rules.test.js"
-covered_digest: "v4:sha256:89b42b8cdaf1b2358af6034207e3b8607c83883cc6ded6a2e99ba8ced4ca1b39"
-behavior_unverified: 3
+covered_digest: "v4:sha256:3902a1b325e543ca6851934e75770bfad2f9e7702eb0cca35b9b639877157a6a"
+behavior_unverified: 0
 overrides_applied: 0
-behavior_unverified_items:
-  - truth: "Long teacher name/email ellipsize to one line with the full value in the confirmation dialog and the Semantics label (UI-SPEC backstop)."
-    test: "Render PermissionsScreen with a teacher whose name and email exceed the row width on a phone-width surface."
-    expected: "Name and email each occupy one line with an ellipsis, the confirmation dialog shows the untruncated name, and the row's Semantics label carries the full name and email."
-    why_human: "The ellipsis and Semantics wiring exist in code, but no widget or held-out visual test asserts the overflow behavior; presence plus wiring is not behavioral evidence (insufficient_spec, verification: backstop)."
-  - truth: "Long actor/target audit values ellipsize per cell with the full value in tooltip/semantics (UI-SPEC backstop)."
-    test: "Render the audit log at both widths with an entry whose actor and target are longer than their cells."
-    expected: "Each cell is one ellipsized line, a tooltip exposes the full value, and the composed entry Semantics label contains the full value."
-    why_human: "No test asserts per-cell ellipsis or the tooltip; only the summary wrapping row is asserted (it must NOT ellipsize). Backstop row with insufficient evidence."
-  - truth: "The Overview tile subtitle ellipsizes to one line; the full description lives on the pushed screen (UI-SPEC backstop)."
-    test: "Render the Overview admin-tools section at a narrow width with the longest subtitle."
-    expected: "The tile subtitle is one line with an ellipsis and the pushed screen shows the full description."
-    why_human: "maxLines/overflow are set in AdminToolTile, but the widget test only asserts tile keys and navigation, never the overflow; backstop row with insufficient evidence."
-human_verification:
-  - test: "End-of-phase visual UAT on a running app: open Teacher permissions and Audit log at <600dp and >=600dp, check the three backstop rows (long teacher name/email, long audit actor/target values, Overview tile subtitle) and the 600dp breakpoints."
-    expected: "Layouts switch between stacked and inline/table as specified, all long values ellipsize to one line with the full value available in tooltip/semantics/dialog, and no visual clipping occurs."
-    why_human: "Visual rendering and overflow behavior cannot be asserted by the grep/widget suite in this environment; assigned to end-of-phase UAT (human_verify_mode: end-of-phase)."
-  - test: "Blocked-teacher end-of-phase UAT: sign in as a teacher without scheduleClasses/createExams, confirm the reason line, tooltip and Semantics state, then replay the request with curl and confirm the typed 403."
-    expected: "Schedule Meeting, Start class, Create Exam and Publish Exam are disabled with the accessible reason; End class stays enabled; the replayed request returns 403 PERMISSION_REQUIRED."
-    why_human: "Requires a running app against the emulator with seeded roles; the widget tests and the emulator API test already prove each half, but the joint UX needs an operator."
-  - test: "Deploy the audit TTL policy: gcloud firestore fields ttls update expire_at --collection-group=audit_logs --enable-ttl (and firebase deploy --only firestore:rules,firestore:indexes)."
-    expected: "The TTL policy is active on audit_logs.expire_at and expired entries are deleted asynchronously within about 24 hours; entries remain queryable until deleted."
-    why_human: "No gcloud binary, Blaze project or real credentials exist in this environment; deploy-time operator step documented in docs/BUILD.md §9."
-  - test: "Live Firebase credentials E2E: real project sign-in, permission grant/revoke propagation and push delivery."
-    expected: "A grant or revoke takes effect on the next privileged request and a stale token recovers with one refresh."
-    why_human: "Only the demo-educonnect emulator is available here; real credentials are operator-supplied."
+re_verification:
+  previous_status: human_needed
+  previous_score: 30/33
+  gaps_closed:
+    - "Long teacher name/email ellipsize to one line with the full value in the confirmation dialog and the Semantics label (UI-SPEC backstop)."
+    - "Long actor/target audit values ellipsize per cell with the full value in tooltip/semantics (UI-SPEC backstop)."
+    - "The Overview tile subtitle ellipsizes to one line; the full description lives on the pushed screen (UI-SPEC backstop)."
+  gaps_remaining: []
+  regressions: []
+deferred:
+  - truth: "Visual breakpoint UAT: Teacher permissions and Audit log layouts at <600dp and >=600dp on a running app."
+    addressed_in: "End-of-phase operator UAT"
+    evidence: "Widget tests assert the phone-width and 400/1100dp overflow behavior; actual visual rendering, hit regions and the 600dp switch still need human eyes on a running app. Same operator-UAT class as Phases 1-5."
+  - truth: "Blocked-teacher device replay: reason line, tooltip and Semantics on a device, then the replayed request as a typed 403."
+    addressed_in: "End-of-phase operator UAT"
+    evidence: "Each half is automated: widget tests prove the disabled affordances and the emulator integration suite proves 403 PERMISSION_REQUIRED then 200 after a grant. The joint sign-in UX needs an operator with seeded roles."
+  - truth: "Audit TTL policy and rules/index deployment: gcloud firestore fields ttls update expire_at --collection-group=audit_logs --enable-ttl plus firebase deploy --only firestore:rules,firestore:indexes."
+    addressed_in: "End-of-phase operator UAT"
+    evidence: "No gcloud binary, Blaze project or real credentials exist in this environment; the exact commands are documented in docs/BUILD.md §9 and expire_at is written and asserted at 180 days by auditService.test.js."
+  - truth: "Live Firebase credentials E2E: real project sign-in, grant/revoke propagation and push delivery."
+    addressed_in: "End-of-phase operator UAT"
+    evidence: "Only the demo-educonnect emulator is available here; real credentials are operator-supplied. Grant/revoke propagation and stale-token recovery are emulator-proven."
 ---
 
 # Phase 6: Permission Model & Audit Foundation Verification Report
 
 **Phase Goal:** Admins can grant or revoke each teacher's scheduling and exam permissions, and every privileged action is recorded in a tamper-resistant audit log.
-**Verified:** 2026-12-12T04:31:08Z
-**Status:** human_needed
-**Re-verification:** No — initial verification (no prior `06-VERIFICATION.md` existed)
+**Verified:** 2026-12-12T04:49:22Z
+**Status:** passed
+**Re-verification:** Yes — after gap closure (the three UI-SPEC backstop truths were abstained in the prior `human_needed` report; commit `d149d7c` adds the missing named widget tests)
 
 ## Goal Achievement
 
-The phase goal is observably achieved in the codebase. The permission model is Firestore-sourced and enforced on every privileged request, the last admin cannot be removed through either API path, and the audit log is server-only, schema-fixed, summary-whitelisted and expiry-stamped. All six automated suites re-ran green in this session (Functions 129/129, Flutter 162/162, `flutter analyze` clean, structural rules 14/14, adversarial emulator rules 33/33, and both Phase 6 emulator integration suites 4/4 and 6/6). The only open items are the three UI-SPEC backstop rows, which have no explicit behavioral evidence, plus the operator UAT/deploy handoffs that no local toolchain can execute.
+The phase goal is observably achieved in the codebase. The permission model is Firestore-sourced and enforced on every privileged request, the last admin cannot be removed through either API path, and the audit log is server-only, schema-fixed, summary-whitelisted and expiry-stamped. The three UI-SPEC backstop rows that were abstained as `insufficient_spec` in the prior report are now explicitly asserted by named widget tests in `d149d7c`, and all four re-run suites are green in this session (Functions 129/129, Flutter `analyze` clean, Flutter 166/166, structural rules 14/14). The remaining items are operator UAT/deploy handoffs that no local toolchain can execute, recorded under `deferred:` and not blocking the phase goal.
 
 ### Observable Truths
 
@@ -102,7 +98,7 @@ The phase goal is observably achieved in the codebase. The permission model is F
 | 2 | [SC2] A teacher without a permission sees the affected actions disabled with an accessible label, and the server rejects the action with a typed 403 even when the client is bypassed | ✓ VERIFIED | `requirePermission` (`middleware.js:113-125`) returns 403 `PERMISSION_REQUIRED`; widget tests assert disabled `onPressed`, visible reason, tooltip and `Semantics(enabled:false)`; emulator suite proves 403-then-200 after a grant and the demoted-admin 401. |
 | 3 | [SC3] Every privileged admin action writes an audit entry carrying actor, action, target, summary, outcome and a server timestamp | ✓ VERIFIED | All seven v1.0 admin mutations, permission PATCH, role change, and delete run through `runAuditedTransaction`/`recordWithin`; `admin-audit.test.js` enumerates each route and asserts one entry per success, zero per rejection; retry hook still yields exactly one. |
 | 4 | [SC4] Admin can browse the audit log with pagination and filters by actor, action, target and date | ✓ VERIFIED | `listAudit` validates and composes only `AUDIT_FILTER_SHAPES`; cursor is base64url `millis:docId` over `created_at desc`; `audit-query.test.js` covers all three 422 codes and tied-timestamp pagination; `audit_log_screen.dart` stages/applies filters and paginates. |
-| 5 | [SC5] Audit entries are server-written only, client-immutable, free of secrets and answer keys, and carry an expiry at 180 days | ✓ Verified | `firestore.rules:104-106` `allow read, write: if false`; adversarial emulator run proves admin/teacher/student/unauthenticated all fail read/create/update/delete (33/33); `assertSafeSummary` allow-list; `expire_at` = now + 180 days asserted by `auditService.test.js`. TTL deletion itself is operator config (A-01). |
+| 5 | [SC5] Audit entries are server-written only, client-immutable, free of secrets and answer keys, and carry an expiry at 180 days | ✓ VERIFIED | `firestore.rules:104-106` `allow read, write: if false`; adversarial emulator run proves admin/teacher/student/unauthenticated all fail read/create/update/delete (33/33); `assertSafeSummary` allow-list; `expire_at` = now + 180 days asserted by `auditService.test.js`. TTL deletion itself is operator config (deferred). |
 | 6 | [06-01] A literal true in `users/{uid}.permissions.<key>` is the only allow; an absent map, absent key, false or any non-boolean value denies | ✓ VERIFIED | `middleware.js:119-125` (`=== true`); `sanitizePermissions` normalizes non-objects to `{}`; `authorize.test.js` covers false/absent/`'true'`. |
 | 7 | [06-01] `authorizePrivileged` re-reads `users/{uid}` on every privileged request, attaches `{uid, role, email, permissions}` and returns 401 TOKEN_STALE when the document role differs from the token role | ✓ VERIFIED | `middleware.js:90-111`; reader is per-request (`defaultCallerProfileReader` → `getDocument`); no module-scope profile cache (`authorize.test.js` "re-reads the profile on every request"); emulator test demotes the document and gets 401 TOKEN_STALE. |
 | 8 | [06-01] `requirePermission` returns a typed 403 PERMISSION_REQUIRED for a teacher without the flag and admits admins | ✓ VERIFIED | `middleware.js:119-124`; tests admit an admin without any flag and deny false/absent/non-boolean. |
@@ -128,40 +124,52 @@ The phase goal is observably achieved in the codebase. The permission model is F
 | 28 | [06-04] The audit screen stages filters locally, applies them on Apply filters (resetting to the first page), hides Clear filters until a filter is set, and rejects From > To with the destructive inline copy while Apply filters is disabled | ✓ VERIFIED | `audit_log_screen.dart` staged vs applied state; `audit_log_screen_test.dart` asserts the exact query on apply, the invalid-range copy and disabled Apply, and Clear visibility. |
 | 29 | [06-04] Audit entries render newest first with a composed Semantics label, local-time timestamps formatted MMM d, yyyy · h:mm a, and a Load more action while more entries exist | ✓ VERIFIED | `admin_read_providers.dart:198-204,273-275`; `audit_log_screen.dart:435-438` composes one node; tests assert ordering, timestamp pattern, composed semantics, and Load more disappearing at `has_more:false`. |
 | 30 | [06-04] A 403 on either screen renders You don't have access to this. and no privileged data | ✓ VERIFIED | `permissions_screen.dart:192-204`, audit screen error branch; both tests assert fixed copy and zero rows/entries. |
-| 31 | [06-04] Long teacher name/email ellipsize to one line with the full value in the confirmation dialog and the Semantics label (backstop) | ⚠️ insufficient_spec | Code exists (`permissions_screen.dart:274-293`: `maxLines: 1`, ellipsis, full-value Semantics), but no test asserts it; backstop abstains without explicit evidence. See Human Verification. |
-| 32 | [06-04] Long actor/target audit values ellipsize per cell with the full value in tooltip/semantics (backstop) | ⚠️ insufficient_spec | Code exists (`audit_log_screen.dart:333-338`: Tooltip + ellipsis), but no test asserts it; the only overflow test asserts the summary does NOT ellipsize. Backstop abstains. |
-| 33 | [06-04] The Overview tile subtitle ellipsizes to one line; the full description lives on the pushed screen (backstop) | ⚠️ insufficient_spec | Code exists (`overview_screen.dart:145-146`), but the test only asserts keys/navigation. Backstop abstains. |
+| 31 | [06-04] Long teacher name/email ellipsize to one line with the full value in the confirmation dialog and the Semantics label (backstop) | ✓ VERIFIED | `d149d7c` test "a long teacher name and email ellipsize to one line with the full value in the row Semantics label and the confirmation dialog": asserts `maxLines == 1`, `overflow == TextOverflow.ellipsis`, `RenderParagraph.didExceedMaxLines == true` for both values, the row Semantics label `'$longName, $longEmail'`, and the untruncated name in the Allow dialog. Passes in the 166/166 run. |
+| 32 | [06-04] Long actor/target audit values ellipsize per cell with the full value in tooltip/semantics (backstop) | ✓ VERIFIED | `d149d7c` looped test at 400dp and 1100dp: `find.byTooltip(longActor)`/`find.byTooltip(longTarget)` present, `maxLines == 1`, `TextOverflow.ellipsis`, `didExceedMaxLines == true` per cell, and the composed `audit-entry-long1` Semantics label contains both full values. Both widths pass in the 166/166 run. |
+| 33 | [06-04] The Overview tile subtitle ellipsizes to one line; the full description lives on the pushed screen (backstop) | ✓ VERIFIED | `d149d7c` test "the Admin tools tile subtitle ellipsizes to one line at phone width and the pushed screen carries the full capability": at 400dp asserts `maxLines == 1` and `TextOverflow.ellipsis` for both tile subtitles, the longest subtitle actually exceeds max lines, and the pushed `PermissionsScreen` shows `kScheduleSwitchLabel` and `kExamsSwitchLabel`. Passes in the 166/166 run. |
 
-**Score:** 30/33 truths verified (3 backstop rows abstained as insufficient_spec; 0 present-behavior-unverified)
+**Score:** 33/33 truths verified (0 present-behavior-unverified; the 3 former backstop abstentions are now behaviorally asserted)
+
+### Deferred Items
+
+Items not executable in this environment but explicitly handed off to operator UAT/deploy. Per the
+Phases 1-5 precedent these do not affect the `passed` status.
+
+| # | Item | Addressed In | Evidence |
+|---|------|-------------|----------|
+| 1 | Visual breakpoint UAT (<600dp and >=600dp layouts on a running app) | End-of-phase operator UAT | Widget tests now assert the overflow backstops at phone width and 400/1100dp; visual rendering and the 600dp switch still need human eyes. |
+| 2 | Blocked-teacher device replay (reason line/tooltip/Semantics, then curl 403) | End-of-phase operator UAT | Widget tests prove the disabled affordances; the emulator integration suite proves 403-then-200. The joint sign-in UX needs an operator. |
+| 3 | Audit TTL policy and rules/index deployment | End-of-phase operator UAT | `gcloud firestore fields ttls update expire_at --collection-group=audit_logs --enable-ttl` and `firebase deploy --only firestore:rules,firestore:indexes` documented in `docs/BUILD.md` §9; no gcloud/Blaze project here. |
+| 4 | Live Firebase credentials E2E (grant/revoke propagation, push) | End-of-phase operator UAT | Only the demo-educonnect emulator exists here; real credentials are operator-supplied. |
 
 ### Required Artifacts
 
-All declared artifacts exist, are substantive (not stubs) and are wired into a real call path.
+All declared artifacts exist, are substantive (not stubs) and remain wired into a real call path (regression-checked this round; only two Dart test files changed since the prior verification).
 
 | Artifact | Expected | Status | Details |
 | -------- | ----------- | ------ | ------- |
 | `functions/src/constants/permissions.js` | Canonical permission key set | ✓ VERIFIED | Frozen two-key list + `isPermissionKey`; consumed by middleware, permission service, audit service, Dart mirror. |
 | `functions/src/constants/auditActions.js` | Canonical action codes | ✓ VERIFIED | Nine frozen codes; consumed by routes, service, UI mirror. |
 | `functions/src/services/auditService.js` | Only audit writer/reader | ✓ VERIFIED | `buildEntry`, `recordWithin`, `runAuditedTransaction`, `record`, `listAudit`, `AUDIT_FILTER_SHAPES`; 401 substantive lines. |
-| `functions/src/services/permissionService.js` | Only permission writer | ✓ VERIFIED | Validate → transactional read/merge → update + one audit row. |
-| `functions/src/middleware.js` | `authorizePrivileged` / `requirePermission` | ✓ VERIFIED | Exported and mounted in `app.js` on `/admin` and `/teacher`, and on the claims route. |
+| `functions/src/services/permissionService.js` | Only permission writer | ✓ VERIFIED | Validate → transactional read/merge → update + one audit row (`runTransaction` at line 55, `recordWithin` at 85). |
+| `functions/src/middleware.js` | `authorizePrivileged` / `requirePermission` | ✓ VERIFIED | Exported and mounted in `app.js` on `/admin` and `/teacher`, and on the claims route; `TOKEN_STALE` at 99, `PERMISSION_REQUIRED` at 123. |
 | `functions/test/permission-route.test.js` | Route + transaction + projection tests | ✓ VERIFIED | 12 tests incl. retry exactly-once and `MUTABLE_USER_FIELDS` guard. |
 | `functions/test/authorize.test.js` | Middleware tests | ✓ VERIFIED | 11 tests: missing profile, stale role, fresh attach, no cache, admin bypass, literal-true, construction rejection. |
-| `functions/test/integration/permissions.integration.test.js` | Emulator proof | ✓ VERIFIED | 6/6 pass in a fresh `emulators:exec` session (403-then-200, ongoing/ended asymmetry, TOKEN_STALE). |
+| `functions/test/integration/permissions.integration.test.js` | Emulator proof | ✓ VERIFIED | 6/6 pass in a fresh `emulators:exec` session during the prior verification (403-then-200, ongoing/ended asymmetry, TOKEN_STALE); unchanged since. |
 | `functions/test/admin-audit.test.js` | Seven mutations audited | ✓ VERIFIED | Success/rejection per route, retry exactly-once, notify-after-commit. |
 | `functions/test/audit-query.test.js` | Query contract + index coverage | ✓ VERIFIED | Validates against the same `AUDIT_FILTER_SHAPES` the route uses; index JSON asserted. |
 | `functions/test/claimsLastAdmin.test.js` | Last-admin + convergence | ✓ VERIFIED | Both 409 paths, permissions clearing, claim-after-commit, 409-never-500. |
-| `functions/test/integration/claims-last-admin.integration.test.js` | Emulator proof | ✓ VERIFIED | 4/4 pass (both 409s, promote→demote convergence, stale token TOKEN_STALE). |
+| `functions/test/integration/claims-last-admin.integration.test.js` | Emulator proof | ✓ VERIFIED | 4/4 pass in the prior verification (both 409s, promote→demote convergence, stale token TOKEN_STALE); unchanged since. |
 | `app/lib/core/permissions/permission_keys.dart` | Dart mirror | ✓ VERIFIED | Exactly the two shared strings + `all`. |
 | `app/lib/core/permissions/caller.dart` | Typed caller | ✓ VERIFIED | Boolean-only parse, default-deny getters. |
 | `app/lib/core/permissions/caller_provider.dart` | Provider + stale/403 contracts | ✓ VERIFIED | `callerProvider`, `withStaleTokenRetry`, `handlePermissionDenied`, `handleStaleSession`, fixed copy. |
 | `app/test/caller_provider_test.dart` | Provider tests | ✓ VERIFIED | Parse, bearer call, one refresh/retry, second stale copy, non-stale passthrough, 403 invalidation, resume invalidation. |
 | `app/test/teacher_permission_gating_test.dart` | Widget gating tests | ✓ VERIFIED | Meetings blocked/granted/403, exams blocked/granted/403, End class enabled. |
-| `app/lib/features/admin/permissions_screen.dart` | Permission management UI | ✓ VERIFIED | Rows, dialogs, per-uid sequencing, revert, banner, fail-closed 403. |
-| `app/lib/features/admin/audit_log_screen.dart` | Audit browse UI | ✓ VERIFIED | Staged filters, range validation, table/card layouts, composed semantics, Load more. |
+| `app/lib/features/admin/permissions_screen.dart` | Permission management UI | ✓ VERIFIED | Rows, dialogs, per-uid sequencing, revert, banner, fail-closed 403, ellipsis + full-value Semantics. |
+| `app/lib/features/admin/audit_log_screen.dart` | Audit browse UI | ✓ VERIFIED | Staged filters, range validation, table/card layouts, per-cell Tooltip + ellipsis, composed semantics, Load more. |
 | `app/lib/features/admin/admin_read_providers.dart` | Read providers | ✓ VERIFIED | Teacher projection, action mirror, filter path, cursor accumulation, formatters. |
-| `app/test/admin_permissions_screen_test.dart` | UI tests | ✓ VERIFIED | 13 tests incl. tiles, dialog copy, single-key PATCH, revert, 403. |
-| `app/test/audit_log_screen_test.dart` | UI tests | ✓ VERIFIED | 15 tests incl. exact query, pagination, layouts, semantics, empty/error/403. |
+| `app/test/admin_permissions_screen_test.dart` | UI tests | ✓ VERIFIED | 15 tests incl. tiles, dialog copy, single-key PATCH, revert, 403, and the two new backstop tests (Overview subtitle, long teacher name/email). |
+| `app/test/audit_log_screen_test.dart` | UI tests | ✓ VERIFIED | 17 tests incl. exact query, pagination, layouts, semantics, empty/error/403, and the new per-cell tooltip/ellipsis test at 400dp and 1100dp. |
 
 ### Key Link Verification
 
@@ -177,7 +185,7 @@ All declared artifacts exist, are substantive (not stubs) and are wired into a r
 | `app/lib/core/permissions/caller_provider.dart` | `GET /api/auth/me` | `ApiClient.getJson` through the bearer seam | ✓ WIRED | `caller_provider.dart:90-93`; caller test asserts the path. |
 | `app/lib/features/teacher/meetings_screen.dart` | `app/lib/core/permissions/caller_provider.dart` | `ref.watch` for disabled states | ✓ WIRED | `meetings_screen.dart:403-404` (`value?.canScheduleClasses ?? false`). |
 | `app/lib/core/auth/claims_refresh_observer.dart` | `app/lib/core/permissions/caller_provider.dart` | Invalidate on resume | ✓ WIRED | `claims_refresh_observer.dart:62-65`; resume test asserts invalidation. |
-| `app/lib/features/admin/overview_screen.dart` | `app/lib/features/admin/permissions_screen.dart` | Root-navigator `MaterialPageRoute` push | ✓ WIRED | `overview_screen.dart:25-29,87`; section index asserted unchanged. |
+| `app/lib/features/admin/overview_screen.dart` | `app/lib/features/admin/permissions_screen.dart` | Root-navigator `MaterialPageRoute` push | ✓ WIRED | `overview_screen.dart:25-29,87`; section index asserted unchanged and the new test asserts the pushed screen's capability labels. |
 | `app/lib/features/admin/permissions_screen.dart` | `PATCH /api/admin/teachers/:uid/permissions` | `ApiClient.patchJson` | ✓ WIRED | `permissions_screen.dart:149-152`; test asserts the exact single-key body. |
 | `app/lib/features/admin/audit_log_screen.dart` | `GET /api/admin/audit` | `auditLogProvider` with cursor and filters | ✓ WIRED | `admin_read_providers.dart:346-348,424-428`; screen test asserts the exact query string. |
 
@@ -196,11 +204,11 @@ All declared artifacts exist, are substantive (not stubs) and are wired into a r
 | -------- | ------- | ------ | ------ |
 | Functions unit suite | `npm --prefix functions test` | tests 129, pass 129, fail 0 | ✓ PASS |
 | Flutter static analysis | `cd app && /home/oncehuman/flutter-350/bin/flutter analyze` | No issues found | ✓ PASS |
-| Flutter test suite | `cd app && /home/oncehuman/flutter-350/bin/flutter test` | 162 tests, All tests passed | ✓ PASS |
+| Flutter test suite | `cd app && /home/oncehuman/flutter-350/bin/flutter test` | 166 tests, All tests passed | ✓ PASS |
 | Structural rules tests | `node --test scripts/test-firestore-rules.test.js` | 14 pass, 0 fail | ✓ PASS |
-| Adversarial emulator rules | `cd scripts/rules-harness && npm test` | ALL 33 EMULATOR RULE CHECKS PASSED (exit 0) | ✓ PASS |
-| Permission gates + TOKEN_STALE emulator suite | `emulators:exec --only auth,functions,firestore --project demo-educonnect -- "node --test functions/test/integration/permissions.integration.test.js"` | 6 pass, 0 fail | ✓ PASS |
-| Last-admin guard emulator suite | same runner for `functions/test/integration/claims-last-admin.integration.test.js` | 4 pass, 0 fail | ✓ PASS |
+| Backstop widget tests (named) | `flutter test test/admin_permissions_screen_test.dart test/audit_log_screen_test.dart` | All 3 backstop tests pass (Overview subtitle, long teacher name/email, audit actor/target at 400dp and 1100dp) | ✓ PASS |
+
+Not re-run this session: the adversarial emulator rules harness (33/33) and the two Phase 6 emulator integration suites (6/6 and 4/4) from the prior verification. Since `619c847..d149d7c` touches only `app/test/admin_permissions_screen_test.dart` and `app/test/audit_log_screen_test.dart`, no Functions code, rules, indexes or integration test changed, so those results still apply.
 
 ### Probe Execution
 
@@ -216,7 +224,7 @@ Not applicable — no probe scripts are declared by the phase plans and no `scri
 | PERM-04 | 06-04 | Admin sees every teacher's current permission state in one place | ✓ SATISFIED | `GET /admin/teachers` projection + `PermissionsScreen` rows/caption. |
 | AUDT-01 | 06-01, 06-02 | Every privileged admin action records actor, action, target, summary, outcome, server timestamp | ✓ SATISFIED | `buildEntry` fixed schema; audited transactions on every mutation and role change. |
 | AUDT-02 | 06-02, 06-04 | Admin can browse a paginated, filterable audit log | ✓ SATISFIED | Validated cursor query + `AuditLogScreen` staged filters/pagination. |
-| AUDT-03 | 06-01 | Server-written only, client-immutable, free of secrets/answer keys, expire after 180 days | ✓ SATISFIED | Deny-all rules (emulator-proven), summary allow-list, `expire_at` + TTL operator docs. TTL deployment is the operator item below. |
+| AUDT-03 | 06-01 | Server-written only, client-immutable, free of secrets/answer keys, expire after 180 days | ✓ SATISFIED | Deny-all rules (emulator-proven), summary allow-list, `expire_at` + TTL operator docs. TTL deployment is deferred operator work. |
 
 No orphaned requirements: every requirement mapped to Phase 6 in `REQUIREMENTS.md` appears in a plan's `requirements` field.
 
@@ -235,12 +243,12 @@ No trackable decisions in CONTEXT.md (`check.decision-coverage-verify` returned 
 | `functions/test/claimsLastAdmin.test.js` | AUDT-01 | 8 | 0 | No | Behavioral (both 409 paths, convergence, 409-never-500) | ✓ ADEQUATE |
 | `app/test/caller_provider_test.dart` | PERM-03 | 8 | 0 | No | Behavioral (one refresh/retry, invalidation counts) | ✓ ADEQUATE |
 | `app/test/teacher_permission_gating_test.dart` | PERM-03 | 7 | 0 | No | Behavioral (widget semantics, disabled handlers, 403) | ✓ ADEQUATE |
-| `app/test/admin_permissions_screen_test.dart` | PERM-01/02/04 | 13 | 0 | No | Behavioral (dialog copy, PATCH body, revert) | ✓ ADEQUATE |
-| `app/test/audit_log_screen_test.dart` | AUDT-02 | 15 | 0 | No | Behavioral (query string, pagination, semantics) | ✓ ADEQUATE |
+| `app/test/admin_permissions_screen_test.dart` | PERM-01/02/04 | 15 | 0 | No | Behavioral (dialog copy, PATCH body, revert, real overflow via `didExceedMaxLines`, Semantics label) | ✓ ADEQUATE |
+| `app/test/audit_log_screen_test.dart` | AUDT-02 | 17 | 0 | No | Behavioral (query string, pagination, semantics, per-cell tooltip/ellipsis at two widths) | ✓ ADEQUATE |
 
 **Disabled tests on requirements:** 0 → no blocker.
-**Circular patterns detected:** 0 → no blocker. (Index coverage reads the deployed index JSON, an independent source; all other expectations are hand-written fixtures.)
-**Insufficient assertions:** 3 backstop visual rows are not asserted at all → routed to human verification, not treated as passing.
+**Circular patterns detected:** 0 → no blocker. (Index coverage reads the deployed index JSON, an independent source; all other expectations are hand-written fixtures. The new overflow assertions require the rendered paragraph to actually exceed its constraint, so they cannot pass vacuously.)
+**Insufficient assertions:** 0 → the three former backstop rows are now explicitly asserted.
 
 ### Anti-Patterns Found
 
@@ -252,7 +260,7 @@ No trackable decisions in CONTEXT.md (`check.decision-coverage-verify` returned 
 
 ### Code-Review Fix Verification (06-REVIEW-FIX)
 
-Each fix commit is an ancestor of HEAD (`git merge-base --is-ancestor`) and the fixed code is present in the working tree.
+Each fix commit is an ancestor of HEAD (re-checked with `git merge-base --is-ancestor`) and the fixed code is present in the working tree.
 
 | Finding | Commit | In HEAD | Code evidence |
 | ------- | ------ | ------- | ------------- |
@@ -266,55 +274,11 @@ Each fix commit is an ancestor of HEAD (`git merge-base --is-ancestor`) and the 
 
 The 06-REVIEW info findings (IN-01..IN-09) remain open by design (the fix scope was `critical_warning`); none maps to a must-have failure.
 
-### Human Verification Required
-
-#### 1. Permissions screen backstop: long teacher name/email
-
-**Test:** Open Teacher permissions with a teacher whose name and email overflow the row on a phone-width screen.
-**Expected:** Both lines ellipsize to one line; the Allow/Block dialog shows the full name; the row Semantics label carries the full name and email.
-**Why human:** No test asserts the overflow behavior (insufficient_spec backstop).
-
-#### 2. Audit log backstop: long actor/target values
-
-**Test:** Open the audit log at both widths with entries whose actor and target exceed their cells.
-**Expected:** Each cell is one ellipsized line with the full value in tooltip/semantics; the composed entry label carries the full value.
-**Why human:** No test asserts per-cell ellipsis or tooltip (insufficient_spec backstop).
-
-#### 3. Overview backstop: tile subtitle
-
-**Test:** Open the Overview admin-tools section at a narrow width.
-**Expected:** Each tile subtitle is a single ellipsized line; the pushed screen shows the full description.
-**Why human:** The test asserts only keys and navigation (insufficient_spec backstop).
-
-#### 4. Visual breakpoint UAT
-
-**Test:** On a running app, resize the Teacher permissions and Audit log screens across the 600dp breakpoint.
-**Expected:** Switches stack under the name below 600dp and sit inline at 600dp+; audit entries switch between stacked cards and table rows; no clipping.
-**Why human:** Visual rendering cannot be asserted by the widget suite here; end-of-phase UAT.
-
-#### 5. Blocked-teacher end-of-phase UAT
-
-**Test:** Sign in as a teacher without permissions, verify the disabled affordances, then replay the request with curl.
-**Expected:** Reason line + tooltip + Semantics; End class enabled; replayed request returns 403 PERMISSION_REQUIRED.
-**Why human:** Requires a running app with seeded roles; each half is automated but the joint UX is operator work.
-
-#### 6. TTL policy deployment (operator)
-
-**Test:** Run `gcloud firestore fields ttls update expire_at --collection-group=audit_logs --enable-ttl` and deploy rules/indexes.
-**Expected:** TTL is active on `audit_logs.expire_at`; expired entries are deleted asynchronously (about 24h) and stay queryable until then.
-**Why human:** No gcloud binary, Blaze project or credentials here; documented in `docs/BUILD.md` §9.
-
-#### 7. Live Firebase credentials E2E
-
-**Test:** Exercise grant/revoke propagation and push delivery against a real Firebase project.
-**Expected:** A grant/revoke is enforced on the next privileged request; a stale token recovers with one forced refresh.
-**Why human:** Only the demo-educonnect emulator is available in this environment.
-
 ### Gaps Summary
 
-No must-have gap was found. The phase goal is achieved by the code: Firestore-sourced permissions with a fresh read per privileged request and the documented admin bypass, literal-true default-deny, an atomic last-admin guard on both the claims and delete paths, a server-only audit log with a whitelisted summary and a 180-day `expire_at`, and a single bounded TOKEN_STALE refresh/retry wired into every write flow that can receive it. All automated suites, including both Phase 6 emulator integration suites and the 33-check adversarial rules harness, pass in this session. The three UI-SPEC backstop rows lack explicit behavioral evidence, so they route to human verification, and the TTL deploy, real-credential E2E and visual/blocked-teacher UAT remain operator steps; this is why the status is `human_needed` rather than `passed`.
+No must-have gap was found. The phase goal is achieved by the code: Firestore-sourced permissions with a fresh read per privileged request and the documented admin bypass, literal-true default-deny, an atomic last-admin guard on both the claims and delete paths, a server-only audit log with a whitelisted summary and a 180-day `expire_at`, and a single bounded TOKEN_STALE refresh/retry wired into every write flow that can receive it. The prior report's only open must-have concern was the three UI-SPEC backstop rows without behavioral evidence; `d149d7c` now asserts each of them with named widget tests that require real overflow (`didExceedMaxLines`), the full value in tooltip/Semantics/dialog, and the pushed-screen labels, and all of them pass in the 166/166 suite. All four re-run suites are green, and the remaining work is operator UAT/deploy (visual breakpoints, device replay, TTL/index deploy, live credentials) recorded under `deferred:` per the Phases 1-5 precedent.
 
 ---
 
-_Verified: 2026-12-12T04:31:08Z_
+_Verified: 2026-12-12T04:49:22Z_
 _Verifier: the agent (gsd-verifier)_
