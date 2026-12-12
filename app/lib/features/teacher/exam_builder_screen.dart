@@ -9,6 +9,7 @@
 // added (A-UI-NOTIF-CENTER).
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/auth/token_refresh_hook.dart';
 import 'package:educonnect/core/permissions/caller_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
@@ -340,7 +341,10 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
   Future<String?> _createDraft() async {
     final entered = int.tryParse(_startTime.text.trim());
     final body = _draft.createBody(startTime: entered);
-    final response = await _api.postJson('teacher/exams', body);
+    final response = await withStaleTokenRetry(
+      () => ref.read(tokenRefreshHandlerProvider)(),
+      () => _api.postJson('teacher/exams', body),
+    );
     final id = examIdFromCreateResponse(response);
     if (id.isEmpty) {
       throw const ApiException(
@@ -368,10 +372,12 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
       await _createDraft();
     } on ApiException catch (error) {
       // Typed 403: fixed client copy (never the server message) + caller
-      // invalidation so the controls re-render disabled.
+      // invalidation so the controls re-render disabled. A surviving
+      // TOKEN_STALE invalidates the caller with session copy.
       final denied = handlePermissionDenied(ref.invalidate, error);
+      final stale = handleStaleSession(ref.invalidate, error);
       if (mounted) {
-        setState(() => _actionError = denied ?? kTeacherExamsErrorCopy);
+        setState(() => _actionError = denied ?? stale ?? kTeacherExamsErrorCopy);
       }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherExamsErrorCopy);
@@ -389,14 +395,18 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
     try {
       final id = _examId ?? await _createDraft();
       if (id == null || id.isEmpty) return;
-      await _api.postJson(
-        'teacher/exams/$id/publish',
-        const <String, dynamic>{},
+      await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson(
+          'teacher/exams/$id/publish',
+          const <String, dynamic>{},
+        ),
       );
     } on ApiException catch (error) {
       final denied = handlePermissionDenied(ref.invalidate, error);
+      final stale = handleStaleSession(ref.invalidate, error);
       if (mounted) {
-        setState(() => _actionError = denied ?? kTeacherExamsErrorCopy);
+        setState(() => _actionError = denied ?? stale ?? kTeacherExamsErrorCopy);
       }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherExamsErrorCopy);

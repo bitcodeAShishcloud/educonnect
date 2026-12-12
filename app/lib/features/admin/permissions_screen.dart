@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
+import '../../core/auth/token_refresh_hook.dart';
 import '../../core/permissions/caller_provider.dart';
 import '../../core/permissions/permission_keys.dart';
 import '../../core/theme/app_theme.dart';
@@ -133,9 +134,12 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
     }
 
     try {
-      final response = await _api.patchJson(
-        'admin/teachers/$uid/permissions',
-        <String, dynamic>{permission: value},
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.patchJson(
+          'admin/teachers/$uid/permissions',
+          <String, dynamic>{permission: value},
+        ),
       );
       if (!mounted) return;
       setState(() {
@@ -154,11 +158,13 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
       });
     } on ApiException catch (error) {
       if (!mounted) return;
+      final stale = handleStaleSession(ref.invalidate, error);
       setState(() {
         revert();
-        _actionError = error.statusCode == 403
-            ? kPermissionDeniedAdminCopy
-            : kPermissionSaveErrorCopy;
+        _actionError = stale ??
+            (error.statusCode == 403
+                ? kPermissionDeniedAdminCopy
+                : kPermissionSaveErrorCopy);
       });
     } on Object {
       if (!mounted) return;

@@ -5,6 +5,7 @@
 // through the Phase 2 notification service (G5, Pitfall 3).
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/auth/token_refresh_hook.dart';
 import 'package:educonnect/core/permissions/caller_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
@@ -153,11 +154,14 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
       _actionError = null;
     });
     try {
-      final response = await _api.postJson('teacher/meetings', <String, dynamic>{
-        'class_id': classId,
-        'title': title,
-        'scheduled_time': scheduled,
-      });
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.postJson('teacher/meetings', <String, dynamic>{
+          'class_id': classId,
+          'title': title,
+          'scheduled_time': scheduled,
+        }),
+      );
       if (response is Map && mounted) {
         // The room name is displayed only from this server response.
         setState(() {
@@ -169,10 +173,12 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     } on ApiException catch (error) {
       // A typed 403 is rendered with fixed client copy (never the server
       // message) and invalidates the cached caller so the control re-renders
-      // disabled. Any other failure keeps the generic copy.
+      // disabled. A surviving TOKEN_STALE does the same with session copy.
+      // Any other failure keeps the generic copy.
       final denied = handlePermissionDenied(ref.invalidate, error);
+      final stale = handleStaleSession(ref.invalidate, error);
       if (mounted) {
-        setState(() => _actionError = denied ?? kTeacherMeetingsErrorCopy);
+        setState(() => _actionError = denied ?? stale ?? kTeacherMeetingsErrorCopy);
       }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherMeetingsErrorCopy);
@@ -187,9 +193,12 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
       _actionError = null;
     });
     try {
-      final response = await _api.patchJson(
-        'teacher/meetings/${meeting.meetingId}/status',
-        <String, dynamic>{'status': status},
+      final response = await withStaleTokenRetry(
+        () => ref.read(tokenRefreshHandlerProvider)(),
+        () => _api.patchJson(
+          'teacher/meetings/${meeting.meetingId}/status',
+          <String, dynamic>{'status': status},
+        ),
       );
       final returned = response is Map ? response['status'] : null;
       if (mounted) {
@@ -197,6 +206,11 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
           _statusOverrides[meeting.meetingId] =
               returned is String ? returned : status;
         });
+      }
+    } on ApiException catch (error) {
+      final stale = handleStaleSession(ref.invalidate, error);
+      if (mounted) {
+        setState(() => _actionError = stale ?? kTeacherMeetingsErrorCopy);
       }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherMeetingsErrorCopy);

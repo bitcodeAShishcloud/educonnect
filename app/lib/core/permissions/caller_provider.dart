@@ -22,15 +22,22 @@ bool _isStaleToken(ApiException error) =>
     error.statusCode == 401 && error.code == 'TOKEN_STALE';
 
 /// Runs [fetch], and on exactly one `401 TOKEN_STALE` forces one token refresh
-/// through the existing [tokenRefreshHandlerProvider] seam and retries
-/// exactly once. A second stale response fails closed with fixed copy
-/// (T-06-11): no unbounded refresh/retry loop.
-Future<T> withStaleTokenRetry<T>(Ref ref, Future<T> Function() fetch) async {
+/// through [refreshToken] and retries exactly once. A second stale response
+/// fails closed with fixed copy (T-06-11): no unbounded refresh/retry loop.
+///
+/// Takes the refresh action and the fetch as functions (not a provider [Ref])
+/// so both provider and widget callers can use the one contract: every call
+/// that can receive `TOKEN_STALE` from `authorizePrivileged` is wrapped, not
+/// just the `/auth/me` read that can never emit it.
+Future<T> withStaleTokenRetry<T>(
+  Future<void> Function() refreshToken,
+  Future<T> Function() fetch,
+) async {
   try {
     return await fetch();
   } on ApiException catch (error) {
     if (!_isStaleToken(error)) rethrow;
-    await ref.read(tokenRefreshHandlerProvider)();
+    await refreshToken();
     try {
       return await fetch();
     } on ApiException catch (retryError) {
@@ -63,12 +70,27 @@ String? handlePermissionDenied(
   return kPermissionDeniedActionCopy;
 }
 
+/// Maps a surviving `TOKEN_STALE` to fixed copy and invalidates the cached
+/// caller so the affected controls re-render from the server state. Returns
+/// `null` for any other error (the caller keeps its generic copy).
+String? handleStaleSession(
+  void Function(ProviderOrFamily provider) invalidate,
+  ApiException error,
+) {
+  if (error.code != 'TOKEN_STALE') return null;
+  invalidate(callerProvider);
+  return kSessionStaleCopy;
+}
+
 /// One cached caller read. `retry` is disabled deliberately: the stale-token
 /// contract above is the only retry, and the UI triggers it explicitly.
 final FutureProvider<Caller> callerProvider = FutureProvider<Caller>(
   (ref) async {
     final api = ref.watch(apiClientProvider);
-    final body = await withStaleTokenRetry(ref, () => api.getJson('auth/me'));
+    final body = await withStaleTokenRetry(
+      () => ref.read(tokenRefreshHandlerProvider)(),
+      () => api.getJson('auth/me'),
+    );
     if (body is! Map) {
       throw const ApiException(
         statusCode: 502,
