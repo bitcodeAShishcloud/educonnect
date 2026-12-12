@@ -33,13 +33,14 @@ const Set<String> knownDesktopEventKinds = <String>{
   'product-assigned',
   'meeting-created',
   'meeting-status',
+  'meeting-cancelled',
   'exam-published',
 };
 
 /// Plain-text copy for every known desktop kind, derived only from the kind and
 /// the server-side field whitelist — never from arbitrary payload text
 /// (T-03-14, T-04-09). Unknown kinds yield empty copy and are not presented.
-/// Exposed so a toolchain test can prove all four kinds share one contract.
+/// Exposed so a toolchain test can prove every known kind shares one contract.
 ({String title, String body}) desktopEventCopyFor(
   String kind,
   Map<String, dynamic> data,
@@ -60,6 +61,14 @@ const Set<String> knownDesktopEventKinds = <String>{
       return (
         title: kind == 'meeting-created' ? 'New live class' : 'Live class update',
         body: body,
+      );
+    case 'meeting-cancelled':
+      // Secret-free by construction: this branch never reads data['joinUrl']
+      // or a room name, so a cancellation can never carry a join capability
+      // (T-08-14).
+      return (
+        title: 'Live class cancelled',
+        body: 'Your live class was cancelled.',
       );
     case 'exam-published':
       final Object? examId = data['examId'];

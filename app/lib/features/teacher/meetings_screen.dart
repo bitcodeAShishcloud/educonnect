@@ -94,6 +94,8 @@ String statusChipLabel(String status) {
       return 'live';
     case 'ended':
       return 'ended';
+    case 'cancelled':
+      return 'cancelled';
     default:
       return 'scheduled';
   }
