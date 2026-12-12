@@ -215,6 +215,24 @@ void main() {
     expect(formatAuditSummary(null), 'No details');
   });
 
+  testWidgets('first page loading renders a centered 40dp indicator',
+      (tester) async {
+    _setSize(tester, const Size(1100, 1500));
+    final gate = Completer<void>();
+    await pumpAudit(
+      tester,
+      client: _AuditStub(firstGate: gate),
+      settle: false,
+    );
+
+    final indicator = find.byType(CircularProgressIndicator);
+    expect(indicator, findsOneWidget);
+    expect(tester.getSize(indicator), const Size(40, 40));
+
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
       'the first page renders newest first with the caption, header and '
       'formatted fields', (tester) async {
@@ -222,15 +240,19 @@ void main() {
     await pumpAudit(tester);
 
     expect(find.text('Showing 2 entries'), findsOneWidget);
-    // Table header at >=600dp.
-    for (final header in <String>[
+    // Table header at >=600dp (scoped: the filter panel also labels Actor etc).
+    final header = find.byKey(const Key('audit-table-header'));
+    for (final label in <String>[
       'When',
       'Actor',
       'Action',
       'Target',
       'Outcome',
     ]) {
-      expect(find.text(header), findsOneWidget);
+      expect(
+        find.descendant(of: header, matching: find.text(label)),
+        findsOneWidget,
+      );
     }
     final created = DateTime.parse('2026-12-12T15:05:00.000Z');
     expect(find.text(formatAuditTimestamp(created)), findsOneWidget);
