@@ -9,9 +9,9 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 
 ### Permission Control
 
-- [ ] **PERM-01**: Admin can allow or block each teacher's class scheduling (default blocked; every existing teacher is blocked at rollout)
-- [ ] **PERM-02**: Admin can allow or block each teacher's exam creation and publishing (default blocked)
-- [ ] **PERM-03**: A blocked teacher sees the affected actions disabled with accessible labels, and the server rejects them regardless of the client
+- [x] **PERM-01**: Admin can allow or block each teacher's class scheduling (default blocked; every existing teacher is blocked at rollout)
+- [x] **PERM-02**: Admin can allow or block each teacher's exam creation and publishing (default blocked)
+- [x] **PERM-03**: A blocked teacher sees the affected actions disabled with accessible labels, and the server rejects them regardless of the client
 - [ ] **PERM-04**: Admin sees every teacher's current permission state in one place
 
 ### Admin Authority
@@ -41,9 +41,9 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 
 ### Audit Log
 
-- [ ] **AUDT-01**: Every privileged admin action records actor, action, target, summary, outcome, and server timestamp
+- [x] **AUDT-01**: Every privileged admin action records actor, action, target, summary, outcome, and server timestamp
 - [ ] **AUDT-02**: Admin can browse a paginated, filterable audit log
-- [ ] **AUDT-03**: Audit entries are server-written only, client-immutable, free of secrets or answer keys, and expire after 180 days
+- [x] **AUDT-03**: Audit entries are server-written only, client-immutable, free of secrets or answer keys, and expire after 180 days
 
 ## Future Requirements
 
@@ -78,13 +78,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| PERM-01 | Phase 6 | Pending |
-| PERM-02 | Phase 6 | Pending |
-| PERM-03 | Phase 6 | Pending |
+| PERM-01 | Phase 6 | Complete |
+| PERM-02 | Phase 6 | Complete |
+| PERM-03 | Phase 6 | Complete |
 | PERM-04 | Phase 6 | Pending |
-| AUDT-01 | Phase 6 | Pending |
+| AUDT-01 | Phase 6 | Complete |
 | AUDT-02 | Phase 6 | Pending |
-| AUDT-03 | Phase 6 | Pending |
+| AUDT-03 | Phase 6 | Complete |
 | BHLF-01 | Phase 7 | Pending |
 | BHLF-02 | Phase 7 | Pending |
 | BHLF-03 | Phase 7 | Pending |

@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Admin Control Center (In Progress)
 current_phase: 6
 current_phase_name: Permission Model & Audit Foundation
-status: planning
-stopped_at: v1.1 roadmap created; Phase 6 ready to plan
-last_updated: "2026-12-11T19:51:45.789Z"
+status: executing
+stopped_at: Completed 06-01-PLAN.md
+last_updated: "2026-12-12T02:29:12.969Z"
 last_activity: 2026-12-12
-last_activity_desc: v1.1 roadmap created (Phases 6–11, 20/20 requirements mapped)
-state_head: a8c5c5eab4ae90af8ab0e794d70ba8e2a1e8baab
+last_activity_desc: Phase 6 execution started
+state_head: d182232a68a2f222dd1801b13b7e8b86b8fd3720
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 4
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -29,16 +29,21 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 
 ## Current Position
 
-Phase: 6 (Permission Model & Audit Foundation) — READY TO EXECUTE
-Plan: Not started
-Status: Roadmap complete; ready to plan Phase 6
-Last activity: 2026-12-12 — v1.1 roadmap created (Phases 6–11, 20/20 requirements mapped)
+Phase: 6 (Permission Model & Audit Foundation) — EXECUTING
+Plan: 2 of 4
+Status: Ready to execute
+Last activity: 2026-12-12 — Phase 6 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
 ## Performance Metrics
 
 **Velocity:** v1.0 shipped 26 plans across 5 phases (archived). v1.1 has no completed plans yet.
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 06 P01 | 51min | 3 tasks | 26 files |
 
 ## Accumulated Context
 
@@ -50,6 +55,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - No real Firebase credentials in this environment: develop against the emulator suite on demo-educonnect.
 - Desktop has no native FCM; the documented only-while-open local-notification fallback stays honest.
 - v1.1 research: teacher permissions live in Firestore (`users.permissions`) and are re-read per request, never cached in custom claims (claims lag; revocation must be instant).
+- [Phase 06]: Permission summary safety is centralized in auditService with a per-action allow-list; actor_label is denormalized from the fresh caller profile email at write time
+- [Phase 06]: Audit cursor is opaque base64url of created_at millis + document id over created_at desc, so pagination ties are unambiguous
 
 ### Pending Todos
 
@@ -79,8 +86,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12
-Stopped at: v1.1 roadmap created; Phase 6 ready to plan
+Last session: 2026-12-12T02:29:12.883Z
+Stopped at: Completed 06-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
