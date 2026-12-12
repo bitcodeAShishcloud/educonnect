@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 8
 current_phase_name: Exam Continuity & Cancel/Unpublish
 status: executing
-stopped_at: Phase 7 complete, ready to plan Phase 8
-last_updated: "2026-12-12T13:21:32.590Z"
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-12-12T13:46:48.000Z"
 last_activity: 2026-12-12
-last_activity_desc: Phase 7 complete, transitioned to Phase 8
-state_head: 48872dbf01fa1a5b4f879ee53bde90a3a554957f
+last_activity_desc: Completed 08-01 (exam attempt continuity, close and unpublish)
+state_head: 2b6d570e39de18fbb4a7645c2ea8c5bb5dc6e866
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 12
-  completed_plans: 8
+  completed_plans: 9
   percent: 33
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 7 — Admin-on-Behalf Actions
+**Current focus:** Phase 8 — Exam Continuity & Cancel/Unpublish
 
 ## Current Position
 
-Phase: 8 (Exam Continuity & Cancel/Unpublish) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-12 — Phase 7 complete, transitioned to Phase 8
+Phase: 8 (Exam Continuity & Cancel/Unpublish) — EXECUTING
+Plan: 2 of 4
+Status: Executing Phase 8
+Last activity: 2026-12-12 — Completed 08-01 (exam attempt continuity, close and unpublish)
 
 Progress: [███░░░░░░░] 33%
 
@@ -51,6 +51,7 @@ Progress: [███░░░░░░░] 33%
 | Phase 07 P02 | 15min | 3 tasks | 13 files |
 | Phase 07 P03 | 19min | 2 tasks | 10 files |
 | Phase 7 P04 | 42min | 3 tasks | 9 files |
+| Phase 08 P01 | 21min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -81,6 +82,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 7]: AuditActionCodes mirrors the Node constants and a Dart test parses the Node file so drift fails a test
 - [Phase 7]: The acting-as picker is local selection state only; on-behalf requests keep the admin token and name teacher_id, with controls gated on caller.role == admin (A-06/A-07)
 - [Phase 7]: Teacher and admin surfaces share MeetingComposer and ExamComposer with per-surface key sets; a draft guard drives the switch-teacher confirmation (A-09)
+- [Phase 8]: exam_attempts/{examId_uid} is server-written once on the first in-window fetch; started_at and deadline (start + duration + 60s) are never re-stamped
+- [Phase 8]: A live attempt is the mid-exam authorization fact for fetch/save/submit even after close; an expired attempt falls back to the legacy gates and persists nothing
+- [Phase 8]: Close is always allowed and exactly-once; unpublish to draft is refused 409 EXAM_HAS_ATTEMPTS while any attempt exists
 
 ### Pending Todos
 
@@ -110,10 +114,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T08:32:34.964Z
-Stopped at: Phase 7 complete, ready to plan Phase 8
+Last session: 2026-12-12T13:46:48.000Z
+Stopped at: Completed 08-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Continue Phase 7 with /gsd-execute-phase 7 (07-04 next)
+- Continue Phase 8 with /gsd-execute-phase 8 (08-02 next)

@@ -30,7 +30,7 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 ### Cancel / Unpublish
 
 - [ ] **CANC-01**: Admin can cancel any meeting; a cancelled meeting no longer releases the Jitsi room secret
-- [ ] **CANC-02**: Admin can unpublish/close any exam; attempts already started can finish and be graded
+- [x] **CANC-02**: Admin can unpublish/close any exam; attempts already started can finish and be graded
 - [ ] **CANC-03**: Revoking a permission blocks future scheduling/creation, unpublishes not-started exams, and leaves in-progress attempts finishable
 
 ### Announcements
@@ -90,7 +90,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | BHLF-03 | Phase 7 | Complete |
 | BHLF-04 | Phase 7 | Complete |
 | CANC-01 | Phase 8 | Pending |
-| CANC-02 | Phase 8 | Pending |
+| CANC-02 | Phase 8 | Complete |
 | CANC-03 | Phase 8 | Pending |
 | CLAS-01 | Phase 9 | Pending |
 | CLAS-02 | Phase 9 | Pending |

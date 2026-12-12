@@ -11,7 +11,7 @@
     {
       "number": "7",
       "name": "Admin-on-Behalf Actions",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "8",
@@ -36,8 +36,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 2 of 6 · 17% · ready to verify"
+    "label": "Advance to the next step",
+    "reason": "Phase 3 of 6 · 33% · executing"
   },
-  "updated_at": "2026-12-12T08:32:17.911Z"
+  "updated_at": "2026-12-12T13:46:48.000Z"
 }
