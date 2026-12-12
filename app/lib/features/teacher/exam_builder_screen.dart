@@ -9,6 +9,8 @@
 // added (A-UI-NOTIF-CENTER).
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/permissions/caller_provider.dart';
+import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +23,8 @@ const String kTeacherExamsEmptyBody =
 const String kTeacherExamsErrorCopy =
     "We couldn't load this. Check your connection and try again.";
 const String kExamPublishDisabledReason = 'Complete all questions to publish';
+const String kExamPermissionReason =
+    "You don't have permission to create or publish exams. Ask an admin to enable it.";
 const String kViewResultsLabel = 'View Results';
 
 // The create route needs the selected option index so the server can grade.
@@ -362,6 +366,13 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
     });
     try {
       await _createDraft();
+    } on ApiException catch (error) {
+      // Typed 403: fixed client copy (never the server message) + caller
+      // invalidation so the controls re-render disabled.
+      final denied = handlePermissionDenied(ref.invalidate, error);
+      if (mounted) {
+        setState(() => _actionError = denied ?? kTeacherExamsErrorCopy);
+      }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherExamsErrorCopy);
     } finally {
@@ -382,6 +393,11 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
         'teacher/exams/$id/publish',
         const <String, dynamic>{},
       );
+    } on ApiException catch (error) {
+      final denied = handlePermissionDenied(ref.invalidate, error);
+      if (mounted) {
+        setState(() => _actionError = denied ?? kTeacherExamsErrorCopy);
+      }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherExamsErrorCopy);
     } finally {
@@ -477,7 +493,43 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
     );
   }
 
-  Widget _form() {
+  /// One permission-gated control: disabled without the permission, with the
+  /// reason line below and the same string as tooltip and Semantics label.
+  Widget _gatedControl({
+    required Key key,
+    required String label,
+    required bool allowed,
+    required VoidCallback? onPressed,
+  }) {
+    final button = FilledButton(
+      key: key,
+      onPressed: allowed ? onPressed : null,
+      child: Text(label),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Semantics(
+          enabled: allowed,
+          label: allowed ? label : kExamPermissionReason,
+          child: allowed
+              ? button
+              : Tooltip(message: kExamPermissionReason, child: button),
+        ),
+        if (!allowed)
+          Padding(
+            padding: const EdgeInsets.only(top: AppTheme.spaceSm),
+            child: Text(
+              kExamPermissionReason,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _form(bool allowed) {
     final complete = _draft.completeCount;
     final total = _questions.length;
     return Card(
@@ -552,20 +604,23 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
               child: const Text('Add question'),
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.start,
               children: <Widget>[
-                FilledButton(
+                _gatedControl(
                   key: const Key('create-exam'),
+                  label: 'Create Exam',
+                  allowed: allowed,
                   onPressed: _canCreate ? _create : null,
-                  child: const Text('Create Exam'),
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
+                _gatedControl(
                   key: const Key('publish-exam'),
+                  label: 'Publish Exam',
+                  allowed: allowed,
                   onPressed: _canPublish ? _publish : null,
-                  child: const Text('Publish Exam'),
                 ),
-                const SizedBox(width: 8),
                 TextButton(
                   key: const Key('discard'),
                   onPressed: _busy ? null : _discard,
@@ -579,7 +634,7 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
     );
   }
 
-  Widget _draftCard() {
+  Widget _draftCard(bool allowed) {
     final draft = _draft;
     return Card(
       key: const Key('draft-card'),
@@ -602,14 +657,17 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
               backgroundColor: Color(0xFFE8F0FE),
             ),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.start,
               children: <Widget>[
-                FilledButton(
+                _gatedControl(
                   key: Key('publish-$_examId'),
+                  label: 'Publish Exam',
+                  allowed: allowed,
                   onPressed: _canPublish ? _publish : null,
-                  child: const Text('Publish Exam'),
                 ),
-                const SizedBox(width: 8),
                 TextButton(
                   key: Key('discard-$_examId'),
                   onPressed: _busy ? null : _discard,
@@ -679,6 +737,8 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
   @override
   Widget build(BuildContext context) {
     final asyncExams = ref.watch(teacherExamsProvider);
+    // A loading or failed caller denies: no control flashes enabled (A-11).
+    final allowed = ref.watch(callerProvider).value?.canCreateExams ?? false;
 
     return SingleChildScrollView(
       child: Column(
@@ -687,10 +747,10 @@ class _ExamBuilderScreenState extends ConsumerState<ExamBuilderScreen> {
         children: <Widget>[
           Text('Exams', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
-          if (_examId == null) _form() else _draftCard(),
+          if (_examId == null) _form(allowed) else _draftCard(allowed),
           const SizedBox(height: 16),
           if (_actionError != null) ...<Widget>[
-            const ErrorBanner(message: kTeacherExamsErrorCopy),
+            ErrorBanner(message: _actionError ?? kTeacherExamsErrorCopy),
             TextButton(
               key: const Key('retry-action'),
               onPressed: _busy ? null : _retry,
