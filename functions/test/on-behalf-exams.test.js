@@ -323,6 +323,29 @@ test("on-behalf exam create in another teacher's class is 409 and writes nothing
   });
 });
 
+test('on-behalf exam create rejects duplicate question ids', async () => {
+  const fake = fakeFirestore(seededState());
+  await withHarness(fake, profiles(), async () => {
+    await withServer(async (base) => {
+      const question = {
+        id: 'q1',
+        question_text: 'Q?',
+        options: ['a', 'b'],
+        correct_option_index: 0,
+        marks: 2,
+      };
+      const duplicate = await request(base, 'POST', '/admin/on-behalf/exams', 'admin-token', {
+        teacher_id: 'teacher-1',
+        ...examBody({ questions: [question, { ...question }] }),
+      });
+      assert.equal(duplicate.status, 422);
+      assert.equal((await duplicate.json()).error.code, 'INVALID_QUESTION');
+      assert.deepEqual(Object.keys(fake.store.exams), []);
+      assert.deepEqual(Object.keys(fake.store.audit_logs), []);
+    });
+  });
+});
+
 test('the teacher self-route creates an owned exam and writes no audit entry', async () => {
   const fake = fakeFirestore(seededState());
   await withHarness(fake, profiles(), async () => {

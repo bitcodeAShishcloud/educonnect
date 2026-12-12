@@ -336,6 +336,10 @@ function validateQuestions(questions) {
   if (!Array.isArray(questions) || questions.length === 0) {
     throw new ApiError('INVALID_QUESTIONS', 422, 'questions must be a non-empty array');
   }
+  // Grading keys answers by question id and the draft projection collapses
+  // duplicates into one map entry, so a repeated id would double-count one
+  // selected answer (WR-06).
+  const ids = new Set();
   return questions.map((question, index) => {
     if (!question || typeof question !== 'object') {
       throw new ApiError('INVALID_QUESTION', 422, `question ${index} must be an object`);
@@ -344,6 +348,10 @@ function validateQuestions(questions) {
     if (typeof id !== 'string' || id.length === 0) {
       throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs an id`);
     }
+    if (ids.has(id)) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} duplicates id '${id}'`);
+    }
+    ids.add(id);
     if (typeof text !== 'string' || text.length === 0) {
       throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs question_text`);
     }
