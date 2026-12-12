@@ -16,6 +16,7 @@ import 'package:educonnect/features/admin/overview_screen.dart';
 import 'package:educonnect/features/admin/permissions_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -170,6 +171,13 @@ Future<ProviderContainer> pumpOverview(
   return container;
 }
 
+void _setSize(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 Switch _switch(WidgetTester tester, String permission, String uid) {
   return tester.widget<Switch>(
     find.byKey(Key('permission-switch-$permission-$uid')),
@@ -211,6 +219,46 @@ void main() {
     expect(container.read(roleSectionProvider), 1);
   });
 
+  testWidgets(
+      'the Admin tools tile subtitle ellipsizes to one line at phone width '
+      'and the pushed screen carries the full capability', (tester) async {
+    _setSize(tester, const Size(400, 800));
+    await pumpOverview(tester);
+
+    const permissionsSubtitle =
+        'Allow or block scheduling and exam creation for each teacher.';
+    const auditSubtitle = 'Review every privileged admin action.';
+
+    for (final subtitle in <String>[permissionsSubtitle, auditSubtitle]) {
+      final text = tester.widget<Text>(find.text(subtitle));
+      expect(text.maxLines, 1, reason: '$subtitle must be one line');
+      expect(
+        text.overflow,
+        TextOverflow.ellipsis,
+        reason: '$subtitle must ellipsize, never clip',
+      );
+    }
+    // The longest subtitle actually overflows the phone-width tile.
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text(permissionsSubtitle))
+          .didExceedMaxLines,
+      isTrue,
+    );
+
+    // Widen before pushing: the test font (Ahem) makes the permissions switch
+    // row wider than a phone, which is unrelated to the subtitle backstop.
+    tester.view.physicalSize = const Size(800, 800);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin-tools-permissions')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PermissionsScreen), findsOneWidget);
+    // The full description lives on the pushed screen as the two capability
+    // labels the tile abbreviates.
+    expect(find.text(kScheduleSwitchLabel), findsOneWidget);
+    expect(find.text(kExamsSwitchLabel), findsOneWidget);
+  });
+
   testWidgets('rows reflect server state and the caption pluralizes',
       (tester) async {
     await pumpPermissions(
@@ -235,6 +283,66 @@ void main() {
       client: _StubClient(teachersBody: kOneTeacherJson),
     );
     expect(find.text('1 teacher'), findsOneWidget);
+  });
+
+  testWidgets(
+      'a long teacher name and email ellipsize to one line with the full '
+      'value in the row Semantics label and the confirmation dialog',
+      (tester) async {
+    // The switch row is wider than a phone under the test font (Ahem glyphs
+    // are square), so the row truncation is asserted on the default surface
+    // where the name column is Expanded and constrained.
+    _setSize(tester, const Size(800, 800));
+    const longName =
+        'Alexandria Bartholomew Fitzgerald-Worthington the Third';
+    const longEmail =
+        'alexandria.bartholomew.fitzgerald-worthington@very-long-school-domain.example.test';
+    final teachersJson = jsonEncode(<Map<String, Object>>[
+      <String, Object>{
+        'uid': 't1',
+        'email': longEmail,
+        'name': longName,
+        'permissions': <String, bool>{
+          'scheduleClasses': false,
+          'createExams': false,
+        },
+      },
+    ]);
+    await pumpPermissions(
+      tester,
+      client: _StubClient(teachersBody: teachersJson),
+    );
+
+    for (final value in <String>[longName, longEmail]) {
+      final text = tester.widget<Text>(find.text(value));
+      expect(text.maxLines, 1, reason: '$value must occupy one line');
+      expect(
+        text.overflow,
+        TextOverflow.ellipsis,
+        reason: '$value must ellipsize, never clip',
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(find.text(value)).didExceedMaxLines,
+        isTrue,
+        reason: '$value must actually overflow the constrained row',
+      );
+    }
+    // The row semantics carry the untruncated values for screen readers.
+    expect(
+      find.byWidgetPredicate(
+        (Widget widget) =>
+            widget is Semantics &&
+            widget.properties.label == '$longName, $longEmail',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('permission-switch-schedule-t1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Allow $longName to schedule and start live classes?'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('granting schedule opens the Allow dialog and PATCHes one key',

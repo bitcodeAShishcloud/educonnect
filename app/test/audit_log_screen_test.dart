@@ -13,6 +13,7 @@ import 'package:educonnect/features/admin/admin_read_providers.dart';
 import 'package:educonnect/features/admin/audit_log_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -453,6 +454,57 @@ void main() {
     expect(summary.maxLines, isNull);
     expect(summary.overflow, isNot(TextOverflow.ellipsis));
   });
+
+  for (final width in <double>[400, 1100]) {
+    testWidgets(
+        'long actor and target values ellipsize per cell at '
+        '${width.toInt()}dp with the full value in tooltip and semantics',
+        (tester) async {
+      _setSize(tester, Size(width, 1500));
+      final handle = tester.ensureSemantics();
+      const longActor =
+          'alexandria.bartholomew.fitzgerald-worthington@very-long-school-domain.example.test';
+      const longTarget =
+          'class-identifier-that-is-far-too-long-for-any-audit-table-cell-000123456789';
+      await pumpAudit(
+        tester,
+        client: _AuditStub(
+          firstBody: _page(<Map<String, dynamic>>[
+            _entry(id: 'long1', actor: longActor, target: longTarget),
+          ]),
+        ),
+      );
+
+      // The full value stays reachable through the cell tooltip.
+      expect(find.byTooltip(longActor), findsOneWidget);
+      expect(find.byTooltip(longTarget), findsOneWidget);
+
+      for (final value in <String>[longActor, longTarget]) {
+        final text = tester.widget<Text>(find.text(value));
+        expect(text.maxLines, 1, reason: '$value must occupy one line');
+        expect(
+          text.overflow,
+          TextOverflow.ellipsis,
+          reason: '$value must ellipsize, never clip',
+        );
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text(value))
+              .didExceedMaxLines,
+          isTrue,
+          reason: '$value must actually overflow its cell',
+        );
+      }
+
+      // The composed entry label carries the untruncated values.
+      final node = tester.getSemantics(
+        find.byKey(const Key('audit-entry-long1')),
+      );
+      expect(node.label, contains(longActor));
+      expect(node.label, contains(longTarget));
+      handle.dispose();
+    });
+  }
 
   testWidgets('each entry is one composed Semantics label', (tester) async {
     _setSize(tester, const Size(1100, 1500));
