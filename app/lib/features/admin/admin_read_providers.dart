@@ -98,6 +98,7 @@ class AuditActionCodes {
   static const String productAssign = 'product.assign';
   static const String meetingCreate = 'meeting.create';
   static const String meetingStatus = 'meeting.status';
+  static const String meetingCancel = 'meeting.cancel';
   static const String examCreate = 'exam.create';
   static const String examPublish = 'exam.publish';
   static const String examClose = 'exam.close';
@@ -115,6 +116,7 @@ class AuditActionCodes {
     productAssign,
     meetingCreate,
     meetingStatus,
+    meetingCancel,
     examCreate,
     examPublish,
     examClose,

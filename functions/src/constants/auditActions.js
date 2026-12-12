@@ -16,6 +16,7 @@ const AUDIT_ACTIONS = Object.freeze({
   PRODUCT_ASSIGN: 'product.assign',
   MEETING_CREATE: 'meeting.create',
   MEETING_STATUS: 'meeting.status',
+  MEETING_CANCEL: 'meeting.cancel',
   EXAM_CREATE: 'exam.create',
   EXAM_PUBLISH: 'exam.publish',
   EXAM_CLOSE: 'exam.close',

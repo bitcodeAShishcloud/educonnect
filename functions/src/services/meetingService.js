@@ -11,7 +11,7 @@
 //   inside a transaction, so a retry cannot double-send (T-02-12).
 
 const { randomUUID } = require('node:crypto');
-const { Timestamp } = require('firebase-admin/firestore');
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getFirestore } = require('../config/firebase');
 const { ApiError } = require('../middleware');
 const { generateJitsiRoomName } = require('../utils/roomName');
@@ -369,6 +369,113 @@ async function setStatus(meetingId, status, notifierOverride, ctx) {
   return { meeting_id: meetingId, status };
 }
 
+// Cancel a meeting: a dedicated terminal transition, NOT another
+// LOCKED_STATUSES value. The teacher PATCH path notifies with the room secret;
+// a cancellation push must never carry it, so cancel has its own primitive,
+// its own audit action and its own secret-free payload (08-RESEARCH Pattern 2,
+// Pitfall 3). Shared by the admin on-behalf route, the revoke cascade and
+// Phase 9's class delete.
+//
+// - scheduled -> cancelled, with cancelled_at from the server clock.
+// - A repeat cancel is an idempotent 200 no-op: no second push, no second audit.
+// - ongoing/ended are refused 409: an ongoing class is never force-ended; a
+//   cancelled meeting can never leave the cancelled state.
+// - Ownership mirrors setStatus: an admin override must name the stored owner
+//   (409 TARGET_MISMATCH); a teacher may only cancel their own meeting (403).
+// - The claim transaction makes the audit row exactly-once and the notify runs
+//   after commit for the claim winner only (T-08-08).
+async function cancelMeeting(meetingId, ctx, notifierOverride) {
+  if (
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
+  ) {
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
+  }
+
+  const firestore = firestoreProvider();
+  const ref = firestore.collection('meetings').doc(meetingId);
+
+  const claim = await firestore.runTransaction(async (transaction) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'meeting not found');
+    }
+    const meeting = snap.data() ?? {};
+
+    if (ctx.override) {
+      // The picker is a hint; the subject's stored owner is the truth.
+      if (ctx.teacherUid !== meeting.teacher_id) {
+        throw new ApiError(
+          'TARGET_MISMATCH',
+          409,
+          'the selected teacher does not own this meeting'
+        );
+      }
+    } else if (ctx.teacherUid !== meeting.teacher_id) {
+      throw new ApiError(
+        'FORBIDDEN',
+        403,
+        'only the class teacher may cancel this meeting'
+      );
+    }
+
+    if (meeting.status === 'cancelled') {
+      // Idempotent repeat: same 200 shape, no write, no audit, no push.
+      return { claimed: false, classId: meeting.class_id };
+    }
+    if (meeting.status === 'ongoing') {
+      // No force-end: participants already inside the room are not ejected.
+      throw new ApiError(
+        'INVALID_STATUS',
+        409,
+        'an ongoing class cannot be cancelled, end it instead'
+      );
+    }
+    if (meeting.status === 'ended') {
+      throw new ApiError('INVALID_STATUS', 409, 'an ended meeting cannot be cancelled');
+    }
+
+    transaction.update(ref, {
+      status: 'cancelled',
+      cancelled_at: FieldValue.serverTimestamp(),
+    });
+
+    if (ctx.actorRole === 'admin') {
+      recordWithin(
+        transaction,
+        firestore,
+        buildEntry({
+          actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+          action: AUDIT_ACTIONS.MEETING_CANCEL,
+          targetType: 'meeting',
+          targetId: meetingId,
+          // Whitelisted summary only: no room name, no join URL.
+          summary: { status: 'cancelled' },
+          outcome: 'success',
+          onBehalfOf: meeting.teacher_id,
+        })
+      );
+    }
+
+    return { claimed: true, classId: meeting.class_id };
+  });
+
+  if (claim.claimed) {
+    // Post-commit only, and only for the winner. The payload is deliberately
+    // {kind, classId, meetingId}: the room secret is withdrawn, not resent.
+    const notify = notifierOverride || resolveNotifier();
+    await notify(claim.classId, {
+      kind: 'meeting-cancelled',
+      classId: claim.classId,
+      meetingId,
+    });
+  }
+
+  return { meeting_id: meetingId, status: 'cancelled' };
+}
+
 module.exports = {
   createMeeting,
   getJoinInfo,
@@ -376,6 +483,7 @@ module.exports = {
   listTeacherMeetings,
   listStudentMeetings,
   setStatus,
+  cancelMeeting,
   buildJoinUrl,
   JITSI_BASE_URL,
   LOCKED_STATUSES,

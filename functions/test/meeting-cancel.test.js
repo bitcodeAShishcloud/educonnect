@@ -294,6 +294,8 @@ test('a forced transaction retry still commits exactly one audit entry and one n
 test('POST /admin/on-behalf/meetings/:meetingId/cancel responds 200 with exactly meeting_id and status', async () => {
   const fake = fakeFirestore(seeded());
   useInjectedDeps(fake);
+  const notifications = [];
+  useNotifier(notifications);
   __setTargetProfileReader(async (uid) =>
     uid === 'teacher-1' ? { uid, role: 'teacher', email: 't1@example.test' } : null
   );

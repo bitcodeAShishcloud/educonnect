@@ -44,7 +44,7 @@ const {
   record,
 } = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
-const { createMeeting, setStatus } = require('../services/meetingService');
+const { createMeeting, setStatus, cancelMeeting } = require('../services/meetingService');
 const {
   createExam,
   publishExam,
@@ -598,6 +598,21 @@ function createAdminRouter() {
         undefined,
         ctx
       );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/on-behalf/meetings/:meetingId/cancel — cancel a scheduled
+  // meeting for the selected teacher. A cancelled meeting is terminal and its
+  // join route stops releasing the room secret; a repeat is an idempotent 200.
+  // A cancel cannot eject participants already inside the public Jitsi room
+  // (metadata only, documented limitation A-08-10).
+  router.post('/on-behalf/meetings/:meetingId/cancel', async (req, res, next) => {
+    try {
+      const ctx = await resolveActionContext(req, req.body?.teacher_id);
+      const result = await cancelMeeting(req.params.meetingId, ctx);
       res.status(200).json(result);
     } catch (err) {
       next(err);

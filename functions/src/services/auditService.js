@@ -78,6 +78,7 @@ const SUMMARY_KEYS = Object.freeze({
   [AUDIT_ACTIONS.PRODUCT_ASSIGN]: Object.freeze(['product']),
   [AUDIT_ACTIONS.MEETING_CREATE]: Object.freeze(['class_id']),
   [AUDIT_ACTIONS.MEETING_STATUS]: Object.freeze(['status']),
+  [AUDIT_ACTIONS.MEETING_CANCEL]: Object.freeze(['status']),
   [AUDIT_ACTIONS.EXAM_CREATE]: Object.freeze(['class_id']),
   [AUDIT_ACTIONS.EXAM_PUBLISH]: Object.freeze(['status']),
   [AUDIT_ACTIONS.EXAM_CLOSE]: Object.freeze(['status']),
