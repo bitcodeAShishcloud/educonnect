@@ -86,6 +86,9 @@ const EVENT_KIND_WHITELIST = Object.freeze([
   'product-assigned',
   'meeting-created',
   'meeting-status',
+  // A cancelled class is a terminal, secret-free event: the payload carries
+  // only kind/classId/meetingId, never the room capability (08-02).
+  'meeting-cancelled',
   'exam-published',
 ]);
 
