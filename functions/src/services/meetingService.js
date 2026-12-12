@@ -20,8 +20,12 @@ const { buildEntry, recordWithin } = require('./auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 
 const JITSI_BASE_URL = 'https://meet.jit.si';
-// Locked status values (meetings schema in PROJECT.md). Nothing else is accepted.
+// Locked status values (meetings schema in PROJECT.md). Nothing else is accepted
+// by the teacher PATCH path: this is the teacher-settable list.
 const LOCKED_STATUSES = Object.freeze(['scheduled', 'ongoing', 'ended']);
+// The persisted schema enum: LOCKED_STATUSES plus the server-owned terminal
+// `cancelled` value (set only by cancelMeeting, never by the PATCH path).
+const MEETING_STATUSES = Object.freeze([...LOCKED_STATUSES, 'cancelled']);
 
 // Injectable seams. Production resolves lazily; tests replace both without
 // touching FCM or credentials.
@@ -199,6 +203,13 @@ async function getJoinInfo(uid, meetingId, role) {
     throw new ApiError('FORBIDDEN', 403, 'not a member of this meeting');
   }
 
+  // Status gate AFTER membership: a cancelled meeting withdraws the room
+  // secret, and the 409 carries no room field. Outsiders already got their
+  // 403 above, so they never learn the meeting's status (T-08-06).
+  if (meeting.status === 'cancelled') {
+    throw new ApiError('MEETING_CANCELLED', 409, 'this live class was cancelled');
+  }
+
   return {
     meeting_id: meeting.meeting_id,
     class_id: meeting.class_id,
@@ -322,6 +333,11 @@ async function setStatus(meetingId, status, notifierOverride, ctx) {
         403,
         'only the class teacher may change meeting status'
       );
+    }
+
+    if (meeting.status === 'cancelled') {
+      // Cancellation is terminal: no transition may leave it (Pitfall 4).
+      throw new ApiError('INVALID_STATUS', 409, 'a cancelled meeting cannot change status');
     }
 
     if (meeting.status === status) {
@@ -487,6 +503,7 @@ module.exports = {
   buildJoinUrl,
   JITSI_BASE_URL,
   LOCKED_STATUSES,
+  MEETING_STATUSES,
   __setFirestoreProvider,
   __setNotifierProvider,
   __resetProviders,
