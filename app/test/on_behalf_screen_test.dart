@@ -3,6 +3,7 @@
 // the real theme is exercised, and every assertion is on a fixed key, exact
 // UI-SPEC copy or the recorded request. The picker is selection state only:
 // teacherUidProvider is asserted untouched after every interaction.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
@@ -33,12 +34,35 @@ class _Recorded {
   String toString() => '$method $path $body';
 }
 
+class _Reply {
+  const _Reply(this.status, this.body);
+
+  final int status;
+  final String body;
+}
+
 class _Stub extends http.BaseClient {
   _Stub({
     this.teachersBody = '[]',
+    this.meetingsBody = '[]',
+    this.examsBody = '[]',
+    this.replies = const <String, _Reply>{},
+    this.meetingsGate,
+    this.holdMeetings = false,
   });
 
   final String teachersBody;
+  final String meetingsBody;
+  final String examsBody;
+
+  /// Exact `METHOD /path` overrides for action responses (create, status,
+  /// publish, close, error codes).
+  final Map<String, _Reply> replies;
+
+  /// When [holdMeetings] is true a meetings GET waits for this gate, so a
+  /// switch can be observed mid-load.
+  final Completer<void>? meetingsGate;
+  bool holdMeetings;
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -47,13 +71,29 @@ class _Stub extends http.BaseClient {
     final path = request.url.path;
     requests.add(_Recorded(request.method, path, body));
 
+    if (request.method == 'GET' &&
+        path.endsWith('/teacher/meetings') &&
+        holdMeetings &&
+        meetingsGate != null) {
+      await meetingsGate!.future;
+    }
+
+    final override = replies['${request.method} $path'];
+    var status = 200;
     var payload = request.method == 'GET' ? '[]' : '{}';
-    if (request.method == 'GET' && path.endsWith('/admin/teachers')) {
+    if (override != null) {
+      status = override.status;
+      payload = override.body;
+    } else if (request.method == 'GET' && path.endsWith('/admin/teachers')) {
       payload = teachersBody;
+    } else if (request.method == 'GET' && path.endsWith('/teacher/meetings')) {
+      payload = meetingsBody;
+    } else if (request.method == 'GET' && path.endsWith('/teacher/exams')) {
+      payload = examsBody;
     }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
-      200,
+      status,
       request: request,
     );
   }
@@ -322,5 +362,172 @@ void main() {
     }
     final banner = tester.widget<Semantics>(bannerFinder);
     expect(banner.properties.label, 'Acting as $longName, $longEmail');
+  });
+
+  // ---- Task 2: meetings ---------------------------------------------------
+
+  const String meetingsJson = '['
+      '{"meeting_id":"m1","class_id":"c1","title":"Algebra",'
+      '"scheduled_time":1800000000000,"jitsi_room_name":"","join_url":"",'
+      '"status":"scheduled","teacher_id":"t1"},'
+      '{"meeting_id":"m2","class_id":"c2","title":"Geometry",'
+      '"scheduled_time":1800000000000,"jitsi_room_name":"","join_url":"",'
+      '"status":"ongoing","teacher_id":"t2"}'
+      ']';
+
+  testWidgets(
+      'meetings: only the selected teacher rows render and every request '
+      'carries the target', (tester) async {
+    final stub = _Stub(teachersBody: _teachersJson, meetingsBody: meetingsJson);
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    expect(find.text('Algebra'), findsOneWidget);
+    expect(find.text('Geometry'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-meeting-title')),
+      'Trigonometry',
+    );
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-meeting-class')),
+      'c1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('on-behalf-meeting-time')),
+      '1800000000000',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('on-behalf-schedule')));
+    await tester.tap(find.byKey(const Key('on-behalf-schedule')));
+    await tester.pumpAndSettle();
+
+    final schedules = stub.requests
+        .where((r) =>
+            r.method == 'POST' && r.path == '/api/admin/on-behalf/meetings')
+        .toList();
+    expect(schedules, hasLength(1));
+    final scheduleBody = jsonDecode(schedules.single.body!) as Map<String, dynamic>;
+    expect(scheduleBody['teacher_id'], 't1');
+    expect(scheduleBody['class_id'], 'c1');
+    expect(scheduleBody['title'], 'Trigonometry');
+    expect(scheduleBody.values, isNot(contains('admin-1')));
+
+    await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
+    final starts = stub.requests
+        .where((r) => r.method == 'PATCH' && r.path.contains('/m1/status'))
+        .toList();
+    expect(starts, hasLength(1));
+    expect(
+      jsonDecode(starts.single.body!),
+      <String, dynamic>{'status': 'ongoing', 'teacher_id': 't1'},
+    );
+    expect(find.text('live'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('on-behalf-end-m1')));
+    await tester.pumpAndSettle();
+    final end = stub.requests.lastWhere(
+      (r) => r.method == 'PATCH' && r.path.contains('/m1/status'),
+    );
+    expect(
+      jsonDecode(end.body!),
+      <String, dynamic>{'status': 'ended', 'teacher_id': 't1'},
+    );
+    expect(find.text('ended'), findsOneWidget);
+  });
+
+  testWidgets(
+      'meetings: an admin with an empty permission map can start and end a '
+      'teacher meeting', (tester) async {
+    final stub = _Stub(teachersBody: _teachersJson, meetingsBody: meetingsJson);
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    // Both the caller and the target carry empty maps (A-06).
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('on-behalf-start-m1')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(const Key('on-behalf-end-m1')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets(
+      'meetings: a 409 mismatch renders the fixed copy and refreshes the list',
+      (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: meetingsJson,
+      replies: <String, _Reply>{
+        'PATCH /api/admin/on-behalf/meetings/m1/status': const _Reply(
+          409,
+          '{"error":{"code":"TARGET_MISMATCH","message":"server text"}}',
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+    final before = stub.callsTo('/teacher/meetings').length;
+
+    await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(kOnBehalfActionErrorCopy), findsOneWidget);
+    expect(find.textContaining('server text'), findsNothing);
+    expect(stub.callsTo('/teacher/meetings').length, before + 1);
+  });
+
+  testWidgets(
+      'meetings: a 404 clears the selection with the teacher-gone copy',
+      (tester) async {
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: meetingsJson,
+      replies: <String, _Reply>{
+        'PATCH /api/admin/on-behalf/meetings/m1/status': const _Reply(
+          404,
+          '{"error":{"code":"NOT_FOUND","message":"missing"}}',
+        ),
+      },
+    );
+    final harness = await pumpOnBehalf(tester, client: stub, acting: _ada);
+
+    await tester.tap(find.byKey(const Key('on-behalf-start-m1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(kOnBehalfTeacherGoneCopy), findsOneWidget);
+    expect(find.byKey(const Key('acting-as-banner')), findsNothing);
+    expect(harness.container.read(actingAsProvider), isNull);
+    expect(find.text(kOnBehalfNoTeacherReason), findsNWidgets(2));
+  });
+
+  testWidgets(
+      'meetings: switching teachers never shows the previous rows while '
+      'loading', (tester) async {
+    final gate = Completer<void>();
+    final stub = _Stub(
+      teachersBody: _teachersJson,
+      meetingsBody: meetingsJson,
+      meetingsGate: gate,
+    );
+    await pumpOnBehalf(tester, client: stub, acting: _ada);
+    expect(find.text('Algebra'), findsOneWidget);
+
+    stub.holdMeetings = true;
+    await tester.tap(find.byKey(const Key('on-behalf-teacher-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Grace Hopper').last);
+    await tester.pump();
+
+    expect(find.text('Algebra'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsWidgets);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Geometry'), findsOneWidget);
   });
 }
