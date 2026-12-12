@@ -451,6 +451,42 @@ void main() {
     }
   });
 
+  for (final width in <double>[400, 1100]) {
+    testWidgets(
+        'long result values ellipsize to one line with the full value in a '
+        'tooltip at ${width.toInt()}dp', (tester) async {
+      _setSize(tester, Size(width, 1500));
+      const longStudent =
+          'student-identifier-that-is-far-too-long-for-any-results-cell-000123456789';
+      const longExam =
+          'A very long exam title that cannot possibly fit in one table cell';
+      await pumpResults(
+        tester,
+        client: _ResultsStub(
+          exams: <Map<String, dynamic>>[
+            _exam(id: 'e1', classId: 'c1', title: longExam),
+          ],
+          submissionsByExam: <String, List<Map<String, dynamic>>>{
+            'e1': <Map<String, dynamic>>[
+              _submission(id: 's1', examId: 'e1', studentId: longStudent),
+            ],
+          },
+        ),
+      );
+
+      for (final value in <String>[longStudent, longExam]) {
+        expect(find.byTooltip(value), findsOneWidget);
+        final text = tester.widget<Text>(find.text(value));
+        expect(text.maxLines, 1, reason: '$value must occupy one line');
+        expect(
+          text.overflow,
+          TextOverflow.ellipsis,
+          reason: '$value must ellipsize, never clip',
+        );
+      }
+    });
+  }
+
   testWidgets('AllResultsScreen(initialExamId) pre-applies the exam filter',
       (tester) async {
     _setSize(tester, const Size(1100, 1500));
