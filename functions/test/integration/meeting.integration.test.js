@@ -56,6 +56,17 @@ async function createUserWithRole(label, role) {
     password,
     returnSecureToken: true,
   });
+  // Phase 6: /teacher re-reads users/{uid}; seed the caller profile with the
+  // permissions this suite exercises.
+  await getFirestore().collection('users').doc(uid).set({
+    uid,
+    email,
+    role: role ?? 'student',
+    permissions: role === 'teacher' ? { scheduleClasses: true } : {},
+    fcm_tokens: [],
+    assigned_products: [],
+    created_at: Timestamp.now(),
+  });
   return { uid, idToken: signIn.idToken };
 }
 

@@ -5,7 +5,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getAuth } = require('../../src/config/firebase');
+const { Timestamp } = require('firebase-admin/firestore');
+const { getAuth, getFirestore } = require('../../src/config/firebase');
 
 const PROJECT_ID = 'demo-educonnect';
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
@@ -45,6 +46,16 @@ async function createUserWithRole(label, role) {
     email,
     password,
     returnSecureToken: true,
+  });
+  // Phase 6: the claims route re-reads users/{uid}; seed the caller profile.
+  await getFirestore().collection('users').doc(uid).set({
+    uid,
+    email,
+    role: role ?? 'student',
+    permissions: {},
+    fcm_tokens: [],
+    assigned_products: [],
+    created_at: Timestamp.now(),
   });
   return { uid, idToken: signIn.idToken };
 }

@@ -9,6 +9,7 @@
 // enforced inside meetingService, never from a body-supplied teacher id.
 
 const express = require('express');
+const { requirePermission } = require('../middleware');
 const { createMeeting, setStatus, listTeacherMeetings } = require('../services/meetingService');
 const {
   createExam,
@@ -31,7 +32,8 @@ function createTeacherRouter() {
   });
 
   // POST /api/teacher/meetings — server generates the unguessable room name.
-  router.post('/meetings', async (req, res, next) => {
+  // Gated by the per-teacher scheduleClasses permission (admin bypass).
+  router.post('/meetings', requirePermission('scheduleClasses'), async (req, res, next) => {
     try {
       const meeting = await createMeeting(req.user.uid, req.body ?? {});
       res.status(200).json(meeting);
@@ -43,15 +45,24 @@ function createTeacherRouter() {
   // PATCH /api/teacher/meetings/:meetingId/status — only the locked statuses
   // are accepted. Ownership/role is checked in the service with req.user;
   // the status value itself always comes from the server-side whitelist.
-  router.patch('/meetings/:meetingId/status', async (req, res, next) => {
-    try {
-      const status = req.body?.status;
-      const result = await setStatus(req.params.meetingId, status, undefined, req.user);
-      res.status(200).json(result);
-    } catch (err) {
-      next(err);
+  // Starting (ongoing) is gated by scheduleClasses; ending is never gated so a
+  // revoked teacher can always end a live class.
+  router.patch(
+    '/meetings/:meetingId/status',
+    (req, res, next) => {
+      if (req.body?.status !== 'ongoing') return next();
+      return requirePermission('scheduleClasses')(req, res, next);
+    },
+    async (req, res, next) => {
+      try {
+        const status = req.body?.status;
+        const result = await setStatus(req.params.meetingId, status, undefined, req.user);
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
   // GET /api/teacher/exams — metadata-only reload after a restart. Additive
   // route inside this router so the mount-time requireRole guard applies; the
@@ -66,8 +77,9 @@ function createTeacherRouter() {
 
   // POST /api/teacher/exams — create a draft with the full server-held
   // question set (including correct_option_index). Ownership of the class is
-  // checked in examService from req.user, never from a body field.
-  router.post('/exams', async (req, res, next) => {
+  // checked in examService from req.user, never from a body field. Gated by
+  // the per-teacher createExams permission.
+  router.post('/exams', requirePermission('createExams'), async (req, res, next) => {
     try {
       const exam = await createExam(req.user.uid, req.body ?? {});
       res.status(200).json(exam);
@@ -78,14 +90,19 @@ function createTeacherRouter() {
 
   // POST /api/teacher/exams/:examId/publish — commit status, then push an
   // answer-free notification to the class through the injected notifier.
-  router.post('/exams/:examId/publish', async (req, res, next) => {
-    try {
-      const result = await publishExam(req.params.examId, undefined, req.user);
-      res.status(200).json(result);
-    } catch (err) {
-      next(err);
+  // Gated by the per-teacher createExams permission.
+  router.post(
+    '/exams/:examId/publish',
+    requirePermission('createExams'),
+    async (req, res, next) => {
+      try {
+        const result = await publishExam(req.params.examId, undefined, req.user);
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
     }
-  });
+  );
 
   // GET /api/teacher/exams/:examId/submissions — teacher/admin only (mount
   // guard) and ownership-scoped in the service. Students are rejected with 403.

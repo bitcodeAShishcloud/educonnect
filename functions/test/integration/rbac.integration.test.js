@@ -74,14 +74,14 @@ test('missing Bearer token is rejected with 401 and the uniform envelope', async
   assertErrorEnvelope(await response.json());
 });
 
-test('claims-bearing token gets 200 with only uid and role', async () => {
+test('claims-bearing token gets 200 with uid, role and a default-deny permissions map', async () => {
   const { uid, idToken } = await createUserWithRole('student', 'student');
   const response = await fetch(`${FUNCTION_BASE}/auth/me`, {
     headers: { Authorization: `Bearer ${idToken}` },
   });
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual(body, { uid, role: 'student' });
+  assert.deepEqual(body, { uid, role: 'student', permissions: {} });
   assert.ok(!Object.prototype.hasOwnProperty.call(body, 'error'));
 });
 

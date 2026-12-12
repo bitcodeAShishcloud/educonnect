@@ -5,6 +5,7 @@
 // role come ONLY from the verified ID token — never from the request body.
 
 const { getAuth } = require('./config/firebase');
+const { isPermissionKey } = require('./constants/permissions');
 
 // Locked by PROJECT.md / CONTEXT.md: role is one of exactly these three values.
 const ALLOWED_ROLES = ['admin', 'teacher', 'student'];
@@ -53,6 +54,76 @@ function requireRole(roles) {
   };
 }
 
+// --- Fresh-read caller context (Phase 6) ----------------------------------
+//
+// The token carries only the role claim. Permissions are revocable and live in
+// users/{uid}, so every privileged request re-reads the profile instead of
+// trusting the token or any cached value. A module-scope cache is forbidden:
+// a warm Cloud Run instance would keep a revoked permission alive.
+
+// Injectable for unit tests only; production resolves the users/{uid}
+// document through the shared firestore service on each request.
+let callerProfileReader = null;
+
+function __setCallerProfileReader(reader) {
+  callerProfileReader = reader;
+}
+
+function __resetCallerProfileReader() {
+  callerProfileReader = null;
+}
+
+function defaultCallerProfileReader(uid) {
+  // Lazy require: firestoreService imports ApiError from this module, so a
+  // load-time require here would be a partial-export cycle.
+  const { getDocument } = require('./services/firestoreService');
+  return getDocument('users', uid);
+}
+
+// A permission map is data, never a promise: anything but a plain object is
+// replaced by the empty default-deny map.
+function sanitizePermissions(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {};
+  return { ...value };
+}
+
+async function authorizePrivileged(req, _res, next) {
+  try {
+    const reader = callerProfileReader ?? defaultCallerProfileReader;
+    const profile = await reader(req.user.uid);
+    if (!profile) {
+      throw new ApiError('FORBIDDEN', 403, 'caller profile missing');
+    }
+    if (profile.role !== req.user.role) {
+      // A demoted admin keeps the admin claim until token expiry: fail closed.
+      throw new ApiError('TOKEN_STALE', 401, 'role changed; refresh the token');
+    }
+    req.caller = {
+      uid: req.user.uid,
+      role: profile.role,
+      email: profile.email ?? null,
+      permissions: sanitizePermissions(profile.permissions),
+    };
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+function requirePermission(name) {
+  if (!isPermissionKey(name)) {
+    // Misconfiguration fails at construction, never as an open guard.
+    throw new ApiError('FORBIDDEN', 403, `invalid permission configuration: ${name}`);
+  }
+
+  return (req, _res, next) => {
+    if (req.caller?.role === 'admin') return next(); // the one documented bypass
+    // Default-deny: only a literal boolean true allows.
+    if (req.caller?.permissions?.[name] === true) return next();
+    return next(new ApiError('PERMISSION_REQUIRED', 403, `missing permission: ${name}`));
+  };
+}
+
 function errorHandler(err, _req, res, _next) {
   const owned = err instanceof ApiError;
   const status = owned ? err.status : 500;
@@ -61,4 +132,15 @@ function errorHandler(err, _req, res, _next) {
   res.status(status).json({ error: { code, message } });
 }
 
-module.exports = { authenticate, requireRole, ApiError, errorHandler, ALLOWED_ROLES };
+module.exports = {
+  authenticate,
+  requireRole,
+  authorizePrivileged,
+  requirePermission,
+  sanitizePermissions,
+  ApiError,
+  errorHandler,
+  ALLOWED_ROLES,
+  __setCallerProfileReader,
+  __resetCallerProfileReader,
+};

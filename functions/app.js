@@ -7,7 +7,7 @@
 const express = require('express');
 const cors = require('cors');
 
-const { authenticate, requireRole, errorHandler } = require('./src/middleware');
+const { authenticate, requireRole, authorizePrivileged, errorHandler } = require('./src/middleware');
 const { createAuthRouter } = require('./src/routes/authRoutes');
 const { createAdminRouter } = require('./src/routes/adminRoutes');
 const { createTeacherRouter } = require('./src/routes/teacherRoutes');
@@ -32,13 +32,18 @@ function createApp() {
   // handler, so no route in this group can forget it (T-02-17). The public URL
   // is /api/admin/* because `api` is the function name; the internal mount is
   // role-relative /admin to avoid a doubled /api (the 02-01 proven pattern).
-  app.use('/admin', requireRole(['admin']), createAdminRouter());
+  app.use('/admin', requireRole(['admin']), authorizePrivileged, createAdminRouter());
 
   // Teacher group: teacher or admin only. The public URL is
   // /api/teacher/meetings because `api` is the function name; the internal
   // mount is role-relative /teacher to avoid a doubled /api (D-01, 02-01
   // proven pattern). Class ownership is checked in meetingService.
-  app.use('/teacher', requireRole(['teacher', 'admin']), createTeacherRouter());
+  app.use(
+    '/teacher',
+    requireRole(['teacher', 'admin']),
+    authorizePrivileged,
+    createTeacherRouter()
+  );
 
   // Student group: students only. The public URL is
   // /api/student/exams/:examId because `api` is the function name; the internal
