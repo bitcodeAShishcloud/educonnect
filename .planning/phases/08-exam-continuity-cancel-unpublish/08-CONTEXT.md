@@ -26,6 +26,13 @@ Make cancellation safe: admin can cancel any meeting (new `cancelled` status, jo
 - [Join gate] Q: "What does the join route return for a cancelled meeting?" Q → Selected: "409 MEETING_CANCELLED with no room name or join URL" (reversible: one response).
 - [Rules] Q: "Client access to attempt records?" → Selected: "Admin-SDK only; students reach their attempt through the exam API, never direct reads" (reversible: rules block).
 
+### Research Open Questions (resolved)
+- [A1 Deadline] Q: "What is the attempt deadline?" → Selected: "attempt.started_at + exam.duration_minutes + 60s server time" (user-confirmed). **Reversibility:** costly — affects acceptance of submitted answers; user-approved.
+- [Resume after close] Q: "Can an attempt holder re-open a closed exam?" → Selected: "Yes to read their sanitized questions and autosave until the attempt deadline; no new attempts can start after close" (reversible: one predicate).
+- [Ongoing meeting cancel] Q: "Does cancel affect an ongoing meeting?" → Selected: "No force-end; admin cancel applies to scheduled meetings, consistent with the locked revoke decision" (reversible: scope check).
+- [Close surface] Q: "Unpublish vs close?" → Selected: "One admin 'close' action sets `closed`; the revoke cascade sends no-attempt exams back to `draft` and closes exams with attempts" (reversible: status mapping).
+- [Cascade audit] Q: "Where is the cascade audit entry?" → Selected: "`permission.update` entry in the transaction, plus one `permission.cascade` summary entry with counts after the cascade" (reversible: constants).
+
 ### the agent's Discretion
 
 Internal file layout, batching size, test organization, and exact copy strings (within approved UI-SPEC tokens for the small banners).
