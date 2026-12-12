@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 7
 current_phase_name: Admin-on-Behalf Actions
 status: executing
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-12-12T06:50:45.000Z"
+stopped_at: Completed 07-02-PLAN.md
+last_updated: "2026-12-12T07:12:00.000Z"
 last_activity: 2026-12-12
-last_activity_desc: Completed 07-01 (admin on-behalf meeting actions)
-state_head: e39cbfc26780197529650fc97e14ba8740cb0825
+last_activity_desc: Completed 07-02 (admin on-behalf exam actions)
+state_head: 252b0c5cba0d5bbd8c5001234e162b7cc8fc2686
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 8
-  completed_plans: 5
+  completed_plans: 6
   percent: 17
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 7 (Admin-on-Behalf Actions) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Executing Phase 7
-Last activity: 2026-12-12 — Completed 07-01 (admin on-behalf meeting actions)
+Last activity: 2026-12-12 — Completed 07-02 (admin on-behalf exam actions)
 
 Progress: [██░░░░░░░░] 17%
 
@@ -48,6 +48,7 @@ Progress: [██░░░░░░░░] 17%
 | Phase 6 P3 | 17min | 3 tasks | 10 files |
 | Phase 6 P4 | 16min | 2 tasks | 6 files |
 | Phase 07 P01 | 55min | 3 tasks | 11 files |
+| Phase 07 P02 | 15min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -70,6 +71,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 7]: On-behalf ownership is always written to the selected teacher; audit `on_behalf_of` is derived from the subject document, never the request body
 - [Phase 7]: On-behalf status uses a transaction claim; a repeat transition returns 200 with no second audit row or push
 - [Phase 7]: Admin mutations on /teacher without an on-behalf target are deliberately 422 INVALID_TEACHER_ID; admin reads there stay 200
+- [Phase 7]: Exam close is a server-window-guarded lifecycle transition (draft → published → closed) storing closed_at only; a repeat close is a 200 no-op
+- [Phase 7]: Exam metadata exposes teacherId (non-secret owner uid) so admin on-behalf lists can group by the selected teacher
+- [Phase 7]: Exam publish audits only the admin on-behalf path and notifies only the transaction claim winner
 
 ### Pending Todos
 
@@ -99,10 +103,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T06:50:45.000Z
-Stopped at: Completed 07-01-PLAN.md
+Last session: 2026-12-12T07:12:00.000Z
+Stopped at: Completed 07-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Continue Phase 7 with /gsd-execute-phase 7 (07-02 next)
+- Continue Phase 7 with /gsd-execute-phase 7 (07-03 next)
