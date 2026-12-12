@@ -205,7 +205,11 @@ String formatAuditTimestamp(DateTime time) {
 
 /// Flattens the whitelisted summary projection into one readable line. Only
 /// scalars survive the server allow-list, so no secret can be rendered here.
-String formatAuditSummary(Object? summary) {
+/// Top-level keys named in [exclude] are skipped.
+String formatAuditSummary(
+  Object? summary, {
+  Set<String> exclude = const <String>{},
+}) {
   if (summary == null) return 'No details';
   final parts = <String>[];
   void walk(String prefix, Object? value) {
@@ -240,6 +244,7 @@ class AuditEntry {
     this.summary,
     this.outcome,
     this.createdAt,
+    this.onBehalfOf,
   });
 
   final String id;
@@ -252,6 +257,9 @@ class AuditEntry {
   final Object? summary;
   final String? outcome;
   final DateTime? createdAt;
+
+  /// Target teacher uid for an on-behalf entry (null for every other entry).
+  final String? onBehalfOf;
 
   String get actor =>
       (actorLabel != null && actorLabel!.isNotEmpty) ? actorLabel! : (actorUid ?? 'Unknown');
@@ -288,6 +296,7 @@ class AuditEntry {
       summary: json['summary'],
       outcome: text(json['outcome']),
       createdAt: rawCreated is String ? DateTime.tryParse(rawCreated) : null,
+      onBehalfOf: text(json['on_behalf_of']),
     );
   }
 }

@@ -31,6 +31,7 @@ const PROJECTION_KEYS = [
   'actor_uid',
   'created_at',
   'id',
+  'on_behalf_of',
   'outcome',
   'summary',
   'target_id',
@@ -307,6 +308,26 @@ test('the projection has the exact keys, an ISO created_at and no expire_at', as
     assert.equal(typeof entries[0].created_at, 'string');
     assert.ok(Number.isFinite(Date.parse(entries[0].created_at)));
     assert.ok(!Object.prototype.hasOwnProperty.call(entries[0], 'expire_at'));
+  });
+});
+
+test('the projection carries on_behalf_of: null when absent and the uid when attributed', async () => {
+  const withoutField = auditRow('no-field', 1000);
+  delete withoutField.on_behalf_of;
+  const fake = fakeFirestore({
+    audit_logs: {
+      'no-field': withoutField,
+      attributed: auditRow('attributed', 2000, { on_behalf_of: 't1' }),
+    },
+  });
+  await withProvider(fake, async () => {
+    const { entries } = await listAudit({});
+    const byId = Object.fromEntries(entries.map((entry) => [entry.id, entry]));
+    assert.equal(byId['no-field'].on_behalf_of, null);
+    assert.equal(byId.attributed.on_behalf_of, 't1');
+    for (const entry of entries) {
+      assert.ok(!Object.prototype.hasOwnProperty.call(entry, 'expire_at'));
+    }
   });
 });
 

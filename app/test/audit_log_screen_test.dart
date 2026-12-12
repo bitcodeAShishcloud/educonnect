@@ -5,6 +5,7 @@
 // the composed accessibility label.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
@@ -38,6 +39,7 @@ Map<String, dynamic> _entry({
   String outcome = 'success',
   String createdAt = '2026-12-12T15:05:00.000Z',
   Map<String, dynamic>? summary,
+  String? onBehalfOf,
 }) {
   return <String, dynamic>{
     'id': id,
@@ -47,6 +49,7 @@ Map<String, dynamic> _entry({
     'action': action,
     'target_type': 'user',
     'target_id': target,
+    'on_behalf_of': onBehalfOf,
     'summary': summary ??
         <String, dynamic>{
           'changed': <String, dynamic>{
@@ -214,6 +217,59 @@ void main() {
       'changed.scheduleClasses.from: false, changed.scheduleClasses.to: true',
     );
     expect(formatAuditSummary(null), 'No details');
+  });
+
+  test('summary formatter skips excluded top-level keys only', () {
+    expect(
+      formatAuditSummary(
+        <String, dynamic>{'on_behalf_of': 't1', 'status': 'closed'},
+        exclude: const <String>{'on_behalf_of'},
+      ),
+      'status: closed',
+    );
+    expect(
+      formatAuditSummary(
+        <String, dynamic>{'on_behalf_of': 't1'},
+        exclude: const <String>{'on_behalf_of'},
+      ),
+      'No details',
+    );
+    // Only the top level is excluded: a nested same-named key still renders.
+    expect(
+      formatAuditSummary(
+        <String, dynamic>{
+          'changed': <String, dynamic>{'on_behalf_of': 'x'},
+        },
+        exclude: const <String>{'on_behalf_of'},
+      ),
+      'changed.on_behalf_of: x',
+    );
+  });
+
+  test('AuditActionCodes mirrors every Node AUDIT_ACTIONS value', () {
+    const phase7 = <String>[
+      'meeting.create',
+      'meeting.status',
+      'exam.create',
+      'exam.publish',
+      'exam.close',
+    ];
+    for (final code in phase7) {
+      expect(AuditActionCodes.all, contains(code));
+    }
+    // Drift guard: the Node constants are the source of truth.
+    final source = File(
+      '../functions/src/constants/auditActions.js',
+    ).readAsStringSync();
+    final nodeCodes = RegExp("'([a-z]+\\.[a-z_]+)'")
+        .allMatches(source)
+        .map((match) => match.group(1)!)
+        .toSet();
+    expect(nodeCodes, isNotEmpty);
+    for (final code in nodeCodes) {
+      expect(AuditActionCodes.all, contains(code),
+          reason: 'Dart mirror is missing $code');
+    }
   });
 
   testWidgets('first page loading renders a centered 40dp indicator',
@@ -520,6 +576,49 @@ void main() {
         tester.getSemantics(find.byKey(const Key('audit-entry-a1')));
     expect(node.label, expected);
     handle.dispose();
+  });
+
+  testWidgets('an attributed entry renders exactly one on-behalf chip and the '
+      'summary never repeats the key', (tester) async {
+    _setSize(tester, const Size(1100, 1500));
+    final handle = tester.ensureSemantics();
+    await pumpAudit(
+      tester,
+      client: _AuditStub(
+        firstBody: _page(<Map<String, dynamic>>[
+          _entry(
+            id: 'ob1',
+            action: 'exam.close',
+            target: 'exam-9',
+            onBehalfOf: 't1',
+            summary: <String, dynamic>{
+              'on_behalf_of': 't1',
+              'status': 'closed',
+            },
+          ),
+        ]),
+      ),
+    );
+
+    expect(find.byKey(const Key('audit-on-behalf-ob1')), findsOneWidget);
+    expect(find.text('On behalf of t1'), findsOneWidget);
+    // The key is excluded from the flattened summary line.
+    expect(find.textContaining('on_behalf_of'), findsNothing);
+    expect(find.text('status: closed'), findsOneWidget);
+
+    final node = tester.getSemantics(find.byKey(const Key('audit-entry-ob1')));
+    expect(node.label, contains('on behalf of t1'));
+    expect('on behalf of t1'.allMatches(node.label).length, 1);
+    handle.dispose();
+  });
+
+  testWidgets('an unattributed entry renders no on-behalf chip',
+      (tester) async {
+    _setSize(tester, const Size(1100, 1500));
+    await pumpAudit(tester);
+
+    expect(find.byKey(const Key('audit-on-behalf-a1')), findsNothing);
+    expect(find.textContaining('On behalf of'), findsNothing);
   });
 
   testWidgets('no filters renders the no-entries empty state',
