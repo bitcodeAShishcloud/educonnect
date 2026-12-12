@@ -40,11 +40,13 @@ class BuilderQuestion {
   bool get isComplete {
     if (text.trim().isEmpty) return false;
     if (options.where((o) => o.trim().isNotEmpty).length < 2) return false;
-    if (answerIndex == null ||
-        answerIndex! < 0 ||
-        answerIndex! >= options.length) {
+    final index = answerIndex;
+    if (index == null || index < 0 || index >= options.length) {
       return false;
     }
+    // The selected option itself must be non-empty: an invisible correct
+    // choice is unanswerable (WR-04).
+    if (options[index].trim().isEmpty) return false;
     return marks > 0;
   }
 

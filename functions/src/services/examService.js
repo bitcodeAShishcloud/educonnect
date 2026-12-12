@@ -354,8 +354,20 @@ function validateQuestions(questions) {
     ) {
       throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs at least two string options`);
     }
+    if (options.filter((option) => option.trim().length > 0).length < 2) {
+      throw new ApiError(
+        'INVALID_QUESTION',
+        422,
+        `question ${index} needs at least two non-empty options`
+      );
+    }
     if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) {
       throw new ApiError('INVALID_QUESTION', 422, `question ${index} has an invalid correct_option_index`);
+    }
+    // An empty correct option is ungradeable from a student's perspective: the
+    // invisible choice could never be selected meaningfully (WR-04).
+    if (options[answer].trim().length === 0) {
+      throw new ApiError('INVALID_QUESTION', 422, `question ${index} correct option must not be empty`);
     }
     if (typeof marks !== 'number' || !Number.isFinite(marks) || marks < 0) {
       throw new ApiError('INVALID_QUESTION', 422, `question ${index} needs non-negative marks`);

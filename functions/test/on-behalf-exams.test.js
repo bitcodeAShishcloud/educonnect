@@ -353,6 +353,33 @@ test('on-behalf exam create still validates questions before any write', async (
   });
 });
 
+test('on-behalf exam create rejects an empty correct option', async () => {
+  const fake = fakeFirestore(seededState());
+  await withHarness(fake, profiles(), async () => {
+    await withServer(async (base) => {
+      const emptyAnswer = await request(base, 'POST', '/admin/on-behalf/exams', 'admin-token', {
+        teacher_id: 'teacher-1',
+        ...examBody({
+          // Two non-empty options exist, but the SELECTED one is empty.
+          questions: [
+            {
+              id: 'q1',
+              question_text: 'Q?',
+              options: ['a', 'b', ''],
+              correct_option_index: 2,
+              marks: 2,
+            },
+          ],
+        }),
+      });
+      assert.equal(emptyAnswer.status, 422);
+      assert.equal((await emptyAnswer.json()).error.code, 'INVALID_QUESTION');
+      assert.deepEqual(Object.keys(fake.store.exams), []);
+      assert.deepEqual(Object.keys(fake.store.audit_logs), []);
+    });
+  });
+});
+
 test('a forced transaction retry still commits exactly one audit entry', async () => {
   const fake = fakeFirestore(seededState());
   fake.setRetryHook(() => {

@@ -235,6 +235,24 @@ void main() {
     expect(encoded.contains('2 + 2 = ?'), isTrue);
   });
 
+  test('a question is incomplete when its selected option is empty', () {
+    const valid = BuilderQuestion(
+      text: '2 + 2 = ?',
+      options: <String>['3', '4'],
+      answerIndex: 1,
+      marksText: '5',
+    );
+    expect(valid.isComplete, isTrue);
+
+    const emptySelected = BuilderQuestion(
+      text: '2 + 2 = ?',
+      options: <String>['3', '4', ''],
+      answerIndex: 2,
+      marksText: '5',
+    );
+    expect(emptySelected.isComplete, isFalse);
+  });
+
   testWidgets('failed create keeps the draft and shows canonical error with Retry',
       (tester) async {
     final stub = _ExamStubClient(
