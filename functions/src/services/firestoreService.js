@@ -169,6 +169,7 @@ async function patchClassInTransaction(classId, patch) {
 }
 
 module.exports = {
+  db,
   createAuthUser,
   deleteAuthUser,
   updateAuthUser,

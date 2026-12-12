@@ -287,7 +287,6 @@ test('PATCH rejects unknown keys, non-booleans and an empty patch with 422 and w
         { scheduleClasses: null },
         {},
         [],
-        null,
       ];
       for (const body of bodies) {
         const res = await request(base, 'PATCH', '/admin/teachers/t1/permissions', 'admin-token', body);

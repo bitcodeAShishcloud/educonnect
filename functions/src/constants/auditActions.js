@@ -1,0 +1,21 @@
+'use strict';
+
+// Canonical audit action codes. Every audit write names one of these values and
+// the admin audit filter UI consumes the same set, so a code is never a bare
+// string literal at a call site.
+
+const AUDIT_ACTIONS = Object.freeze({
+  PERMISSION_UPDATE: 'permission.update',
+  ROLE_CHANGE: 'role.change',
+  USER_CREATE: 'user.create',
+  USER_UPDATE: 'user.update',
+  USER_DELETE: 'user.delete',
+  CLASS_CREATE: 'class.create',
+  CLASS_UPDATE: 'class.update',
+  CLASS_DELETE: 'class.delete',
+  PRODUCT_ASSIGN: 'product.assign',
+});
+
+const AUDIT_ACTION_CODES = Object.freeze(Object.values(AUDIT_ACTIONS));
+
+module.exports = { AUDIT_ACTIONS, AUDIT_ACTION_CODES };

@@ -32,6 +32,8 @@ const {
   patchClassInTransaction,
 } = require('../services/firestoreService');
 const { notifyUser } = require('../services/notificationService');
+const { setPermissions } = require('../services/permissionService');
+const { listAudit } = require('../services/auditService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable; membership merges happen in the transaction.
@@ -304,6 +306,58 @@ function createAdminRouter() {
         countCollection('exams'),
       ]);
       res.status(200).json({ users, meetings, exams });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // --- Permission management & audit projection (Phase 6) -------------------
+
+  // PATCH /api/admin/teachers/:uid/permissions — the only grant/revoke path.
+  // The field is server-owned: this route (behind the admin mount) is the sole
+  // writer and the change is audited in the same transaction. `permissions`
+  // must never be added to MUTABLE_USER_FIELDS.
+  router.patch('/teachers/:uid/permissions', async (req, res, next) => {
+    try {
+      const patch = req.body;
+      if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+        throw new ApiError('INVALID_PERMISSION', 422, 'permissions must be an object');
+      }
+      // authorizePrivileged populates req.caller on the admin mount; the
+      // fallback only serves unit apps that mount this router without it.
+      const actor = req.caller ?? {
+        uid: req.user.uid,
+        role: req.user.role,
+        email: null,
+        permissions: {},
+      };
+      const merged = await setPermissions(actor, req.params.uid, patch);
+      res.status(200).json(merged);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/audit — the only read path for audit_logs (rules deny all
+  // client access). Cursor pagination; the projection never leaks expire_at.
+  router.get('/audit', async (req, res, next) => {
+    try {
+      const rawLimit = req.query.limit;
+      let limit;
+      if (rawLimit !== undefined) {
+        if (typeof rawLimit !== 'string' || !/^\d+$/.test(rawLimit)) {
+          throw new ApiError('INVALID_LIMIT', 422, 'limit must be an integer between 1 and 100');
+        }
+        limit = Number(rawLimit);
+        if (limit < 1 || limit > 100) {
+          throw new ApiError('INVALID_LIMIT', 422, 'limit must be an integer between 1 and 100');
+        }
+      }
+      const rawCursor = req.query.cursor;
+      if (rawCursor !== undefined && typeof rawCursor !== 'string') {
+        throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
+      }
+      res.status(200).json(await listAudit({ limit, cursor: rawCursor }));
     } catch (err) {
       next(err);
     }
