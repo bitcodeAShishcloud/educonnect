@@ -191,6 +191,17 @@ test('starting a meeting is gated by scheduleClasses but ending is never gated',
   assert.equal(created.status, 200);
   const { meeting_id: meetingId } = await created.json();
 
+  // The class goes live BEFORE the revoke: the 08-03 cascade cancels only
+  // scheduled meetings, so an ongoing class is untouched and the revoked
+  // teacher must still be able to end it below.
+  const started = await apiRequest(
+    'PATCH',
+    `/teacher/meetings/${meetingId}/status`,
+    teacher.idToken,
+    { status: 'ongoing' }
+  );
+  assert.equal(started.status, 200);
+
   const revoke = await apiRequest(
     'PATCH',
     `/admin/teachers/${teacher.uid}/permissions`,
@@ -198,6 +209,8 @@ test('starting a meeting is gated by scheduleClasses but ending is never gated',
     { scheduleClasses: false }
   );
   assert.equal(revoke.status, 200);
+  const afterRevoke = await getFirestore().collection('meetings').doc(meetingId).get();
+  assert.equal(afterRevoke.data().status, 'ongoing', 'the cascade never force-ends an ongoing class');
 
   const start = await apiRequest(
     'PATCH',
