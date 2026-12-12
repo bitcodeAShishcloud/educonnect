@@ -8,9 +8,21 @@
 // body role is the TARGET of an admin-only write, never an authority source.
 
 const express = require('express');
+const { FieldValue } = require('firebase-admin/firestore');
 const { requireRole, authorizePrivileged, sanitizePermissions, ApiError } = require('../middleware');
 const { setRole } = require('../services/claimsService');
-const { getDocument } = require('../services/firestoreService');
+const { getDocument, db, adminRoleQuery } = require('../services/firestoreService');
+const { buildEntry, recordWithin, record } = require('../services/auditService');
+const { AUDIT_ACTIONS } = require('../constants/auditActions');
+
+function callerOf(req) {
+  return req.caller ?? {
+    uid: req.user.uid,
+    role: req.user.role,
+    email: null,
+    permissions: {},
+  };
+}
 
 function createAuthRouter() {
   const router = express.Router();
@@ -31,26 +43,93 @@ function createAuthRouter() {
     }
   });
 
+  // The role document and the role claim must converge. The Firestore write and
+  // its audit entry commit in one transaction BEFORE the claim is written, so a
+  // claim failure leaves a document/claim mismatch that surfaces as
+  // TOKEN_STALE until the change is retried idempotently (never a permanent
+  // lockout, because the document now carries the new role).
   router.post(
     '/auth/claims',
     requireRole(['admin']),
     authorizePrivileged,
     async (req, res, next) => {
-    try {
       const { uid, role } = req.body ?? {};
-      if (typeof uid !== 'string' || uid.length === 0) {
-        throw new ApiError('INVALID_UID', 422, 'uid must be a non-empty string');
-      }
-      if (typeof role !== 'string' || role.length === 0) {
-        throw new ApiError('INVALID_ROLE', 422, 'role is required');
-      }
+      let attemptedFrom = null;
+      try {
+        if (typeof uid !== 'string' || uid.length === 0) {
+          throw new ApiError('INVALID_UID', 422, 'uid must be a non-empty string');
+        }
+        if (typeof role !== 'string' || role.length === 0) {
+          throw new ApiError('INVALID_ROLE', 422, 'role is required');
+        }
 
-      const result = await setRole(uid, role);
-      res.status(200).json(result);
-    } catch (err) {
-      next(err);
+        const actor = callerOf(req);
+        const firestore = db();
+        await firestore.runTransaction(async (transaction) => {
+          const ref = firestore.collection('users').doc(uid);
+          const snap = await transaction.get(ref);
+          if (!snap.exists) {
+            throw new ApiError('NOT_FOUND', 404, 'user not found');
+          }
+          const user = snap.data() ?? {};
+          const from = user.role ?? null;
+          attemptedFrom = from;
+
+          if (from === 'admin' && role !== 'admin') {
+            // count() is not a transaction read (A-06): read the admin set.
+            const admins = await transaction.get(adminRoleQuery());
+            if ((admins.docs ?? []).length <= 1) {
+              throw new ApiError('LAST_ADMIN', 409, 'cannot remove the last admin');
+            }
+          }
+
+          const update = { role };
+          // A teacher's permissions are meaningless on another role: clear
+          // them in the same transaction. A change TO teacher preserves the map.
+          if (from === 'teacher' && role !== 'teacher') {
+            update.permissions = FieldValue.delete();
+          }
+          transaction.update(ref, update);
+          recordWithin(
+            transaction,
+            firestore,
+            buildEntry({
+              actor,
+              action: AUDIT_ACTIONS.ROLE_CHANGE,
+              targetType: 'user',
+              targetId: uid,
+              summary: { from, to: role },
+              outcome: 'success',
+            })
+          );
+        });
+
+        // Only after the document transaction resolves.
+        const result = await setRole(uid, role);
+        res.status(200).json(result);
+      } catch (err) {
+        // A refused last-admin action audits best-effort: an audit failure can
+        // never replace the typed 409 (A-15).
+        if (err instanceof ApiError && err.code === 'LAST_ADMIN') {
+          try {
+            await record(
+              buildEntry({
+                actor: callerOf(req),
+                action: AUDIT_ACTIONS.ROLE_CHANGE,
+                targetType: 'user',
+                targetId: uid,
+                summary: { from: attemptedFrom, to: role },
+                outcome: 'failure',
+              })
+            );
+          } catch (_auditError) {
+            // best-effort only
+          }
+        }
+        next(err);
+      }
     }
-  });
+  );
 
   return router;
 }

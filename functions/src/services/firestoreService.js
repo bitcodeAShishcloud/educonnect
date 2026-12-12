@@ -97,6 +97,13 @@ async function countCollection(collection) {
   return snap.data().count;
 }
 
+// The admin set as a plain query so a transaction can read it with
+// `tx.get(adminRoleQuery())`: aggregation count() is not a transaction read
+// (A-06), and a shared helper keeps the query shape in one place (06-02).
+function adminRoleQuery() {
+  return db().collection('users').where('role', '==', 'admin');
+}
+
 // --- Domain-specific schema writers --------------------------------------
 
 function buildUserDoc(uid, email, role, name) {
@@ -199,6 +206,7 @@ module.exports = {
   updateDocument,
   deleteDocument,
   countCollection,
+  adminRoleQuery,
   buildUserDoc,
   createUserDocument,
   buildClassDoc,

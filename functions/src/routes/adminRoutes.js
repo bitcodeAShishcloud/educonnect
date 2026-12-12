@@ -25,13 +25,19 @@ const {
   getDocument,
   listDocuments,
   countCollection,
+  adminRoleQuery,
   listClasses,
   getClass,
   patchClassInTransaction,
 } = require('../services/firestoreService');
 const { notifyUser } = require('../services/notificationService');
 const { setPermissions } = require('../services/permissionService');
-const { listAudit, buildEntry, runAuditedTransaction } = require('../services/auditService');
+const {
+  listAudit,
+  buildEntry,
+  runAuditedTransaction,
+  record,
+} = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 
 // Only these fields may be changed on an existing class. `class_id` and
@@ -208,32 +214,68 @@ function createAdminRouter() {
 
   // DELETE /api/admin/users/:uid
   router.delete('/users/:uid', async (req, res, next) => {
+    const { uid } = req.params;
+    let targetRole = null;
     try {
-      const existing = await getDocument('users', req.params.uid);
-      if (!existing) {
-        throw new ApiError('NOT_FOUND', 404, 'user not found');
-      }
-      // Revoke the credential FIRST: an orphaned doc is safer than a live
-      // Auth account whose role-bearing token survives the delete (CR-01).
-      // Any failure propagates through next(err) — no misleading success.
-      await deleteAuthUser(req.params.uid);
       const actor = callerOf(req);
+      // The admin-count read, the document delete and the audit write share
+      // one transaction. Two concurrent deletes of different admins conflict
+      // on the shared admin-query read and one retries into the same
+      // rejection, so the last admin cannot slip out through a race.
       await runAuditedTransaction(async (transaction) => {
-        transaction.delete(db().collection('users').doc(req.params.uid));
+        const firestore = db();
+        const ref = firestore.collection('users').doc(uid);
+        const snap = await transaction.get(ref);
+        if (!snap.exists) {
+          throw new ApiError('NOT_FOUND', 404, 'user not found');
+        }
+        const user = snap.data() ?? {};
+        targetRole = user.role ?? null;
+        if (user.role === 'admin') {
+          // count() is not a transaction read (A-06).
+          const admins = await transaction.get(adminRoleQuery());
+          if ((admins.docs ?? []).length <= 1) {
+            throw new ApiError('LAST_ADMIN', 409, 'cannot delete the last admin');
+          }
+        }
+        transaction.delete(ref);
         return {
           result: null,
           audit: buildEntry({
             actor,
             action: AUDIT_ACTIONS.USER_DELETE,
             targetType: 'user',
-            targetId: req.params.uid,
-            summary: { role: existing.role ?? null },
+            targetId: uid,
+            summary: { role: targetRole },
             outcome: 'success',
           }),
         };
       });
-      res.status(200).json({ uid: req.params.uid, deleted: true });
+
+      // Credential revocation comes only after the document+audit commit: a
+      // failed Auth delete leaves an orphan profile the fresh-read middleware
+      // rejects (fail closed), whereas the old Auth-first order could leave a
+      // live token with no profile guard (CR-01).
+      await deleteAuthUser(uid);
+      res.status(200).json({ uid, deleted: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'LAST_ADMIN') {
+        // Best-effort refusal audit: it can never turn the 409 into a 500.
+        try {
+          await record(
+            buildEntry({
+              actor: callerOf(req),
+              action: AUDIT_ACTIONS.USER_DELETE,
+              targetType: 'user',
+              targetId: uid,
+              summary: { role: targetRole },
+              outcome: 'failure',
+            })
+          );
+        } catch (_auditError) {
+          // best-effort only
+        }
+      }
       next(err);
     }
   });
