@@ -65,6 +65,9 @@ class StudentMeetingInfo {
   final String title;
   final String status;
 
+  /// Advisory only: the server join gate stays authoritative (A-08-17).
+  bool get isCancelled => status == 'cancelled';
+
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'title': title,
@@ -294,12 +297,15 @@ class StudentHomeScreen extends ConsumerWidget {
           itemBuilder: (item) => _Row(
             title: item.title,
             subtitle: 'Status: ${item.status}',
-            trailing: FilledButton(
-              key: Key('join-meeting-${item.id}'),
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () => onJoinMeeting?.call(item.id),
-              child: const Text(kJoinClassLabel),
-            ),
+            trailing: item.isCancelled
+                ? const Chip(label: Text('cancelled'))
+                : FilledButton(
+                    key: Key('join-meeting-${item.id}'),
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48)),
+                    onPressed: () => onJoinMeeting?.call(item.id),
+                    child: const Text(kJoinClassLabel),
+                  ),
           ),
         ),
         _HomeSection<List<StudentProductInfo>>(

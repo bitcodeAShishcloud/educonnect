@@ -25,6 +25,10 @@ export '../video/jitsi_meeting_room.dart' show kJitsiConnectingCopy;
 /// no room name, join URL or meeting title is rendered with this message.
 const String kMeetingAccessDeniedCopy = "You don't have access to this.";
 
+/// Fixed copy for the server's 409 MEETING_CANCELLED: no room is mounted and
+/// no rejoin is offered (the server gate remains authoritative).
+const String kMeetingCancelledCopy = 'This live class was cancelled.';
+
 const String kMeetingCancelLabel = 'Cancel';
 const String kMeetingRetryLabel = 'Retry';
 const String kMeetingLoadErrorCopy =
@@ -85,7 +89,14 @@ Future<MeetingJoinInfo> loadMeetingJoinInfo(
   );
 }
 
-enum _MeetingPhase { connecting, joined, denied, failed, cancelled }
+enum _MeetingPhase {
+  connecting,
+  joined,
+  denied,
+  failed,
+  cancelled,
+  meetingCancelled
+}
 
 /// Renders the authorized room secret through the reusable platform facade.
 /// All platform seams are injectable so a widget test never opens a real
@@ -156,10 +167,16 @@ class _MeetingScreenState extends State<MeetingScreen> {
       },
       onError: (Object error) {
         if (!mounted || _cancelled) return;
+        final meetingCancelled =
+            error is ApiException && error.code == 'MEETING_CANCELLED';
         final denied = error is ApiException && error.statusCode == 403;
         setState(() {
           _info = null;
-          _phase = denied ? _MeetingPhase.denied : _MeetingPhase.failed;
+          _phase = meetingCancelled
+              ? _MeetingPhase.meetingCancelled
+              : denied
+                  ? _MeetingPhase.denied
+                  : _MeetingPhase.failed;
         });
       },
     );
@@ -242,6 +259,17 @@ class _MeetingScreenState extends State<MeetingScreen> {
                 child: const Text(kMeetingRetryLabel),
               ),
             ],
+          ),
+        );
+      case _MeetingPhase.meetingCancelled:
+        return const Center(
+          key: Key('meeting-cancelled'),
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              kMeetingCancelledCopy,
+              textAlign: TextAlign.center,
+            ),
           ),
         );
       case _MeetingPhase.cancelled:
