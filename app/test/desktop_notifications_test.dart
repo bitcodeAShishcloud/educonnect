@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/core/notifications/desktop_notice.dart';
 import '../lib/core/notifications/local_platform.dart';
 import '../lib/core/notifications/notification_service.dart';
+import '../lib/features/admin/admin_read_providers.dart';
 
 void main() {
   group('Desktop notification fallback (Wave 0 scaffold)', () {
@@ -39,6 +40,26 @@ void main() {
       expect(knownDesktopEventKinds, contains('meeting-created'));
       expect(knownDesktopEventKinds, contains('meeting-status'));
       expect(knownDesktopEventKinds, contains('exam-published'));
+    });
+
+    test('meeting-cancelled kind is known and presents fixed secret-free copy',
+        () {
+      expect(knownDesktopEventKinds, contains('meeting-cancelled'));
+      // Even a payload smuggling a join URL yields only the fixed cancelled
+      // body: the cancellation branch must never build a room capability.
+      final copy = desktopEventCopyFor('meeting-cancelled', <String, dynamic>{
+        'joinUrl': 'https://meet.jit.si/x',
+      });
+      expect(copy.title, 'Live class cancelled');
+      expect(copy.body, 'Your live class was cancelled.');
+      expect('${copy.title} ${copy.body}', isNot(contains('jit.si')));
+      expect('${copy.title} ${copy.body}', isNot(contains('meet.jit.si/x')));
+    });
+
+    test('AuditActionCodes mirrors the Phase 8 audit actions', () {
+      expect(AuditActionCodes.all, contains('meeting.cancel'));
+      expect(AuditActionCodes.all, contains('exam.unpublish'));
+      expect(AuditActionCodes.all, contains('permission.cascade'));
     });
 
     test('unknown kinds are ignored without a local notification', () {

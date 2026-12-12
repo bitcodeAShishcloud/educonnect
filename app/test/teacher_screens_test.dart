@@ -137,6 +137,14 @@ final TeacherMeeting scheduledMeeting = TeacherMeeting(
 );
 
 void main() {
+  test('statusChipLabel maps cancelled to cancelled, never the scheduled default',
+      () {
+    expect(statusChipLabel('cancelled'), 'cancelled');
+    expect(statusChipLabel('scheduled'), 'scheduled');
+    expect(statusChipLabel('ongoing'), 'live');
+    expect(statusChipLabel('ended'), 'ended');
+  });
+
   testWidgets('roster lists only classes owned by the signed-in teacher',
       (tester) async {
     await pumpTeacher(
