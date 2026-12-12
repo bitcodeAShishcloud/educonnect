@@ -83,11 +83,15 @@ function createTeacherRouter() {
 
   // POST /api/teacher/exams — create a draft with the full server-held
   // question set (including correct_option_index). Ownership of the class is
-  // checked in examService from req.user, never from a body field. Gated by
-  // the per-teacher createExams permission.
+  // checked in examService from the action context, never from a body field.
+  // Gated by the per-teacher createExams permission. The self-context keeps
+  // the teacher's own behavior unchanged; an admin calling this teacher route
+  // without an on-behalf target is deliberately 422 INVALID_TEACHER_ID (the
+  // admin surface is /admin/on-behalf) while admin reads stay unchanged.
   router.post('/exams', requirePermission('createExams'), async (req, res, next) => {
     try {
-      const exam = await createExam(req.user.uid, req.body ?? {});
+      const ctx = await resolveActionContext(req, null);
+      const exam = await createExam(ctx, req.body ?? {});
       res.status(200).json(exam);
     } catch (err) {
       next(err);

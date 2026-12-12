@@ -15,6 +15,8 @@ const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getFirestore } = require('../config/firebase');
 const { ApiError } = require('../middleware');
 const { toMillis, nowMillis, isWithinWindow } = require('../utils/time');
+const { buildEntry, recordWithin } = require('./auditService');
+const { AUDIT_ACTIONS } = require('../constants/auditActions');
 
 // Injectable seams. Production resolves lazily; tests replace both without
 // touching Firestore, FCM, or credentials.
@@ -381,9 +383,19 @@ function assertTeacherOwner(exam, actor) {
   }
 }
 
-// Create an exam as a draft for a class the caller owns. Answer values remain
-// server-held in Firestore; the student projection never exposes them.
-async function createExam(teacherUid, input) {
+// Create an exam as a draft for a class the subject teacher owns. `ctx` is the
+// action context built by resolveActionContext: the actor (admin or teacher)
+// and the subject whose ownership is written. Answer values remain server-held
+// in Firestore; the student projection never exposes them.
+async function createExam(ctx, input) {
+  if (
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
+  ) {
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
+  }
   const body = input ?? {};
   const {
     class_id: classId,
@@ -418,19 +430,11 @@ async function createExam(teacherUid, input) {
       : toFirestoreTimestamp(body.start_time);
   const questions = validateQuestions(body.questions);
 
-  const db = firestoreProvider();
-  const classSnap = await db.collection('classes').doc(classId).get();
-  if (!classSnap.exists) {
-    throw new ApiError('NOT_FOUND', 404, 'class not found');
-  }
-  if (classSnap.data()?.teacher_id !== teacherUid) {
-    throw new ApiError('FORBIDDEN', 403, 'only the class teacher may create an exam');
-  }
-
   const exam = {
     exam_id: randomUUID(),
     class_id: classId,
-    teacher_id: teacherUid,
+    // Ownership is always the subject teacher, never the admin actor.
+    teacher_id: ctx.teacherUid,
     title,
     start_time: startTime,
     duration_minutes: durationMinutes,
@@ -438,7 +442,52 @@ async function createExam(teacherUid, input) {
     questions,
     status: 'draft',
   };
-  await db.collection('exams').doc(exam.exam_id).set(exam);
+
+  const firestore = firestoreProvider();
+  // The class read, the ownership check, the exam write and (for an admin) the
+  // audit entry share one transaction: a retry cannot duplicate the audit row
+  // and a mismatch aborts before any write (T-07-06, T-07-09).
+  await firestore.runTransaction(async (transaction) => {
+    const classRef = firestore.collection('classes').doc(classId);
+    const classSnap = await transaction.get(classRef);
+    if (!classSnap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'class not found');
+    }
+    const classDoc = classSnap.data() ?? {};
+    if (ctx.override) {
+      // An admin override changes WHO may act, never WHAT is valid: the
+      // selected teacher must own the class (no split-brain ownership).
+      if (classDoc.teacher_id !== ctx.teacherUid) {
+        throw new ApiError(
+          'CLASS_TEACHER_MISMATCH',
+          409,
+          'the selected teacher does not own this class'
+        );
+      }
+    } else if (classDoc.teacher_id !== ctx.teacherUid) {
+      throw new ApiError('FORBIDDEN', 403, 'only the class teacher may create an exam');
+    }
+
+    transaction.set(firestore.collection('exams').doc(exam.exam_id), exam);
+
+    if (ctx.actorRole === 'admin') {
+      recordWithin(
+        transaction,
+        firestore,
+        buildEntry({
+          actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+          action: AUDIT_ACTIONS.EXAM_CREATE,
+          targetType: 'exam',
+          targetId: exam.exam_id,
+          // Whitelisted summary only: no title, no questions, no answer key.
+          summary: { class_id: classId },
+          outcome: 'success',
+          onBehalfOf: classDoc.teacher_id,
+        })
+      );
+    }
+  });
+
   return exam;
 }
 

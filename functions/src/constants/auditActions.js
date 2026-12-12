@@ -16,6 +16,7 @@ const AUDIT_ACTIONS = Object.freeze({
   PRODUCT_ASSIGN: 'product.assign',
   MEETING_CREATE: 'meeting.create',
   MEETING_STATUS: 'meeting.status',
+  EXAM_CREATE: 'exam.create',
 });
 
 const AUDIT_ACTION_CODES = Object.freeze(Object.values(AUDIT_ACTIONS));
