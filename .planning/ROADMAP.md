@@ -47,7 +47,11 @@
   2. Admin can create, publish or close an exam for any teacher's class.
   3. Admin can view every teacher's submissions and results.
   4. Every on-behalf action records both the admin actor and the target teacher in the audit log, and the subject's ownership is written to the teacher, never silently to the admin.
-**Plans**: TBD
+**Plans**: 1/4 plans complete
+- [x] 07-01-PLAN.md
+- [ ] 07-02-PLAN.md
+- [ ] 07-03-PLAN.md
+- [ ] 07-04-PLAN.md
 **UI hint**: yes
 
 ### Phase 8: Exam Continuity & Cancel/Unpublish
@@ -106,7 +110,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 6. Permission Model & Audit Foundation | 4/4 | Complete    | 2026-12-12 |
-| 7. Admin-on-Behalf Actions | 0/TBD | Not started | - |
+| 7. Admin-on-Behalf Actions | 1/4 | In progress | - |
 | 8. Exam Continuity & Cancel/Unpublish | 0/TBD | Not started | - |
 | 9. Class Overrides & Safe Cascades | 0/TBD | Not started | - |
 | 10. Broadcast Announcements | 0/TBD | Not started | - |

@@ -1,38 +1,43 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": null,
+  "milestone": "v1.1 — Admin Control Center (In Progress)",
   "phases": [
     {
-      "number": "1",
-      "name": "Project Structure & Firebase Foundation",
+      "number": "6",
+      "name": "Permission Model & Audit Foundation",
       "status": "complete"
     },
     {
-      "number": "2",
-      "name": "Cloud Functions Backend Contract",
-      "status": "complete"
+      "number": "7",
+      "name": "Admin-on-Behalf Actions",
+      "status": "pending"
     },
     {
-      "number": "3",
-      "name": "Flutter Core — Auth, Routing & Push Client",
-      "status": "complete"
+      "number": "8",
+      "name": "Exam Continuity & Cancel/Unpublish",
+      "status": "pending"
     },
     {
-      "number": "4",
-      "name": "Feature Verticals — Live Class, Exams & Admin",
-      "status": "complete"
+      "number": "9",
+      "name": "Class Overrides & Safe Cascades",
+      "status": "pending"
     },
     {
-      "number": "5",
-      "name": "Rules Final, Build Docs & Tests",
-      "status": "complete"
+      "number": "10",
+      "name": "Broadcast Announcements",
+      "status": "pending"
+    },
+    {
+      "number": "11",
+      "name": "Hardening & Adversarial Verification",
+      "status": "pending"
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 2 of 6 · 17% · executing"
   },
-  "updated_at": "2026-11-28T09:28:12.761Z"
+  "updated_at": "2026-12-12T05:53:25.431Z"
 }

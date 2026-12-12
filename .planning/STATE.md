@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 7
 current_phase_name: Admin-on-Behalf Actions
 status: executing
-stopped_at: Phase 6 complete, ready to plan Phase 7
-last_updated: "2026-12-12T05:53:15.112Z"
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-12-12T06:50:45.000Z"
 last_activity: 2026-12-12
-last_activity_desc: Phase 6 complete, transitioned to Phase 7
-state_head: b6ef2d5e51a647dbc411ccc0d8848f954c1ffdf1
+last_activity_desc: Completed 07-01 (admin on-behalf meeting actions)
+state_head: e39cbfc26780197529650fc97e14ba8740cb0825
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 8
-  completed_plans: 4
+  completed_plans: 5
   percent: 17
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 6 — Permission Model & Audit Foundation
+**Current focus:** Phase 7 — Admin-on-Behalf Actions
 
 ## Current Position
 
-Phase: 7 (Admin-on-Behalf Actions) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-12 — Phase 6 complete, transitioned to Phase 7
+Phase: 7 (Admin-on-Behalf Actions) — EXECUTING
+Plan: 2 of 4
+Status: Executing Phase 7
+Last activity: 2026-12-12 — Completed 07-01 (admin on-behalf meeting actions)
 
 Progress: [██░░░░░░░░] 17%
 
@@ -47,6 +47,7 @@ Progress: [██░░░░░░░░] 17%
 | Phase 6 P2 | 17min | 3 tasks | 11 files |
 | Phase 6 P3 | 17min | 3 tasks | 10 files |
 | Phase 6 P4 | 16min | 2 tasks | 6 files |
+| Phase 07 P01 | 55min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -66,6 +67,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 6]: TOKEN_STALE forces exactly one refresh and one retry, then fixed copy; 403 copy is keyed by status code, never the server message
 - [Phase 6]: A permission toggle layers an override over the server projection, locks only its row, and restores the exact pre-toggle map on failure
 - [Phase 6]: Audit filters are staged until applied; from/to serialize to the start/end of the picked days and cursor pages de-duplicate by entry id
+- [Phase 7]: On-behalf ownership is always written to the selected teacher; audit `on_behalf_of` is derived from the subject document, never the request body
+- [Phase 7]: On-behalf status uses a transaction claim; a repeat transition returns 200 with no second audit row or push
+- [Phase 7]: Admin mutations on /teacher without an on-behalf target are deliberately 422 INVALID_TEACHER_ID; admin reads there stay 200
 
 ### Pending Todos
 
@@ -95,10 +99,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T03:36:37.000Z
-Stopped at: Phase 6 complete, ready to plan Phase 7
+Last session: 2026-12-12T06:50:45.000Z
+Stopped at: Completed 07-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Plan the first v1.1 phase with /gsd-plan-phase 6
+- Continue Phase 7 with /gsd-execute-phase 7 (07-02 next)
