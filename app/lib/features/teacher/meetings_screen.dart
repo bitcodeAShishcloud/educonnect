@@ -113,6 +113,10 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
   bool _submitting = false;
   String? _actionError;
 
+  /// The action that produced [_actionError], so Retry re-runs exactly that
+  /// action (scheduling or a status change) instead of always re-scheduling.
+  VoidCallback? _retryAction;
+
   ApiClient get _api => ref.read(apiClientProvider);
 
   @override
@@ -152,6 +156,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     setState(() {
       _submitting = true;
       _actionError = null;
+      _retryAction = null;
     });
     try {
       final response = await withStaleTokenRetry(
@@ -178,10 +183,18 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
       final denied = handlePermissionDenied(ref.invalidate, error);
       final stale = handleStaleSession(ref.invalidate, error);
       if (mounted) {
-        setState(() => _actionError = denied ?? stale ?? kTeacherMeetingsErrorCopy);
+        setState(() {
+          _actionError = denied ?? stale ?? kTeacherMeetingsErrorCopy;
+          _retryAction = _schedule;
+        });
       }
     } on Object {
-      if (mounted) setState(() => _actionError = kTeacherMeetingsErrorCopy);
+      if (mounted) {
+        setState(() {
+          _actionError = kTeacherMeetingsErrorCopy;
+          _retryAction = _schedule;
+        });
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -191,6 +204,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     setState(() {
       _submitting = true;
       _actionError = null;
+      _retryAction = null;
     });
     try {
       final response = await withStaleTokenRetry(
@@ -210,10 +224,18 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     } on ApiException catch (error) {
       final stale = handleStaleSession(ref.invalidate, error);
       if (mounted) {
-        setState(() => _actionError = stale ?? kTeacherMeetingsErrorCopy);
+        setState(() {
+          _actionError = stale ?? kTeacherMeetingsErrorCopy;
+          _retryAction = () => _setStatus(meeting, status);
+        });
       }
     } on Object {
-      if (mounted) setState(() => _actionError = kTeacherMeetingsErrorCopy);
+      if (mounted) {
+        setState(() {
+          _actionError = kTeacherMeetingsErrorCopy;
+          _retryAction = () => _setStatus(meeting, status);
+        });
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -392,7 +414,10 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
           const SizedBox(height: 16),
           if (_actionError != null) ...<Widget>[
             ErrorBanner(message: _actionError ?? kTeacherMeetingsErrorCopy),
-            TextButton(onPressed: _schedule, child: const Text('Retry')),
+            TextButton(
+              onPressed: _submitting ? null : _retryAction,
+              child: const Text('Retry'),
+            ),
             const SizedBox(height: 16),
           ],
           asyncMeetings.when(

@@ -32,12 +32,13 @@ class _StubClient extends http.BaseClient {
   _StubClient({
     this.postStatus = 200,
     this.postBody = '{}',
+    this.patchStatus = 200,
     this.patchBody = '{}',
   });
 
   final int postStatus;
   final String postBody;
-  final int patchStatus = 200;
+  final int patchStatus;
   final String patchBody;
   final List<_Recorded> requests = <_Recorded>[];
 
@@ -250,6 +251,39 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
     final titleField = tester.widget<TextField>(find.byKey(const Key('meeting-title')));
     expect(titleField.controller!.text, 'Draft title');
+  });
+
+  testWidgets(
+      'a failed status change retries the status PATCH, never a new meeting',
+      (tester) async {
+    final stub = _StubClient(patchStatus: 500);
+    await pumpTeacher(
+      tester,
+      const MeetingsScreen(),
+      meetings: <TeacherMeeting>[scheduledMeeting],
+      client: stub,
+    );
+
+    await tester.tap(find.byKey(const Key('start-m1')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+    await tester.pumpAndSettle();
+
+    final patches = stub.requests
+        .where(
+          (r) =>
+              r.method == 'PATCH' &&
+              r.path == '/api/teacher/meetings/m1/status',
+        )
+        .toList();
+    expect(patches, hasLength(2), reason: 'Retry must repeat the failed PATCH');
+    expect(
+      stub.requests.where((r) => r.method == 'POST'),
+      isEmpty,
+      reason: 'Retry must never schedule a duplicate meeting',
+    );
   });
 
   testWidgets('teacher dashboard switches between meetings, exams and roster',
