@@ -101,6 +101,7 @@ class AuditActionCodes {
   static const String examCreate = 'exam.create';
   static const String examPublish = 'exam.publish';
   static const String examClose = 'exam.close';
+  static const String examUnpublish = 'exam.unpublish';
 
   static const List<String> all = <String>[
     permissionUpdate,
@@ -117,6 +118,7 @@ class AuditActionCodes {
     examCreate,
     examPublish,
     examClose,
+    examUnpublish,
   ];
 }
 

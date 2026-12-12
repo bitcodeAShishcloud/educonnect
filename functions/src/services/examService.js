@@ -745,6 +745,71 @@ async function closeExam(examId, ctx) {
   return { exam_id: examId, status: 'closed' };
 }
 
+// Unpublish returns a published exam to draft ONLY when no student has an
+// attempt: draft makes saveDraft/submitExam 404 for a live attempt (Pitfall 1),
+// so an administered exam must be closed instead (Pitfall 7, T-08-04). The
+// attempt check runs inside the same transaction as the status write, so a
+// concurrent first fetch cannot slip an attempt under a draft. Idempotent
+// repeat on a draft is a 200 no-op with no second audit row; a closed exam can
+// never be re-opened this way.
+async function unpublishExam(examId, ctx) {
+  if (
+    !ctx ||
+    typeof ctx.actorUid !== 'string' ||
+    typeof ctx.teacherUid !== 'string' ||
+    ctx.teacherUid.length === 0
+  ) {
+    throw new ApiError('INVALID_ACTION_CONTEXT', 422, 'action context is required');
+  }
+  const db = firestoreProvider();
+  const ref = db.collection('exams').doc(examId);
+
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
+    const exam = snap.data();
+    ownerCheck(exam, ctx);
+    if (exam.status === 'draft') {
+      // Idempotent repeat: no write, no second audit row.
+      return { exam_id: examId, status: 'draft' };
+    }
+    if (exam.status !== 'published') {
+      throw new ApiError('INVALID_STATUS', 409, 'only a published exam can be unpublished');
+    }
+
+    // A transaction read of a query holds a pessimistic lock (Admin SDK), so
+    // no attempt can be created between this check and the status write.
+    const attempts = await tx.get(
+      db.collection('exam_attempts').where('exam_id', '==', examId).limit(1)
+    );
+    if (!attempts.empty) {
+      throw new ApiError(
+        'EXAM_HAS_ATTEMPTS',
+        409,
+        'students have started this exam; close it instead of unpublishing'
+      );
+    }
+
+    tx.update(ref, { status: 'draft' });
+    recordWithin(
+      tx,
+      db,
+      buildEntry({
+        actor: { uid: ctx.actorUid, role: ctx.actorRole, email: ctx.actorEmail ?? null },
+        action: AUDIT_ACTIONS.EXAM_UNPUBLISH,
+        targetType: 'exam',
+        targetId: examId,
+        summary: { status: 'draft' },
+        outcome: 'success',
+        onBehalfOf: exam.teacher_id,
+      })
+    );
+    return { exam_id: examId, status: 'draft' };
+  });
+}
+
 // Results are ordered by submitted_at descending (A-PLAT-03-ORDER) and scoped
 // to exams the calling teacher owns.
 async function listSubmissions(examId, actor) {
@@ -774,6 +839,7 @@ module.exports = {
   createExam,
   publishExam,
   closeExam,
+  unpublishExam,
   listSubmissions,
   __setFirestoreProvider,
   __setNowProvider,

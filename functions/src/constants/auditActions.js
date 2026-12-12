@@ -19,6 +19,7 @@ const AUDIT_ACTIONS = Object.freeze({
   EXAM_CREATE: 'exam.create',
   EXAM_PUBLISH: 'exam.publish',
   EXAM_CLOSE: 'exam.close',
+  EXAM_UNPUBLISH: 'exam.unpublish',
 });
 
 const AUDIT_ACTION_CODES = Object.freeze(Object.values(AUDIT_ACTIONS));

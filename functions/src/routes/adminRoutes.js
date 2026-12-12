@@ -45,7 +45,12 @@ const {
 } = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 const { createMeeting, setStatus } = require('../services/meetingService');
-const { createExam, publishExam, closeExam } = require('../services/examService');
+const {
+  createExam,
+  publishExam,
+  closeExam,
+  unpublishExam,
+} = require('../services/examService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable; membership merges happen in the transaction.
@@ -631,6 +636,20 @@ function createAdminRouter() {
     try {
       const ctx = await resolveActionContext(req, req.body?.teacher_id);
       const result = await closeExam(req.params.examId, ctx);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/on-behalf/exams/:examId/unpublish — return the selected
+  // teacher's exam to draft. Refused with 409 EXAM_HAS_ATTEMPTS once any
+  // student has an attempt record (close is the safe action then); the
+  // picker must name the stored owner or the call is 409 TARGET_MISMATCH.
+  router.post('/on-behalf/exams/:examId/unpublish', async (req, res, next) => {
+    try {
+      const ctx = await resolveActionContext(req, req.body?.teacher_id);
+      const result = await unpublishExam(req.params.examId, ctx);
       res.status(200).json(result);
     } catch (err) {
       next(err);
