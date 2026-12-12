@@ -20,6 +20,13 @@
 // permission.cascade summary entry with scalar counts is co-written beside
 // permission.update. Cancellation pushes run only after commit, once per
 // cancelled meeting, with a secret-free payload.
+//
+// The cascade is bounded per transaction: each query reads CASCADE_LIMIT + 1
+// documents to detect truncation, transitions only the first CASCADE_LIMIT,
+// and continues in idempotent post-commit follow-up transactions (at most
+// MAX_CASCADE_PASSES) until nothing matching remains. The status filters
+// plus an explicit status check are the per-document guards, so a document
+// concurrently transitioned between passes contributes no count and no push.
 
 const { FieldValue } = require('firebase-admin/firestore');
 const { ApiError } = require('../middleware');
@@ -28,11 +35,10 @@ const { isPermissionKey } = require('../constants/permissions');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 const { buildEntry, recordWithin } = require('./auditService');
 
-// Documents transitioned per collection per transaction pass. Task 2 adds
-// limit(CASCADE_LIMIT + 1) truncation detection and bounded post-commit
-// follow-up passes, so a larger cascade completes idempotently; pushes and
-// the per-pass summary audit still commit exactly once per pass.
+// Documents transitioned per collection per transaction pass.
 const CASCADE_LIMIT = 50;
+// Bounded post-commit follow-up passes after the permission transaction.
+const MAX_CASCADE_PASSES = 10;
 
 // Injectable notifier seam (same shape as meetingService): production
 // resolves lazily; tests replace it without touching FCM or credentials.
@@ -84,6 +90,134 @@ function validatePatch(patch) {
   return keys;
 }
 
+// READ PHASE of one cascade pass: every read happens before any write in the
+// pass's transaction (Firestore rejects a read after a write). Each query
+// asks for CASCADE_LIMIT + 1 so truncation is detected without a second
+// count; only the first CASCADE_LIMIT documents are transitioned.
+async function readCascade(transaction, firestore, targetUid, revoked) {
+  let truncated = false;
+  let meetingDocs = [];
+  if (revoked.includes('scheduleClasses')) {
+    const meetingsSnap = await transaction.get(
+      firestore
+        .collection('meetings')
+        .where('teacher_id', '==', targetUid)
+        .where('status', '==', 'scheduled')
+        .limit(CASCADE_LIMIT + 1)
+    );
+    const docs = meetingsSnap.docs ?? [];
+    truncated = truncated || docs.length > CASCADE_LIMIT;
+    meetingDocs = docs.slice(0, CASCADE_LIMIT);
+  }
+
+  const examEntries = [];
+  if (revoked.includes('createExams')) {
+    const examsSnap = await transaction.get(
+      firestore
+        .collection('exams')
+        .where('teacher_id', '==', targetUid)
+        .where('status', '==', 'published')
+        .limit(CASCADE_LIMIT + 1)
+    );
+    const docs = examsSnap.docs ?? [];
+    truncated = truncated || docs.length > CASCADE_LIMIT;
+    for (const doc of docs.slice(0, CASCADE_LIMIT)) {
+      const data = doc.data() ?? {};
+      const examId = data.exam_id ?? doc.id;
+      const attemptsSnap = await transaction.get(
+        firestore.collection('exam_attempts').where('exam_id', '==', examId).limit(1)
+      );
+      const hasAttempt = !(attemptsSnap.empty ?? ((attemptsSnap.docs ?? []).length === 0));
+      examEntries.push({ id: doc.id, data, hasAttempt });
+    }
+  }
+
+  return { meetingDocs, examEntries, truncated };
+}
+
+// WRITE PHASE of one cascade pass: applies the guarded transitions and
+// co-writes the pass's permission.cascade summary (only when the pass
+// actually transitioned something). Returns the cancelled meetings for the
+// post-commit pushes; the caller keeps them in variables overwritten on
+// every transaction attempt, never appended across retries.
+function applyCascade(transaction, firestore, actor, targetUid, { meetingDocs, examEntries }) {
+  const cancelled = [];
+  const counts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
+
+  for (const doc of meetingDocs) {
+    const data = doc.data() ?? {};
+    // Explicit guard beside the status filter: a meeting that is no longer
+    // scheduled (e.g. concurrently cancelled) contributes nothing.
+    if (data.status !== 'scheduled') {
+      continue;
+    }
+    transaction.update(firestore.collection('meetings').doc(doc.id), {
+      status: 'cancelled',
+      cancelled_at: FieldValue.serverTimestamp(),
+    });
+    counts.meetings_cancelled += 1;
+    cancelled.push({
+      classId: data.class_id,
+      meetingId: data.meeting_id ?? doc.id,
+    });
+  }
+
+  for (const entry of examEntries) {
+    if (entry.data.status !== 'published') {
+      continue;
+    }
+    if (!entry.hasAttempt) {
+      // Provably safe unpublish: zero attempts, so nothing can be orphaned
+      // in draft (A-08-04, A-08-13).
+      transaction.update(firestore.collection('exams').doc(entry.id), {
+        status: 'draft',
+      });
+      counts.exams_unpublished += 1;
+    } else {
+      // Attempts exist: close (never draft) so recorded attempts finish
+      // inside their deadline while no new start is possible.
+      transaction.update(firestore.collection('exams').doc(entry.id), {
+        status: 'closed',
+        closed_at: FieldValue.serverTimestamp(),
+      });
+      counts.exams_closed += 1;
+    }
+  }
+
+  if (
+    counts.meetings_cancelled > 0 ||
+    counts.exams_unpublished > 0 ||
+    counts.exams_closed > 0
+  ) {
+    recordWithin(
+      transaction,
+      firestore,
+      buildEntry({
+        actor,
+        action: AUDIT_ACTIONS.PERMISSION_CASCADE,
+        targetType: 'user',
+        targetId: targetUid,
+        summary: counts,
+        outcome: 'success',
+      })
+    );
+  }
+
+  return { cancelled, counts };
+}
+
+// Post-commit only: one secret-free push per cancelled meeting. No room
+// name or join URL ever reaches this payload (A-08-08).
+async function pushCancelledMeetings(cancelledMeetings) {
+  if (cancelledMeetings.length === 0) {
+    return;
+  }
+  const notify = resolveNotifier();
+  for (const { classId, meetingId } of cancelledMeetings) {
+    await notify(classId, { kind: 'meeting-cancelled', classId, meetingId });
+  }
+}
+
 async function setPermissions(actor, targetUid, patch) {
   // Validate before touching Firestore: a rejected patch writes nothing.
   const keys = validatePatch(patch);
@@ -92,11 +226,13 @@ async function setPermissions(actor, targetUid, patch) {
   }
 
   const firestore = db();
-  // Cancelled meetings collected inside the retried callback: overwritten on
-  // every attempt (never appended), so a retry cannot double-push. This is
-  // internal only — setPermissions still resolves to the merged permissions
-  // map exactly as before.
+  // State collected inside the retried callback: overwritten on every attempt
+  // (never appended), so a retry cannot double-push or double-continue. All
+  // of it is internal only — setPermissions still resolves to the merged
+  // permissions map exactly as before.
   let cancelledMeetings = [];
+  let truncated = false;
+  let cascadeRevoked = [];
 
   const result = await firestore.runTransaction(async (transaction) => {
     const ref = firestore.collection('users').doc(targetUid);
@@ -117,41 +253,7 @@ async function setPermissions(actor, targetUid, patch) {
     // revoke writes no cascade entry and sends no push (A-08-11).
     const revoked = keys.filter((key) => before[key] === true && after[key] === false);
 
-    // READ PHASE — Firestore rejects a read after any write in the same
-    // transaction, so every cascade read happens before the first write.
-    let meetingDocs = [];
-    if (revoked.includes('scheduleClasses')) {
-      const meetingsSnap = await transaction.get(
-        firestore
-          .collection('meetings')
-          .where('teacher_id', '==', targetUid)
-          .where('status', '==', 'scheduled')
-          .limit(CASCADE_LIMIT)
-      );
-      meetingDocs = meetingsSnap.docs ?? [];
-    }
-
-    const examEntries = [];
-    if (revoked.includes('createExams')) {
-      const examsSnap = await transaction.get(
-        firestore
-          .collection('exams')
-          .where('teacher_id', '==', targetUid)
-          .where('status', '==', 'published')
-          .limit(CASCADE_LIMIT)
-      );
-      for (const doc of examsSnap.docs ?? []) {
-        const data = doc.data() ?? {};
-        const examId = data.exam_id ?? doc.id;
-        const attemptsSnap = await transaction.get(
-          firestore.collection('exam_attempts').where('exam_id', '==', examId).limit(1)
-        );
-        const hasAttempt = !(
-          attemptsSnap.empty ?? ((attemptsSnap.docs ?? []).length === 0)
-        );
-        examEntries.push({ id: doc.id, data, hasAttempt });
-      }
-    }
+    const read = await readCascade(transaction, firestore, targetUid, revoked);
 
     // Only changed keys are recorded; `from` is normalized to the
     // default-deny boolean so a non-boolean stored value can never leak into
@@ -162,10 +264,6 @@ async function setPermissions(actor, targetUid, patch) {
         changed[key] = { from: before[key] === true, to: after[key] };
       }
     }
-
-    // WRITE PHASE
-    const cancelled = [];
-    const counts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
 
     transaction.update(ref, {
       permissions: after,
@@ -185,76 +283,31 @@ async function setPermissions(actor, targetUid, patch) {
       })
     );
 
-    for (const doc of meetingDocs) {
-      const data = doc.data() ?? {};
-      // Explicit guard beside the status filter: a meeting that is no longer
-      // scheduled (e.g. concurrently cancelled) contributes nothing.
-      if (data.status !== 'scheduled') {
-        continue;
-      }
-      transaction.update(firestore.collection('meetings').doc(doc.id), {
-        status: 'cancelled',
-        cancelled_at: FieldValue.serverTimestamp(),
-      });
-      counts.meetings_cancelled += 1;
-      cancelled.push({
-        classId: data.class_id,
-        meetingId: data.meeting_id ?? doc.id,
-      });
-    }
-
-    for (const entry of examEntries) {
-      if (entry.data.status !== 'published') {
-        continue;
-      }
-      if (!entry.hasAttempt) {
-        // Provably safe unpublish: zero attempts, so nothing can be orphaned
-        // in draft (A-08-04, A-08-13).
-        transaction.update(firestore.collection('exams').doc(entry.id), {
-          status: 'draft',
-        });
-        counts.exams_unpublished += 1;
-      } else {
-        // Attempts exist: close (never draft) so recorded attempts finish
-        // inside their deadline while no new start is possible.
-        transaction.update(firestore.collection('exams').doc(entry.id), {
-          status: 'closed',
-          closed_at: FieldValue.serverTimestamp(),
-        });
-        counts.exams_closed += 1;
-      }
-    }
-
-    if (
-      counts.meetings_cancelled > 0 ||
-      counts.exams_unpublished > 0 ||
-      counts.exams_closed > 0
-    ) {
-      recordWithin(
-        transaction,
-        firestore,
-        buildEntry({
-          actor,
-          action: AUDIT_ACTIONS.PERMISSION_CASCADE,
-          targetType: 'user',
-          targetId: targetUid,
-          summary: counts,
-          outcome: 'success',
-        })
-      );
-    }
-
-    cancelledMeetings = cancelled;
+    const applied = applyCascade(transaction, firestore, actor, targetUid, read);
+    cancelledMeetings = applied.cancelled;
+    truncated = read.truncated;
+    cascadeRevoked = revoked;
     return after;
   });
 
-  // Post-commit only: one secret-free push per cancelled meeting. No room
-  // name or join URL ever reaches this payload (A-08-08).
-  if (cancelledMeetings.length > 0) {
-    const notify = resolveNotifier();
-    for (const { classId, meetingId } of cancelledMeetings) {
-      await notify(classId, { kind: 'meeting-cancelled', classId, meetingId });
-    }
+  await pushCancelledMeetings(cancelledMeetings);
+
+  // Bounded idempotent continuation: while the previous pass was truncated,
+  // run a fresh transaction per pass (all reads before any write, same
+  // guards) and push for that pass only after it commits.
+  let passes = 0;
+  while (truncated && passes < MAX_CASCADE_PASSES) {
+    passes += 1;
+    let passCancelled = [];
+    let passTruncated = false;
+    await firestore.runTransaction(async (transaction) => {
+      const read = await readCascade(transaction, firestore, targetUid, cascadeRevoked);
+      const applied = applyCascade(transaction, firestore, actor, targetUid, read);
+      passCancelled = applied.cancelled;
+      passTruncated = read.truncated;
+    });
+    await pushCancelledMeetings(passCancelled);
+    truncated = passTruncated;
   }
 
   return result;
@@ -265,4 +318,5 @@ module.exports = {
   __setNotifierProvider,
   __resetNotifierProvider,
   CASCADE_LIMIT,
+  MAX_CASCADE_PASSES,
 };
