@@ -624,8 +624,9 @@ function createAdminRouter() {
   });
 
   // POST /api/admin/on-behalf/exams/:examId/close — close the selected
-  // teacher's exam. Refused with 409 EXAM_WINDOW_ACTIVE while the server clock
-  // is inside the exam window (attempt continuity is Phase 8).
+  // teacher's exam. Close is always allowed: a student who already started is
+  // protected by their attempt deadline, while everyone else is exactly who
+  // closing stops (Phase 8 attempt continuity).
   router.post('/on-behalf/exams/:examId/close', async (req, res, next) => {
     try {
       const ctx = await resolveActionContext(req, req.body?.teacher_id);

@@ -204,7 +204,7 @@ test('admin creates, publishes and closes a teacher exam without voiding an in-w
   );
   assert.equal(mismatch.status, 409);
   assert.equal((await mismatch.json()).error.code, 'TARGET_MISMATCH');
-  assert.equal((await db.collection('exams').doc(examId).get()).data().status, 'published');
+  assert.equal((await db.collection('exams').doc(examId).get()).data().status, 'closed');
 
   const closeRes = await apiRequest(
     'POST',

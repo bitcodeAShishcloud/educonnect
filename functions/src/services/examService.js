@@ -243,14 +243,31 @@ async function saveDraft(uid, examId, answers) {
 
   const db = firestoreProvider();
   const examSnap = await db.collection('exams').doc(examId).get();
-  if (!examSnap.exists || examSnap.data()?.status !== 'published') {
+  if (!examSnap.exists) {
     throw new ApiError('NOT_FOUND', 404, 'exam not found');
   }
   const exam = examSnap.data();
-  const classSnap = await db.collection('classes').doc(exam.class_id).get();
-  const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
-  if (!studentIds.includes(uid)) {
-    throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+
+  // Attempt-first: a recorded attempt inside its deadline may autosave even
+  // after the exam is closed, while an expired attempt persists nothing. With
+  // no attempt the pre-existing published + enrollment gates apply unchanged.
+  const attemptSnap = await db
+    .collection('exam_attempts')
+    .doc(attemptIdFor(examId, uid))
+    .get();
+  if (attemptSnap.exists) {
+    if (nowProvider() > toMillis(attemptSnap.data().deadline)) {
+      throw new ApiError('OUTSIDE_WINDOW', 422, 'Outside exam window');
+    }
+  } else {
+    if (exam.status !== 'published') {
+      throw new ApiError('NOT_FOUND', 404, 'exam not found');
+    }
+    const classSnap = await db.collection('classes').doc(exam.class_id).get();
+    const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+    if (!studentIds.includes(uid)) {
+      throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+    }
   }
 
   const draftId = `${examId}_${uid}`;
@@ -670,10 +687,10 @@ async function publishExam(examId, notifierOverride, ctx) {
 // Close a published exam as a terminal lifecycle transition (Phase 7:
 // draft -> published -> closed; Phase 8 adds attempt continuity). The same
 // claim shape as publish makes close exactly-once: a repeat close is a 200
-// no-op with no second audit row. The server clock guards the active window:
-// closing mid-attempt would make saveDraft/submitExam 404 for a student who is
-// still working (Pitfall 7, T-07-08), so close is refused until the window
-// (start + duration + grace) has passed. No student notification is sent.
+// no-op with no second audit row. Close is always allowed: a student who
+// already started is protected by their attempt deadline (resume, autosave
+// and submit survive the close), while everyone else is exactly who closing
+// stops (Pitfall 1, T-08-04). No student notification is sent.
 async function closeExam(examId, ctx) {
   if (
     !ctx ||
@@ -701,18 +718,12 @@ async function closeExam(examId, ctx) {
       throw new ApiError('INVALID_STATUS', 409, 'only a published exam can be closed');
     }
 
-    let startMillis;
+    // A corrupt start_time is refused rather than closed over: lifecycle
+    // decisions must never trust unreadable state (fail closed).
     try {
-      startMillis = toMillis(exam.start_time);
+      toMillis(exam.start_time);
     } catch (_err) {
       throw new ApiError('INVALID_EXAM_STATE', 409, 'exam start time is unreadable');
-    }
-    if (isWithinWindow(nowProvider(), startMillis, exam.duration_minutes)) {
-      throw new ApiError(
-        'EXAM_WINDOW_ACTIVE',
-        409,
-        'exam is in progress; attempts must finish before it can be closed'
-      );
     }
 
     tx.update(ref, { status: 'closed', closed_at: FieldValue.serverTimestamp() });
