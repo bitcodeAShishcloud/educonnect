@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Admin Control Center (In Progress)
 current_phase: 7
 current_phase_name: Admin-on-Behalf Actions
-status: executing
-stopped_at: Completed 07-03-PLAN.md
-last_updated: "2026-12-12T07:38:15.000Z"
+status: verifying
+stopped_at: Completed 07-04-PLAN.md
+last_updated: "2026-12-12T08:32:35.154Z"
 last_activity: 2026-12-12
 last_activity_desc: Completed 07-03 (admin read surfaces for on-behalf actions)
-state_head: fee1b5094e51fe27c7e41f171c1bdfffb097c082
+state_head: acbe4f8cf99a4bb04d931194d7927f2b469a692e
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 8
-  completed_plans: 6
+  completed_plans: 8
   percent: 17
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 
 Phase: 7 (Admin-on-Behalf Actions) — EXECUTING
 Plan: 4 of 4
-Status: Executing Phase 7
+Status: Phase complete — ready for verification
 Last activity: 2026-12-12 — Completed 07-03 (admin read surfaces for on-behalf actions)
 
 Progress: [██░░░░░░░░] 17%
@@ -50,6 +50,7 @@ Progress: [██░░░░░░░░] 17%
 | Phase 07 P01 | 55min | 3 tasks | 11 files |
 | Phase 07 P02 | 15min | 3 tasks | 13 files |
 | Phase 07 P03 | 19min | 2 tasks | 10 files |
+| Phase 7 P04 | 42min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -78,6 +79,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 7]: on_behalf_of is projected by the audit API, rendered once as a chip, excluded from the flattened summary and inserted into the semantics phrase after the actor
 - [Phase 7]: All results reads the existing admin branches and reveals 25-row chunks client-side (the submissions route has no server cursor); filters are value-equal family keys applied only on Apply filters
 - [Phase 7]: AuditActionCodes mirrors the Node constants and a Dart test parses the Node file so drift fails a test
+- [Phase 7]: The acting-as picker is local selection state only; on-behalf requests keep the admin token and name teacher_id, with controls gated on caller.role == admin (A-06/A-07)
+- [Phase 7]: Teacher and admin surfaces share MeetingComposer and ExamComposer with per-surface key sets; a draft guard drives the switch-teacher confirmation (A-09)
 
 ### Pending Todos
 
@@ -107,8 +110,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T07:38:15.000Z
-Stopped at: Completed 07-03-PLAN.md
+Last session: 2026-12-12T08:32:34.964Z
+Stopped at: Completed 07-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

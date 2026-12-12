@@ -16,10 +16,10 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 
 ### Admin Authority
 
-- [ ] **BHLF-01**: Admin can schedule or end a meeting for any teacher
-- [ ] **BHLF-02**: Admin can create, publish or close an exam for any teacher's class
-- [ ] **BHLF-03**: Admin can view all submissions and results
-- [ ] **BHLF-04**: Every on-behalf action records the admin actor and the target teacher in the audit log
+- [x] **BHLF-01**: Admin can schedule or end a meeting for any teacher
+- [x] **BHLF-02**: Admin can create, publish or close an exam for any teacher's class
+- [x] **BHLF-03**: Admin can view all submissions and results
+- [x] **BHLF-04**: Every on-behalf action records the admin actor and the target teacher in the audit log
 
 ### Class Overrides
 
@@ -85,10 +85,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | AUDT-01 | Phase 6 | Complete |
 | AUDT-02 | Phase 6 | Complete |
 | AUDT-03 | Phase 6 | Complete |
-| BHLF-01 | Phase 7 | Pending |
-| BHLF-02 | Phase 7 | Pending |
-| BHLF-03 | Phase 7 | Pending |
-| BHLF-04 | Phase 7 | Pending |
+| BHLF-01 | Phase 7 | Complete |
+| BHLF-02 | Phase 7 | Complete |
+| BHLF-03 | Phase 7 | Complete |
+| BHLF-04 | Phase 7 | Complete |
 | CANC-01 | Phase 8 | Pending |
 | CANC-02 | Phase 8 | Pending |
 | CANC-03 | Phase 8 | Pending |
