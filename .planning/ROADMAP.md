@@ -13,7 +13,7 @@
 ## Phases
 
 - [x] **Phase 6: Permission Model & Audit Foundation** - Per-teacher schedule/exam permissions enforced server-side, plus the append-only audit log. (completed 2026-12-12)
-- [ ] **Phase 7: Admin-on-Behalf Actions** - Admin acts for any teacher with explicit actor and on-behalf attribution.
+- [x] **Phase 7: Admin-on-Behalf Actions** - Admin acts for any teacher with explicit actor and on-behalf attribution. (completed 2026-12-12)
 - [ ] **Phase 8: Exam Continuity & Cancel/Unpublish** - Cancel meetings and unpublish exams while in-progress attempts still finish and grade.
 - [ ] **Phase 9: Class Overrides & Safe Cascades** - Reassign teachers, manage students, and delete classes without orphans or broken attempts.
 - [ ] **Phase 10: Broadcast Announcements** - Announcements to a user, a class, or everyone, delivered as push and desktop fallback.
@@ -47,7 +47,7 @@
   2. Admin can create, publish or close an exam for any teacher's class.
   3. Admin can view every teacher's submissions and results.
   4. Every on-behalf action records both the admin actor and the target teacher in the audit log, and the subject's ownership is written to the teacher, never silently to the admin.
-**Plans**: 4/4 plans executed
+**Plans**: 4/4 plans complete
 - [x] 07-01-PLAN.md
 - [x] 07-02-PLAN.md
 - [x] 07-03-PLAN.md
@@ -110,7 +110,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 6. Permission Model & Audit Foundation | 4/4 | Complete    | 2026-12-12 |
-| 7. Admin-on-Behalf Actions | 4/4 | In Progress | - |
+| 7. Admin-on-Behalf Actions | 4/4 | Complete    | 2026-12-12 |
 | 8. Exam Continuity & Cancel/Unpublish | 0/TBD | Not started | - |
 | 9. Class Overrides & Safe Cascades | 0/TBD | Not started | - |
 | 10. Broadcast Announcements | 0/TBD | Not started | - |
