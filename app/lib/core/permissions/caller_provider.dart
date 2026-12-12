@@ -4,6 +4,7 @@
 // users/{uid}.permissions on the server. The client renders advice only: the
 // requirePermission middleware from 06-01 remains the control (T-06-10).
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../api/api_client.dart';
 import '../api/api_providers.dart';
@@ -48,10 +49,17 @@ Future<T> withStaleTokenRetry<T>(Ref ref, Future<T> Function() fetch) async {
 /// Maps a typed API failure to fixed UI copy and invalidates the cached caller
 /// on a 403 so the affected control re-renders disabled.
 ///
+/// Takes the invalidation action itself (`ref.invalidate` works for both a
+/// provider [Ref] and a widget `WidgetRef`, which share no public base type)
+/// so screens and providers use one contract.
+///
 /// Returns `null` for any non-403 status: the caller keeps its generic copy.
-String? handlePermissionDenied(Ref ref, ApiException error) {
+String? handlePermissionDenied(
+  void Function(ProviderOrFamily provider) invalidate,
+  ApiException error,
+) {
   if (error.statusCode != 403) return null;
-  ref.invalidate(callerProvider);
+  invalidate(callerProvider);
   return kPermissionDeniedActionCopy;
 }
 

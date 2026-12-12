@@ -214,7 +214,7 @@ void main() {
       message: 'server says scheduleClasses is missing',
     );
 
-    final copy = handlePermissionDenied(ref, serverError);
+    final copy = handlePermissionDenied(ref.invalidate, serverError);
 
     expect(copy, kPermissionDeniedActionCopy);
     expect(copy, isNot(contains('scheduleClasses')));
@@ -223,7 +223,7 @@ void main() {
 
     expect(
       handlePermissionDenied(
-        ref,
+        ref.invalidate,
         const ApiException(
           statusCode: 500,
           code: 'INTERNAL',

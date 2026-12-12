@@ -6,6 +6,9 @@ import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/permissions/caller.dart';
+import 'package:educonnect/core/permissions/caller_provider.dart';
+import 'package:educonnect/core/permissions/permission_keys.dart';
 import 'package:educonnect/core/routing/section_provider.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/features/dashboard/teacher_dashboard.dart';
@@ -60,6 +63,15 @@ class _StubClient extends http.BaseClient {
   }
 }
 
+const Caller _grantedCaller = Caller(
+  uid: 't1',
+  role: 'teacher',
+  permissions: <String, bool>{
+    PermissionKeys.scheduleClasses: true,
+    PermissionKeys.createExams: true,
+  },
+);
+
 Future<_StubClient> pumpTeacher(
   WidgetTester tester,
   Widget child, {
@@ -86,6 +98,7 @@ Future<_StubClient> pumpTeacher(
         teacherUidProvider.overrideWithValue(uid),
         teacherClassesProvider.overrideWithValue(AsyncValue.data(classes)),
         teacherMeetingsProvider.overrideWithValue(AsyncValue.data(meetings)),
+        callerProvider.overrideWithValue(AsyncValue.data(_grantedCaller)),
         roleSectionProvider.overrideWith((ref) => section),
       ],
       child: MaterialApp(

@@ -5,6 +5,8 @@
 // through the Phase 2 notification service (G5, Pitfall 3).
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
+import 'package:educonnect/core/permissions/caller_provider.dart';
+import 'package:educonnect/core/theme/app_theme.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +19,8 @@ const String kTeacherMeetingsErrorCopy =
     "We couldn't load this. Check your connection and try again.";
 const String kScheduleDisabledReason =
     'Enter a meeting title and a class id to schedule a meeting.';
+const String kSchedulePermissionReason =
+    "You don't have permission to schedule classes. Ask an admin to enable it.";
 const String kStartClassLabel = 'Start class';
 const String kEndClassLabel = 'End class';
 const int kDefaultMeetingTime = 1800000000000;
@@ -162,6 +166,14 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
           );
         });
       }
+    } on ApiException catch (error) {
+      // A typed 403 is rendered with fixed client copy (never the server
+      // message) and invalidates the cached caller so the control re-renders
+      // disabled. Any other failure keeps the generic copy.
+      final denied = handlePermissionDenied(ref.invalidate, error);
+      if (mounted) {
+        setState(() => _actionError = denied ?? kTeacherMeetingsErrorCopy);
+      }
     } on Object {
       if (mounted) setState(() => _actionError = kTeacherMeetingsErrorCopy);
     } finally {
@@ -193,7 +205,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
     }
   }
 
-  Widget _form() {
+  Widget _form(bool allowed) {
     final hasEmptyField =
         _title.text.trim().isEmpty || _classId.text.trim().isEmpty;
     return Card(
@@ -228,7 +240,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                 labelText: 'Scheduled time (epoch millis)',
               ),
             ),
-            if (hasEmptyField)
+            if (allowed && hasEmptyField)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
@@ -241,18 +253,44 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                 ),
               ),
             const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('schedule-meeting'),
-              onPressed: _canSchedule ? _schedule : null,
-              child: const Text('Schedule Meeting'),
+            Semantics(
+              enabled: allowed,
+              label: allowed ? 'Schedule Meeting' : kSchedulePermissionReason,
+              // The reason tooltip is only attached to a blocked control.
+              child: allowed
+                  ? FilledButton(
+                      key: const Key('schedule-meeting'),
+                      onPressed: _canSchedule ? _schedule : null,
+                      child: const Text('Schedule Meeting'),
+                    )
+                  : Tooltip(
+                      message: kSchedulePermissionReason,
+                      child: FilledButton(
+                        key: const Key('schedule-meeting'),
+                        onPressed: null,
+                        child: const Text('Schedule Meeting'),
+                      ),
+                    ),
             ),
+            if (!allowed)
+              Padding(
+                padding: const EdgeInsets.only(top: AppTheme.spaceSm),
+                child: Text(
+                  kSchedulePermissionReason,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w400,
+                    height: 1.5,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _meetingCard(TeacherMeeting meeting) {
+  Widget _meetingCard(TeacherMeeting meeting, bool allowed) {
     final status = _statusOverrides[meeting.meetingId] ?? meeting.status;
     return Card(
       child: Padding(
@@ -285,12 +323,29 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
             const SizedBox(height: 8),
             Row(
               children: <Widget>[
-                FilledButton(
-                  key: Key('start-${meeting.meetingId}'),
-                  onPressed: _submitting ? null : () => _setStatus(meeting, 'ongoing'),
-                  child: const Text(kStartClassLabel),
+                Semantics(
+                  enabled: allowed,
+                  label: allowed ? kStartClassLabel : kSchedulePermissionReason,
+                  child: allowed
+                      ? FilledButton(
+                          key: Key('start-${meeting.meetingId}'),
+                          onPressed: _submitting
+                              ? null
+                              : () => _setStatus(meeting, 'ongoing'),
+                          child: const Text(kStartClassLabel),
+                        )
+                      : Tooltip(
+                          message: kSchedulePermissionReason,
+                          child: FilledButton(
+                            key: Key('start-${meeting.meetingId}'),
+                            onPressed: null,
+                            child: const Text(kStartClassLabel),
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 8),
+                // Ending a live class is never permission-gated: a revoked
+                // teacher can always stop the session they are running.
                 TextButton(
                   key: Key('end-${meeting.meetingId}'),
                   onPressed: _submitting ? null : () => _setStatus(meeting, 'ended'),
@@ -307,6 +362,10 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
   @override
   Widget build(BuildContext context) {
     final asyncMeetings = ref.watch(teacherMeetingsProvider);
+    // A loading or failed caller denies: no control flashes enabled before
+    // the permission state is known (A-11 default-deny).
+    final allowed =
+        ref.watch(callerProvider).value?.canScheduleClasses ?? false;
 
     return SingleChildScrollView(
       child: Column(
@@ -315,10 +374,10 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
         children: <Widget>[
           Text('Meetings', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
-          _form(),
+          _form(allowed),
           const SizedBox(height: 16),
           if (_actionError != null) ...<Widget>[
-            const ErrorBanner(message: kTeacherMeetingsErrorCopy),
+            ErrorBanner(message: _actionError ?? kTeacherMeetingsErrorCopy),
             TextButton(onPressed: _schedule, child: const Text('Retry')),
             const SizedBox(height: 16),
           ],
@@ -354,7 +413,7 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                 children: <Widget>[
                   for (var i = 0; i < meetings.length; i++) ...<Widget>[
                     if (i > 0) const SizedBox(height: 16),
-                    _meetingCard(meetings[i]),
+                    _meetingCard(meetings[i], allowed),
                   ],
                 ],
               );

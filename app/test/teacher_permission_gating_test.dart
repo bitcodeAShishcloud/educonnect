@@ -13,7 +13,6 @@ import 'package:educonnect/core/permissions/caller.dart';
 import 'package:educonnect/core/permissions/caller_provider.dart';
 import 'package:educonnect/core/permissions/permission_keys.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
-import 'package:educonnect/features/teacher/exam_builder_screen.dart';
 import 'package:educonnect/features/teacher/meetings_screen.dart';
 import 'package:educonnect/features/teacher/roster_screen.dart'
     show teacherUidProvider;
