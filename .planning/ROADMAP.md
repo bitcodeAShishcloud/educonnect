@@ -15,7 +15,7 @@
 - [x] **Phase 6: Permission Model & Audit Foundation** - Per-teacher schedule/exam permissions enforced server-side, plus the append-only audit log. (completed 2026-12-12)
 - [x] **Phase 7: Admin-on-Behalf Actions** - Admin acts for any teacher with explicit actor and on-behalf attribution. (completed 2026-12-12)
 - [x] **Phase 8: Exam Continuity & Cancel/Unpublish** - Cancel meetings and unpublish exams while in-progress attempts still finish and grade. (completed 2026-12-13)
-- [ ] **Phase 9: Class Overrides & Safe Cascades** - Reassign teachers, manage students, and delete classes without orphans or broken attempts.
+- [x] **Phase 9: Class Overrides & Safe Cascades** - Reassign teachers, manage students, and delete classes without orphans or broken attempts. (completed 2026-12-13)
 - [ ] **Phase 10: Broadcast Announcements** - Announcements to a user, a class, or everyone, delivered as push and desktop fallback.
 - [ ] **Phase 11: Hardening & Adversarial Verification** - Adversarial proof, retry/idempotency checks, and the free-tier quota estimate.
 
@@ -78,7 +78,7 @@
   2. Admin can add or remove students from a class without corrupting an in-progress attempt.
   3. Admin can delete/archive a class: its meetings are cancelled, its exams closed, and existing submissions and results stay readable.
   4. Repeating the delete cascade is idempotent: exactly one audit entry and one notification, and no orphaned meetings, exams or submissions.
-**Plans**: 3/3 plans executed
+**Plans**: 3/3 plans complete
 - [x] 09-01-PLAN.md
 - [x] 09-02-PLAN.md
 - [x] 09-03-PLAN.md
@@ -119,7 +119,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 6. Permission Model & Audit Foundation | 4/4 | Complete    | 2026-12-12 |
 | 7. Admin-on-Behalf Actions | 4/4 | Complete    | 2026-12-12 |
 | 8. Exam Continuity & Cancel/Unpublish | 4/4 | Complete    | 2026-12-13 |
-| 9. Class Overrides & Safe Cascades | 2/3 | In Progress | - |
+| 9. Class Overrides & Safe Cascades | 3/3 | Complete    | 2026-12-13 |
 | 10. Broadcast Announcements | 0/TBD | Not started | - |
 | 11. Hardening & Adversarial Verification | 0/TBD | Not started | - |
 

@@ -39,7 +39,7 @@ All Active requirements are hypotheses until shipped and validated. v1.0 shipped
 **Admin Control (v1.1)**
 - [x] Grant or revoke each teacher's class-scheduling and exam-creation permission (default blocked) — Phase 6
 - [x] Act on behalf of any teacher: schedule or end meetings, create, publish or close exams, view any results — Phase 7
-- [ ] Override any class: reassign its teacher, add or remove students, delete it
+- [x] Override any class: reassign its teacher, add or remove students, delete it — Phase 9 (archive preserves results)
 - [x] Cancel any meeting or unpublish any exam, keeping in-progress exam attempts finishable — Phase 8
 - [ ] Broadcast announcements to a user, a class, or everyone
 - [x] Review an audit log of every privileged admin action — Phase 6
