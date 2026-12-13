@@ -37,6 +37,7 @@ const {
 } = require('../services/firestoreService');
 const { notifyUser } = require('../services/notificationService');
 const { setPermissions } = require('../services/permissionService');
+const { reassignClass } = require('../services/classService');
 const {
   listAudit,
   buildEntry,
@@ -391,6 +392,24 @@ function createAdminRouter() {
         outcome: 'success',
       }));
       res.status(200).json(await getClass(req.params.classId));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/classes/:classId/reassign — the ONLY teacher-change path
+  // (09-01, CLAS-01): claim + bounded drain in classService. The generic PATCH
+  // below can no longer flip teacher_id, so ownership can never split across
+  // the class/meeting/exam teacher fields. The target uid is validated against
+  // the live users document inside the claim transaction.
+  router.post('/classes/:classId/reassign', async (req, res, next) => {
+    try {
+      const teacherId = req.body?.teacher_id;
+      if (typeof teacherId !== 'string' || teacherId.length === 0) {
+        throw new ApiError('INVALID_TEACHER_ID', 422, 'teacher_id must be a non-empty string');
+      }
+      const result = await reassignClass(callerOf(req), req.params.classId, teacherId);
+      res.status(200).json(result);
     } catch (err) {
       next(err);
     }

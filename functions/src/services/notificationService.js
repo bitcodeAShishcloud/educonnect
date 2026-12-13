@@ -90,6 +90,9 @@ const EVENT_KIND_WHITELIST = Object.freeze([
   // only kind/classId/meetingId, never the room capability (08-02).
   'meeting-cancelled',
   'exam-published',
+  // A class reassignment names only kind/classId to each teacher (09-01):
+  // never who the other teacher is beyond the recipient's own identity.
+  'teacher-reassigned',
 ]);
 
 // WR-04: secret-freedom is enforced per kind at this service boundary, not
@@ -105,6 +108,7 @@ const EVENT_FIELDS_BY_KIND = Object.freeze({
   'meeting-status': Object.freeze(['kind', 'classId', 'meetingId', 'joinUrl']),
   'meeting-cancelled': Object.freeze(['kind', 'classId', 'meetingId']),
   'exam-published': Object.freeze(['kind', 'classId', 'examId']),
+  'teacher-reassigned': Object.freeze(['kind', 'classId']),
 });
 
 // The same per-kind discipline for the FCM data payload in notify(). The
@@ -130,6 +134,7 @@ const FCM_FIELDS_BY_KIND = Object.freeze({
   ]),
   'meeting-cancelled': Object.freeze(['kind', 'classId', 'meetingId']),
   'exam-published': Object.freeze(['kind', 'classId', 'examId']),
+  'teacher-reassigned': Object.freeze(['kind', 'classId']),
 });
 
 // Build a NEW payload carrying only `allowedFields` present on `payload`.
