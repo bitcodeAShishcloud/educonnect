@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 10
 current_phase_name: Broadcast Announcements
 status: executing
-stopped_at: Completed 10-03-PLAN.md
-last_updated: "2026-12-13T15:48:21.051Z"
+stopped_at: Completed 10-04-PLAN.md
+last_updated: "2026-12-13T16:33:00.000Z"
 last_activity: 2026-12-13
-last_activity_desc: Completed 10-02 plan
-state_head: 850fed257b21a885a27feeb88022a2d7b346dcff
+last_activity_desc: Completed 10-04 plan
+state_head: 14c53e2cb2c9430f01e898d6760eeea4796492c6
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 19
-  completed_plans: 18
+  completed_plans: 19
   percent: 67
 ---
 
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 
 Phase: 10 (Broadcast Announcements) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
-Last activity: 2026-12-13 — Completed 10-02 plan
+Status: All plans executed, awaiting verification
+Last activity: 2026-12-13 — Completed 10-04 plan
 
 Progress: [███████░░░] 67%
 
@@ -61,6 +61,7 @@ Progress: [███████░░░] 67%
 | Phase 10 P01 | 21min | 3 tasks | 8 files |
 | Phase 10 P02 | 26min | 3 tasks | 8 files |
 | Phase 10 P03 | 15min | 3 tasks | 15 files |
+| Phase 10 P04 | 30min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -120,6 +121,10 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 10]: Phase 10-03: announcements reads are recipient-scoped in rules with denied writes and rate_limits deny-all; the composite index backs the desktop global query
 - [Phase 10]: Phase 10-03: the desktop announcements listener silent-seeds its first snapshot, keeps a seen set separate from event ids, and is enabled only for student/teacher roles so admins never receive the everyone surface
 - [Phase 10]: Phase 10-03: topic sync is platform-branched (native, Web server route, desktop no-op) and failure-swallowing; signOut unsubscribes before FirebaseAuth sign-out
+- [Phase 10]: Phase 10-04: the estimate family key is value-equal (audience, classId, uid); the client renders only the server integer and makes no request before a target exists
+- [Phase 10]: Phase 10-04: the screen owns the request_id (first attempt, reused by Retry, cleared on success or any edit); an in-flight lock makes a double tap impossible
+- [Phase 10]: Phase 10-04: send failures map in one status switch to fixed copy (TOKEN_STALE by code first), never the server message; 404 clears the target, 429 runs a UX-only countdown
+- [Phase 10]: Phase 10-04: history pages merge by id and keep loaded entries on failure; an external picker clear bumps a KeyedSubtree epoch because DropdownButtonFormField keeps its own state
 
 ### Pending Todos
 
@@ -149,10 +154,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T15:48:20.586Z
-Stopped at: Completed 10-03-PLAN.md
+Last session: 2026-12-13T16:33:00.000Z
+Stopped at: Completed 10-04-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Phase 9 plans are all executed; verify the phase (/gsd-verify-work 9) before starting Phase 10
+- Phase 10 plans are all executed; verify the phase (/gsd-verify-work 10) before starting Phase 11

@@ -16,7 +16,7 @@
 - [x] **Phase 7: Admin-on-Behalf Actions** - Admin acts for any teacher with explicit actor and on-behalf attribution. (completed 2026-12-12)
 - [x] **Phase 8: Exam Continuity & Cancel/Unpublish** - Cancel meetings and unpublish exams while in-progress attempts still finish and grade. (completed 2026-12-13)
 - [x] **Phase 9: Class Overrides & Safe Cascades** - Reassign teachers, manage students, and delete classes without orphans or broken attempts. (completed 2026-12-13)
-- [ ] **Phase 10: Broadcast Announcements** - Announcements to a user, a class, or everyone, delivered as push and desktop fallback.
+- [x] **Phase 10: Broadcast Announcements** - Announcements to a user, a class, or everyone, delivered as push and desktop fallback. (completed 2026-12-13)
 - [ ] **Phase 11: Hardening & Adversarial Verification** - Adversarial proof, retry/idempotency checks, and the free-tier quota estimate.
 
 ## Phase Details
@@ -93,7 +93,7 @@
   2. Recipients receive it as push on supported platforms and as a desktop-fallback event.
   3. Announcements are rate-limited, audiences are resolved server-side, and each send is recorded in the audit log with audience and recipient count.
   4. A global announcement is stored as a single readable document (no per-recipient fan-out writes), and non-recipients cannot read targeted announcements.
-**Plans**: 3/4 plans executed
+**Plans**: 4/4 plans complete
 **Wave 1**
 - [x] 10-01-PLAN.md
 
@@ -104,7 +104,7 @@
 - [x] 10-03-PLAN.md
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 10-04-PLAN.md
+- [x] 10-04-PLAN.md
 **UI hint**: yes
 
 ### Phase 11: Hardening & Adversarial Verification
