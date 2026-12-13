@@ -14,6 +14,7 @@ const { createTeacherRouter } = require('./src/routes/teacherRoutes');
 const { createStudentRouter } = require('./src/routes/studentRoutes');
 const { createExamRouter } = require('./src/routes/examRoutes');
 const { createMeetingRouter } = require('./src/routes/meetingRoutes');
+const { createAnnouncementRouter } = require('./src/routes/announcementRoutes');
 
 function createApp() {
   const app = express();
@@ -60,6 +61,12 @@ function createApp() {
   // legitimate callers, so meetingService.getJoinInfo performs the per-class
   // ownership / student_ids membership check from the verified token (T-02-11).
   app.use('/meetings', createMeetingRouter());
+
+  // Announcements group: no mount-time role guard. Any authenticated caller may
+  // manage their own topic subscription; authorizePrivileged supplies the fresh
+  // role used to refuse an admin subscribe (A-10-05). The admin send/estimate/
+  // history routes remain behind the /admin mount above.
+  app.use('/announcements', authorizePrivileged, createAnnouncementRouter());
 
   app.use(errorHandler);
   return app;
