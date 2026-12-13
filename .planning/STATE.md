@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Admin Control Center (In Progress)
-current_phase: 8
-current_phase_name: Exam Continuity & Cancel/Unpublish
-status: verifying
-stopped_at: Completed 08-04-PLAN.md
-last_updated: "2026-12-12T16:47:09.398Z"
-last_activity: 2026-12-12
-last_activity_desc: Completed 08-04 (cancelled client mirrors, student cancelled states, admin cancel/unpublish controls)
-state_head: 75283e25342994c60bab4fb0c1f0f7f231a45e81
+current_phase: 9
+current_phase_name: Class Overrides & Safe Cascades
+status: planning
+stopped_at: Phase 8 complete, ready to plan Phase 9
+last_updated: "2026-12-13T00:25:01.885Z"
+last_activity: 2026-12-13
+last_activity_desc: Phase 8 complete, transitioned to Phase 9
+state_head: 47637fdb708eeed59cbc27e6ebd9edf5bf8ea4a4
 progress:
   total_phases: 6
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 12
   completed_plans: 12
-  percent: 33
+  percent: 50
 ---
 
 # Project State
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 
 ## Current Position
 
-Phase: 8 (Exam Continuity & Cancel/Unpublish) — EXECUTING
-Plan: 4 of 4
-Status: Phase complete — ready for verification
-Last activity: 2026-12-12 — Completed 08-04 (cancelled client mirrors, student cancelled states, admin cancel/unpublish controls)
+Phase: 9 — Class Overrides & Safe Cascades
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-13 — Phase 8 complete, transitioned to Phase 9
 
-Progress: [███░░░░░░░] 33%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
@@ -126,7 +126,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-12T16:47:09.093Z
-Stopped at: Completed 08-04-PLAN.md
+Stopped at: Phase 8 complete, ready to plan Phase 9
 Resume file: None
 
 ## Operator Next Steps
