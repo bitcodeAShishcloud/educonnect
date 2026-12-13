@@ -8,9 +8,12 @@ import 'dart:convert';
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/admin/admin_read_providers.dart';
 import 'package:educonnect/features/admin/announcements_screen.dart';
+import 'package:educonnect/features/admin/overview_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,12 +41,16 @@ class _StubClient extends http.BaseClient {
     this.estimateStatus = 200,
     this.historyBody = kEmptyHistoryJson,
     this.historyStatus = 200,
+    this.historyPages,
+    this.historyMoreStatus,
+    this.historyMoreBody,
     this.sendStatus = 200,
     this.sendBody = kSendOkJson,
     this.usersGate,
     this.classesGate,
     this.estimateGate,
     this.historyGate,
+    this.historyMoreGate,
     this.sendGate,
   });
 
@@ -55,6 +62,14 @@ class _StubClient extends http.BaseClient {
   final int estimateStatus;
   final String historyBody;
   final int historyStatus;
+
+  /// Successive history pages (the last one repeats once exhausted).
+  final List<String>? historyPages;
+
+  /// Status/body used only for a cursor page, to prove the load-more failure.
+  final int? historyMoreStatus;
+  final String? historyMoreBody;
+
   final int sendStatus;
   final String sendBody;
 
@@ -63,7 +78,10 @@ class _StubClient extends http.BaseClient {
   final Completer<void>? classesGate;
   final Completer<void>? estimateGate;
   final Completer<void>? historyGate;
+  final Completer<void>? historyMoreGate;
   final Completer<void>? sendGate;
+
+  int _historyCalls = 0;
 
   final List<_Recorded> requests = <_Recorded>[];
 
@@ -88,8 +106,22 @@ class _StubClient extends http.BaseClient {
       return _response(request, estimateStatus, estimateBody);
     }
     if (request.method == 'GET' && path.endsWith('/admin/announcements')) {
+      final isMore = request.url.query.contains('cursor=');
       if (historyGate != null) await historyGate!.future;
-      return _response(request, historyStatus, historyBody);
+      if (isMore && historyMoreGate != null) await historyMoreGate!.future;
+      final status =
+          isMore ? (historyMoreStatus ?? historyStatus) : historyStatus;
+      String payload;
+      if (isMore && historyMoreBody != null) {
+        payload = historyMoreBody!;
+      } else if (historyPages != null) {
+        payload = historyPages![
+            _historyCalls.clamp(0, historyPages!.length - 1)];
+      } else {
+        payload = historyBody;
+      }
+      _historyCalls++;
+      return _response(request, status, payload);
     }
     if (request.method == 'POST' && path.endsWith('/admin/announcements')) {
       if (sendGate != null) await sendGate!.future;
@@ -182,6 +214,8 @@ Future<void> _chooseAudience(
   String label, {
   bool settle = true,
 }) async {
+  await tester.ensureVisible(find.byKey(const Key('announcement-audience')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('announcement-audience')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
@@ -199,6 +233,8 @@ Future<void> _chooseUser(
   String email, {
   bool settle = true,
 }) async {
+  await tester.ensureVisible(find.byKey(const Key('announcement-user-picker')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('announcement-user-picker')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(email).last);
@@ -208,6 +244,48 @@ Future<void> _chooseUser(
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
+}
+
+String historyEntryJson({
+  required String id,
+  String body = 'A plain announcement',
+  String audience = 'user',
+  String? classId,
+  String? recipientUid = 'u1',
+  int count = 3,
+  String? label = 'a@b.test',
+  String? email = 'admin@x.test',
+  String createdAt = '2026-12-01T10:00:00.000Z',
+}) {
+  return jsonEncode(<String, Object?>{
+    'id': id,
+    'body': body,
+    'audience': audience,
+    'class_id': classId,
+    'recipient_uid': recipientUid,
+    'recipient_count': count,
+    'created_by': 'admin-uid',
+    'created_by_email': email,
+    'audience_label': label,
+    'created_at': createdAt,
+  });
+}
+
+String historyPageJson(
+  List<String> entries, {
+  bool hasMore = false,
+  String? nextCursor,
+}) {
+  return '{"announcements":[${entries.join(',')}],'
+      '"has_more":$hasMore,'
+      '"next_cursor":${nextCursor == null ? 'null' : '"$nextCursor"'}}';
+}
+
+void _setSize(WidgetTester tester, Size size) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }
 
 void main() {
@@ -571,6 +649,8 @@ void main() {
     }
 
     Future<void> openAndConfirm(WidgetTester tester) async {
+      await tester.ensureVisible(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('announcement-send')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('announcement-send-confirm')));
@@ -692,6 +772,9 @@ void main() {
         'Hello class',
       );
       await _chooseAudience(tester, 'One class');
+      await tester
+          .ensureVisible(find.byKey(const Key('announcement-class-picker')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('announcement-class-picker')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Batch A').last);
@@ -948,6 +1031,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final first = posts(stub).single.body!;
+      await tester
+          .ensureVisible(find.byKey(const Key('announcement-send-retry')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('announcement-send-retry')));
       await tester.pumpAndSettle();
       final second = posts(stub)[1].body!;
@@ -970,6 +1056,395 @@ void main() {
         third['request_id'],
         isNot((jsonDecode(first) as Map<String, dynamic>)['request_id']),
       );
+    });
+  });
+
+  group('history and overview', () {
+    testWidgets(
+        'the history first load is a centered 40dp indicator with no entry '
+        'before data', (tester) async {
+      final gate = Completer<void>();
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(historyGate: gate),
+        settle: false,
+      );
+
+      final indicator = find.byKey(const Key('announcement-history-loading'));
+      expect(indicator, findsOneWidget);
+      expect(tester.getSize(indicator), const Size(40, 40));
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsNothing,
+      );
+
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'an entry renders the full message, chip, count, sender and timestamp',
+        (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyBody: historyPageJson(<String>[
+            historyEntryJson(id: 'a1', body: 'Hello everyone', count: 3),
+          ]),
+        ),
+      );
+
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsOneWidget,
+      );
+      final message = tester.widget<Text>(find.text('Hello everyone'));
+      expect(message.maxLines, isNull, reason: 'no clamp on the message');
+      expect(find.text('User · a@b.test'), findsOneWidget);
+      expect(find.text('3 recipients'), findsOneWidget);
+      expect(find.text('Sent by admin@x.test'), findsOneWidget);
+      expect(
+        find.text(
+          formatAuditTimestamp(DateTime.parse('2026-12-01T10:00:00.000Z')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Showing 1 announcements'), findsOneWidget);
+    });
+
+    testWidgets('a single recipient reads 1 recipient', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyBody: historyPageJson(<String>[
+            historyEntryJson(id: 'a1', count: 1),
+          ]),
+        ),
+      );
+
+      expect(find.text('1 recipient'), findsOneWidget);
+    });
+
+    testWidgets(
+        'an unresolved target falls back to the stored id and the entry is '
+        'never hidden', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyBody: historyPageJson(<String>[
+            historyEntryJson(id: 'a1', label: null, recipientUid: 'uid-abc'),
+          ]),
+        ),
+      );
+
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsOneWidget,
+      );
+      expect(find.text('User · uid-abc'), findsOneWidget);
+    });
+
+    testWidgets(
+        'an overlong email in the chip stays one line with an ellipsis and '
+        'exposes the full value in tooltip and semantics', (tester) async {
+      _setSize(tester, const Size(400, 800));
+      const longEmail =
+          'alexandria.bartholomew.fitzgerald-worthington@very-long-school-domain.example.test';
+      const chipLabel = 'User · $longEmail';
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyBody: historyPageJson(<String>[
+            historyEntryJson(id: 'a1', label: longEmail),
+          ]),
+        ),
+      );
+
+      final text = tester.widget<Text>(find.text(chipLabel));
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(
+        tester.renderObject<RenderParagraph>(find.text(chipLabel)).didExceedMaxLines,
+        isTrue,
+      );
+      expect(find.byTooltip(chipLabel), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (Widget widget) =>
+              widget is Semantics && widget.properties.label == chipLabel,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('empty history keeps the composer and shows the empty state',
+        (tester) async {
+      await pumpAnnouncements(tester);
+
+      expect(find.text('No announcements yet'), findsOneWidget);
+      expect(
+        find.text(
+          'Announcements you send will appear here with their audience and '
+          'recipient count.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('announcement-message')), findsOneWidget);
+    });
+
+    testWidgets(
+        'a history failure renders the banner with Retry and no stale '
+        'entries', (tester) async {
+      final stub = await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyBody: kServerErrorJson,
+          historyStatus: 500,
+        ),
+      );
+
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(find.text(kAdminLoadErrorCopy), findsOneWidget);
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsNothing,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pumpAndSettle();
+      expect(
+        stub.requests
+            .where((r) =>
+                r.method == 'GET' && r.path.endsWith('/admin/announcements'))
+            .length,
+        2,
+      );
+    });
+
+    testWidgets('a 403 history renders the fail-closed copy and no message',
+        (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyBody: kForbiddenJson,
+          historyStatus: 403,
+        ),
+      );
+
+      expect(find.text("You don't have access to this."), findsOneWidget);
+      expect(find.text('A plain announcement'), findsNothing);
+    });
+
+    testWidgets(
+        'load more appends the next page without duplicating an entry',
+        (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyPages: <String>[
+            historyPageJson(
+              <String>[historyEntryJson(id: 'a1')],
+              hasMore: true,
+              nextCursor: 'c1',
+            ),
+            historyPageJson(<String>[
+              historyEntryJson(id: 'a1'),
+              historyEntryJson(id: 'a2', body: 'Second'),
+            ]),
+          ],
+        ),
+      );
+
+      expect(find.text('Showing 1 announcements'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const Key('announcement-history-load-more')),
+      );
+      await tester.tap(find.byKey(const Key('announcement-history-load-more')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Showing 2 announcements'), findsOneWidget);
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('announcement-history-entry-a2')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('announcement-history-load-more')),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+        'load more in flight replaces the button with a 16dp indicator and '
+        'keeps the loaded entries', (tester) async {
+      final gate = Completer<void>();
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyPages: <String>[
+            historyPageJson(
+              <String>[historyEntryJson(id: 'a1')],
+              hasMore: true,
+              nextCursor: 'c1',
+            ),
+            historyPageJson(<String>[historyEntryJson(id: 'a2')]),
+          ],
+          historyMoreGate: gate,
+        ),
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const Key('announcement-history-load-more')),
+      );
+      await tester.tap(find.byKey(const Key('announcement-history-load-more')));
+      await tester.pump();
+
+      final indicator =
+          find.byKey(const Key('announcement-history-loading-more'));
+      expect(indicator, findsOneWidget);
+      expect(tester.getSize(indicator), const Size(16, 16));
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('announcement-history-load-more')),
+        findsNothing,
+      );
+
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'a load-more failure keeps the loaded entries and offers Retry',
+        (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          historyPages: <String>[
+            historyPageJson(
+              <String>[historyEntryJson(id: 'a1')],
+              hasMore: true,
+              nextCursor: 'c1',
+            ),
+          ],
+          historyMoreStatus: 500,
+          historyMoreBody: kServerErrorJson,
+        ),
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const Key('announcement-history-load-more')),
+      );
+      await tester.tap(find.byKey(const Key('announcement-history-load-more')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('announcement-history-entry-a1')),
+        findsOneWidget,
+      );
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(
+        find.byKey(const Key('announcement-history-more-retry')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a successful send reloads the history', (tester) async {
+      final stub = await pumpAnnouncements(tester);
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello class',
+      );
+      await _chooseUser(tester, 'ada@example.test');
+      await tester.ensureVisible(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('announcement-send-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(
+        stub.requests
+            .where((r) =>
+                r.method == 'GET' && r.path.endsWith('/admin/announcements'))
+            .length,
+        2,
+      );
+    });
+
+    testWidgets(
+        'a class-list failure renders the banner with Retry and disables '
+        'Send', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          classesBody: kServerErrorJson,
+          classesStatus: 500,
+        ),
+      );
+      await _chooseAudience(tester, 'One class');
+
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(_sendButton(tester).onPressed, isNull);
+    });
+
+    testWidgets(
+        'the Overview tile sits after the Audit log tile with an 8px gap and '
+        'pushes the screen on the root navigator', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(_api(_StubClient())),
+            adminDashboardProvider.overrideWith(
+              (ref) async =>
+                  const AdminDashboardCounts(users: 1, meetings: 2, exams: 3),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.theme,
+            home: const Scaffold(body: OverviewScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tile = tester.widget<AdminToolTile>(
+        find.byKey(const Key('admin-tools-announcements')),
+      );
+      expect(tile.icon, Icons.campaign_outlined);
+      expect(tile.title, 'Announcements');
+      expect(
+        tile.subtitle,
+        'Broadcast a plain-text announcement to a user, a class, or everyone.',
+      );
+
+      final auditRect =
+          tester.getRect(find.byKey(const Key('admin-tools-audit')));
+      final announcementsRect = tester.getRect(
+        find.byKey(const Key('admin-tools-announcements')),
+      );
+      expect(announcementsRect.top - auditRect.bottom, 8);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('admin-tools-announcements')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('admin-tools-announcements')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AnnouncementsScreen), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(OverviewScreen), findsOneWidget);
     });
   });
 }
