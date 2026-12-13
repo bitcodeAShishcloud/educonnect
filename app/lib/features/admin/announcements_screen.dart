@@ -289,6 +289,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
           _userId = null;
           _classId = null;
           _pickerEpoch++;
+          // The target is gone: a retry must not replay the old request id.
+          _pendingRequestId = null;
         });
       case 429:
         setState(() {
@@ -419,10 +421,11 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   ? null
                   : (AnnouncementAudience? value) {
                       if (value == null) return;
-                      setState(() {
-                        _audience = value;
-                        _sentCount = null;
-                      });
+                      _audience = value;
+                      // A target change is a composer edit: the next send is a
+                      // new logical request, never a replay of the old one
+                      // (WR-02).
+                      _composerChanged();
                     },
             ),
           ),
@@ -486,10 +489,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             onChanged: loading || failed || users.isEmpty || _sending
                 ? null
                 : (String? value) {
-                    setState(() {
-                      _userId = value;
-                      _sentCount = null;
-                    });
+                    _userId = value;
+                    _composerChanged();
                   },
           ),
         ),
@@ -559,10 +560,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             onChanged: loading || failed || classes.isEmpty || _sending
                 ? null
                 : (String? value) {
-                    setState(() {
-                      _classId = value;
-                      _sentCount = null;
-                    });
+                    _classId = value;
+                    _composerChanged();
                   },
           ),
         ),

@@ -1083,6 +1083,54 @@ void main() {
         isNot((jsonDecode(first) as Map<String, dynamic>)['request_id']),
       );
     });
+
+    testWidgets(
+        'changing the audience after a failed send starts a new request id',
+        (tester) async {
+      final stub = await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 500, sendBody: kServerErrorJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+      final first =
+          jsonDecode(posts(stub).single.body!) as Map<String, dynamic>;
+
+      await _chooseAudience(tester, 'Everyone');
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+      final second =
+          jsonDecode(posts(stub)[1].body!) as Map<String, dynamic>;
+      expect(second['audience'], 'all');
+      expect(
+        second['request_id'],
+        isNot(first['request_id']),
+        reason: 'a retry after a target change must not replay the old send',
+      );
+    });
+
+    testWidgets(
+        'changing the user target after a failed send starts a new request id',
+        (tester) async {
+      final stub = await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 500, sendBody: kServerErrorJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+      final first =
+          jsonDecode(posts(stub).single.body!) as Map<String, dynamic>;
+
+      await _chooseUser(tester, 'bob@example.test');
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+      final second =
+          jsonDecode(posts(stub)[1].body!) as Map<String, dynamic>;
+      expect(second['uid'], 'u2');
+      expect(second['request_id'], isNot(first['request_id']));
+    });
   });
 
   group('history and overview', () {
