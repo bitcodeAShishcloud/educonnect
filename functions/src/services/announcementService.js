@@ -20,6 +20,8 @@ const {
   ANNOUNCEMENT_AUDIENCES,
   ANNOUNCEMENT_BODY_MAX,
   ANNOUNCEMENT_EVENT_KIND,
+  ANNOUNCEMENT_RATE_LIMIT,
+  ANNOUNCEMENT_REQUEST_ID_MAX,
   ANNOUNCEMENTS_TOPIC,
 } = require('../constants/announcements');
 
@@ -106,7 +108,24 @@ function validateAnnouncement(input) {
       throw new ApiError('INVALID_USER_ID', 422, 'uid is required for a user announcement');
     }
   }
-  return { body, audience: input.audience, classId, uid };
+  // Optional client retry token: a repeat from the same admin returns the
+  // existing announcement instead of a second fan-out.
+  let requestId = null;
+  if (input.request_id !== undefined && input.request_id !== null) {
+    if (
+      typeof input.request_id !== 'string' ||
+      input.request_id.length < 1 ||
+      input.request_id.length > ANNOUNCEMENT_REQUEST_ID_MAX
+    ) {
+      throw new ApiError(
+        'INVALID_REQUEST_ID',
+        422,
+        `request_id must be 1..${ANNOUNCEMENT_REQUEST_ID_MAX} characters`
+      );
+    }
+    requestId = input.request_id;
+  }
+  return { body, audience: input.audience, classId, uid, requestId };
 }
 
 function notFound(what) {
@@ -181,14 +200,65 @@ async function deliverAnnouncement(audience, announcementId, delivery) {
   return undefined;
 }
 
+// Fixed-window counter, read and written inside the send transaction so a
+// concurrent pair cannot both slip past the limit (Pattern 2, A-10-04). The
+// window anchors at the first send and resets once 60000 ms have elapsed; the
+// fifth send in a window succeeds and the sixth is refused. A refused send
+// throws before the announcement write, so it leaves no document, no audit row
+// and no push.
+async function assertWithinRateLimit(transaction, firestore, adminUid, nowMs) {
+  const ref = firestore.collection('rate_limits').doc(adminUid);
+  const snap = await transaction.get(ref);
+  const data = snap.exists ? snap.data() : null;
+  const inWindow =
+    data !== null && nowMs - data.window_start_ms < ANNOUNCEMENT_RATE_LIMIT.windowMs;
+  if (inWindow && data.count >= ANNOUNCEMENT_RATE_LIMIT.max) {
+    throw new ApiError('RATE_LIMITED', 429, 'too many announcements; retry in a minute');
+  }
+  transaction.set(ref, {
+    window_start_ms: inWindow ? data.window_start_ms : nowMs,
+    count: inWindow ? data.count + 1 : 1,
+  });
+}
+
 async function sendAnnouncement(caller, input) {
-  const { body, audience, classId, uid } = validateAnnouncement(input);
+  const { body, audience, classId, uid, requestId } = validateAnnouncement(input);
+  const nowMs = nowProvider();
   let delivery = null;
 
   const result = await runAuditedTransaction(async (transaction, firestore) => {
+    // Retry idempotency first: a repeated request_id returns the existing
+    // announcement before any audience resolution, rate-limit slot or write.
+    if (requestId !== null) {
+      const existingSnap = await transaction.get(
+        firestore.collection('announcements').where('request_id', '==', requestId).limit(1)
+      );
+      const existing = (existingSnap.docs ?? [])[0];
+      if (existing) {
+        const data = existing.data() ?? {};
+        if (data.created_by !== caller.uid) {
+          throw new ApiError(
+            'REQUEST_ID_CONFLICT',
+            409,
+            'request_id already used by another admin'
+          );
+        }
+        return {
+          result: {
+            announcement_id: existing.id,
+            audience: data.audience,
+            recipient_count: data.recipient_count,
+            duplicate: true,
+          },
+          audit: null,
+        };
+      }
+    }
+
     // Membership is read inside the transaction so the stored recipients and
     // count match the audience at commit time (A-10-12).
     const resolved = await resolveAudience(audience, { classId, uid, transaction });
+    await assertWithinRateLimit(transaction, firestore, caller.uid, nowMs);
     const ref = firestore.collection('announcements').doc();
     transaction.set(ref, {
       body,
@@ -199,7 +269,7 @@ async function sendAnnouncement(caller, input) {
       recipient_count: resolved.recipientCount,
       created_by: caller.uid,
       created_at: FieldValue.serverTimestamp(),
-      request_id: null,
+      request_id: requestId,
     });
     delivery = { recipientUids: resolved.recipientUids, classId: resolved.classId };
     return {
@@ -220,15 +290,17 @@ async function sendAnnouncement(caller, input) {
     };
   });
 
-  // Post-commit only: the announcement and its audit row are durable before
-  // any push is attempted. A delivery failure is logged, never rethrown.
-  try {
-    await deliverAnnouncement(result.audience, result.announcement_id, delivery);
-  } catch (err) {
-    console.error('[announcements] delivery failed', {
-      announcementId: result.announcement_id,
-      error: err && err.message ? err.message : String(err),
-    });
+  // Post-commit only, and never for a duplicate (it produced no new state and
+  // must not push again). A delivery failure is logged, never rethrown.
+  if (result.duplicate !== true) {
+    try {
+      await deliverAnnouncement(result.audience, result.announcement_id, delivery);
+    } catch (err) {
+      console.error('[announcements] delivery failed', {
+        announcementId: result.announcement_id,
+        error: err && err.message ? err.message : String(err),
+      });
+    }
   }
 
   return result;
@@ -245,6 +317,7 @@ function listAnnouncements(_options) {
 module.exports = {
   validateAnnouncement,
   resolveAudience,
+  assertWithinRateLimit,
   sendAnnouncement,
   estimateRecipients,
   listAnnouncements,
