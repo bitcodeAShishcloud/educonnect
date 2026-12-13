@@ -93,12 +93,12 @@
   2. Recipients receive it as push on supported platforms and as a desktop-fallback event.
   3. Announcements are rate-limited, audiences are resolved server-side, and each send is recorded in the audit log with audience and recipient count.
   4. A global announcement is stored as a single readable document (no per-recipient fan-out writes), and non-recipients cannot read targeted announcements.
-**Plans**: 1/4 plans executed
+**Plans**: 2/4 plans executed
 **Wave 1**
 - [x] 10-01-PLAN.md
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 10-02-PLAN.md
+- [x] 10-02-PLAN.md
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 10-03-PLAN.md
@@ -131,7 +131,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 7. Admin-on-Behalf Actions | 4/4 | Complete    | 2026-12-12 |
 | 8. Exam Continuity & Cancel/Unpublish | 4/4 | Complete    | 2026-12-13 |
 | 9. Class Overrides & Safe Cascades | 3/3 | Complete    | 2026-12-13 |
-| 10. Broadcast Announcements | 1/4 | In Progress | - |
+| 10. Broadcast Announcements | 2/4 | In Progress | - |
 | 11. Hardening & Adversarial Verification | 0/TBD | Not started | - |
 
 ## Notes

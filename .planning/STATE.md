@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 10
 current_phase_name: Broadcast Announcements
 status: executing
-stopped_at: Completed 10-01-PLAN.md
-last_updated: "2026-12-13T14:27:03.582Z"
+stopped_at: Completed 10-02-PLAN.md
+last_updated: "2026-12-13T15:08:40.000Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 10 execution started
-state_head: e6def2282a949319e868f8f434f6dc5d677db49f
+last_activity_desc: Completed 10-02 plan
+state_head: bfa2ea1c049f3611eb915bc4599e73eb8995ead5
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 19
-  completed_plans: 16
+  completed_plans: 17
   percent: 67
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 10 (Broadcast Announcements) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
-Last activity: 2026-12-13 — Phase 10 execution started
+Last activity: 2026-12-13 — Completed 10-02 plan
 
 Progress: [███████░░░] 67%
 
@@ -59,6 +59,7 @@ Progress: [███████░░░] 67%
 | Phase 09 P02 | 20min | 3 tasks | 14 files |
 | Phase 09 P03 | 23min | 3 tasks | 10 files |
 | Phase 10 P01 | 21min | 3 tasks | 8 files |
+| Phase 10 P02 | 26min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -111,6 +112,10 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 10]: Phase 10-01: the fixed window resets at >= 60000 ms; the counter is read and written in the send transaction so the 5/min limit holds across instances
 - [Phase 10]: Phase 10-01: send-path membership is read through the transaction; the estimate reuses the resolver untransacted because it is advisory, and everyone counts via one aggregation
 - [Phase 10]: Phase 10-01: the everyone send stays NOT_IMPLEMENTED until 10-02; class/all delivery transports land with notifyUids/notifyTopic
+- [Phase 10]: Phase 10-02: class/user delivery reuses the chunked notify path (one event document per at most 500 recipients); everyone is one topic send with a count() snapshot and recipient_uids []
+- [Phase 10]: Phase 10-02: topic membership is server-managed for users/{caller.uid}.fcm_tokens only, chunked at 1000; an admin may unsubscribe but never subscribe, and failures degrade
+- [Phase 10]: Phase 10-02: real FCM sends are bounded at 5s so a hanging credential lookup cannot defeat the post-commit delivery guard
+- [Phase 10]: Phase 10-02: history cursor pages order explicitly by document id because startAfter carries two values
 
 ### Pending Todos
 
@@ -140,8 +145,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T14:27:03.143Z
-Stopped at: Completed 10-01-PLAN.md
+Last session: 2026-12-13T15:08:40.000Z
+Stopped at: Completed 10-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

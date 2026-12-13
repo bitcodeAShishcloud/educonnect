@@ -36,7 +36,7 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 ### Announcements
 
 - [x] **ANNC-01**: Admin can send a plain-text announcement to one user, one class, or all users
-- [ ] **ANNC-02**: Announcements deliver as push and as a desktop-fallback event
+- [x] **ANNC-02**: Announcements deliver as push and as a desktop-fallback event
 - [x] **ANNC-03**: Announcements are rate-limited and recorded in the audit log
 
 ### Audit Log
@@ -96,7 +96,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CLAS-02 | Phase 9 | Complete |
 | CLAS-03 | Phase 9 | Complete |
 | ANNC-01 | Phase 10 | Complete |
-| ANNC-02 | Phase 10 | Pending |
+| ANNC-02 | Phase 10 | Complete |
 | ANNC-03 | Phase 10 | Complete |
 
 **Coverage:**
