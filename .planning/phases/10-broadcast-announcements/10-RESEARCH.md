@@ -597,28 +597,30 @@ ANNOUNCEMENT_SEND: 'announcement.send',
 
 ## Open Questions
 
-1. **Web topic subscription**
+All five questions below are RESOLVED; each resolution is recorded in 10-CONTEXT.md and implemented by the named plan.
+
+1. **Web topic subscription** (RESOLVED)
    - What we know: the Flutter Web plugin throws; the Admin SDK can subscribe tokens server-side; the service worker only displays notification-shaped payloads today.
    - What's unclear: whether the milestone accepts a Web gap or wants the extra authenticated route (and its sign-out ordering).
-   - Recommendation: add the route if Web push of `everyone` matters; otherwise document the limitation and keep the client call guarded.
+   - Resolution: 10-CONTEXT [Web topic] adds the authenticated `POST /api/announcements/subscribe` route for the caller's stored tokens (10-02), with the client call and sign-out ordering in 10-03; failures degrade gracefully.
 
-2. **Class audience membership**
+2. **Class audience membership** (RESOLVED)
    - What we know: `notifyClass` reaches students only; the teacher owns the class.
    - What's unclear: product intent ("one class" = members or students).
-   - Recommendation: include the teacher and write `recipient_uids` accordingly; one filter to change later.
+   - Resolution: 10-CONTEXT [Class audience] selects enrolled students plus the class's assigned teacher; 10-01 resolves the audience and 10-02 delivers it.
 
-3. **Announcement text in the push**
+3. **Announcement text in the push** (RESOLVED)
    - What we know: the locked payload is `kind/announcementId/classId`; the data-only push shows no text in the foreground toast or Web background.
    - What's unclear: whether a generic "New announcement" is acceptable UX.
-   - Recommendation: keep the locked payload; show the real text on the desktop global listener and in a future inbox.
+   - Resolution: 10-CONTEXT [Push presentation] keeps the opaque payload and shows generic copy in the Web service worker and foreground toast (10-03); the body lives only on the announcement document.
 
-4. **Idempotency of a retried send**
+4. **Idempotency of a retried send** (RESOLVED)
    - What we know: the transaction prevents duplicates within one request, but a client retry creates a second announcement.
-   - Recommendation: accept for v1.1 (rate limit bounds abuse) or add a client-generated `request_id` stored on the doc and reject a duplicate; decide in planning.
+   - Resolution: 10-CONTEXT [Retry idempotency] accepts an optional client `request_id`; a repeat returns the existing announcement with 200 (10-01), and the admin screen reuses it on Retry (10-04).
 
-5. **Announcement retention**
+5. **Announcement retention** (RESOLVED)
    - What we know: no requirement mentions expiry.
-   - Recommendation: keep indefinitely (small, useful history); add TTL later if needed.
+   - Resolution: announcements are kept indefinitely this milestone (A-10-14); editing, deletion and the in-app inbox are deferred to ANNC-04.
 
 ## Environment Availability
 
