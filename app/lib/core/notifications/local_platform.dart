@@ -124,14 +124,56 @@ class LocalPlatform {
   final Set<String> _seenEventIds = <String>{};
   bool _initialized = false;
 
+  // WR-07: the uid this instance is actually listening for, plus the
+  // in-flight start future. `start()` is reachable from two facade entry
+  // points (register + startDesktopListener) that can both fire within one
+  // sign-in; routing the second through stop() wiped _seenEventIds and
+  // re-notified the whole snapshot window. Same-account restarts are now a
+  // no-op while listening — dedupe state clears only on an actual account
+  // switch (inside _startListening) or an explicit stop()/logout.
+  String? _activeUid;
+  Future<void>? _pendingStart;
+  int _listenGeneration = 0;
+
+  /// Whether a listener is currently subscribed (observability/testing).
+  bool get isListening => _subscription != null;
+
+  /// The uid currently being listened for, if any (observability/testing).
+  String? get activeUid => _activeUid;
+
   /// Subscribe for [uid]. Recipients are filtered server-side by the rules
   /// allowance (recipient_uids contains the signed-in UID); the client query
   /// mirrors it. Restarting cleanly on an account switch prevents a stale UID
-  /// from receiving another user's events.
+  /// from receiving another user's events, while a restart for the SAME uid
+  /// (WR-07) leaves the live subscription and its dedupe state untouched.
   Future<void> start(String uid) async {
     if (!desktopFallbackSupported || uid.isEmpty) return;
+    if (_activeUid == uid && _subscription != null) return;
+    final pending = _pendingStart;
+    if (pending != null) {
+      // Serialize with the in-flight start: afterwards the checks below
+      // either no-op (same uid now listening) or start fresh (switch).
+      await pending;
+      if (_activeUid == uid && _subscription != null) return;
+    }
+    final future = _startListening(uid);
+    _pendingStart = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_pendingStart, future)) _pendingStart = null;
+    }
+  }
+
+  Future<void> _startListening(String uid) async {
+    // Account switch (or first start): cancel any stale listener and clear
+    // dedupe state via stop() — the one place besides explicit logout where
+    // _seenEventIds is reset.
     await stop();
+    final generation = _listenGeneration;
     await _ensureInitialized();
+    if (generation != _listenGeneration) return; // stopped/superseded meanwhile
+    _activeUid = uid;
 
     _subscription = _db
         .collection('notification_events')
@@ -203,9 +245,13 @@ class LocalPlatform {
   }
 
   /// Cancel the listener and clear dedupe state on logout or account switch.
+  /// This is the explicit-reset path; same-account restarts no longer route
+  /// through here (WR-07).
   Future<void> stop() async {
+    _listenGeneration += 1;
     await _subscription?.cancel();
     _subscription = null;
+    _activeUid = null;
     _seenEventIds.clear();
   }
 
