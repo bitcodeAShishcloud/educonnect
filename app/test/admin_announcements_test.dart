@@ -134,6 +134,14 @@ const String kForbiddenJson =
     '{"error":{"code":"FORBIDDEN","message":"Forbidden"}}';
 const String kServerErrorJson =
     '{"error":{"code":"INTERNAL","message":"BOOM secret"}}';
+const String kRateLimitJson =
+    '{"error":{"code":"RATE_LIMITED","message":"Too many"}}';
+const String kInvalidJson =
+    '{"error":{"code":"INVALID_ANNOUNCEMENT","message":"bad announcement"}}';
+const String kAudienceGoneJson =
+    '{"error":{"code":"AUDIENCE_NOT_FOUND","message":"gone"}}';
+const String kTokenStaleJson =
+    '{"error":{"code":"TOKEN_STALE","message":"stale token"}}';
 
 ApiClient _api(_StubClient stub) => ApiClient(
       baseUrl: 'http://localhost:5001',
@@ -550,6 +558,418 @@ void main() {
       );
       expect(find.text('This audience has no members.'), findsOneWidget);
       expect(_sendButton(tester).onPressed, isNull);
+    });
+  });
+
+  group('send flow', () {
+    Future<void> composeUser(WidgetTester tester) async {
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello class',
+      );
+      await _chooseUser(tester, 'ada@example.test');
+    }
+
+    Future<void> openAndConfirm(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('announcement-send-confirm')));
+    }
+
+    List<_Recorded> posts(_StubClient stub) =>
+        stub.requests.where((r) => r.method == 'POST').toList();
+
+    testWidgets('the reason line shows exactly one reason in priority order',
+        (tester) async {
+      await pumpAnnouncements(tester);
+
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello',
+      );
+      await tester.pump();
+      expect(find.text('Choose a user to send to.'), findsOneWidget);
+      expect(find.text('Choose a class to send to.'), findsNothing);
+
+      await _chooseUser(tester, 'ada@example.test');
+      expect(find.text('Choose a user to send to.'), findsNothing);
+      expect(_sendButton(tester).onPressed, isNotNull);
+
+      await _chooseAudience(tester, 'One class');
+      expect(find.text('Choose a class to send to.'), findsOneWidget);
+      expect(find.text('Choose a user to send to.'), findsNothing);
+    });
+
+    testWidgets(
+        'the confirmation dialog names the audience and estimate and Cancel '
+        'sends nothing while keeping every value', (tester) async {
+      final stub = await pumpAnnouncements(tester);
+      await composeUser(tester);
+
+      await tester.tap(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Send announcement?'), findsOneWidget);
+      expect(
+        find.text(
+          'Send to ada@example.test? They will receive it as a push '
+          "notification. A sent announcement can't be edited or recalled.",
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(posts(stub), isEmpty);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('announcement-message')),
+      );
+      expect(field.controller?.text, 'Hello class');
+      expect(find.text('Estimated recipients'), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('announcement-estimate')))
+            .data,
+        '7',
+      );
+    });
+
+    testWidgets(
+        'confirming posts the user target once and the success chip clears '
+        'the composer', (tester) async {
+      final stub = await pumpAnnouncements(tester);
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      final sent = posts(stub);
+      expect(sent, hasLength(1));
+      final body = jsonDecode(sent.single.body!) as Map<String, dynamic>;
+      expect(body['audience'], 'user');
+      expect(body['uid'], 'u1');
+      expect(body['body'], 'Hello class');
+      expect(body.containsKey('class_id'), isFalse);
+      expect(body['request_id'], isA<String>());
+      expect((body['request_id'] as String).length, lessThan(129));
+
+      expect(
+        find.text('Announcement sent to 3 recipients.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('announcement-sent-confirmation')),
+        findsOneWidget,
+      );
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('announcement-message')),
+      );
+      expect(field.controller?.text, isEmpty);
+    });
+
+    testWidgets('a singular success reads 1 recipient', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          sendBody: '{"announcement_id":"a1","audience":"user",'
+              '"recipient_count":1,"duplicate":false}',
+        ),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Announcement sent to 1 recipient.'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a class send posts the class target and no uid, and the dialog '
+        'names the batch with the estimate', (tester) async {
+      final stub = await pumpAnnouncements(tester);
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello class',
+      );
+      await _chooseAudience(tester, 'One class');
+      await tester.tap(find.byKey(const Key('announcement-class-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Batch A').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Send to Batch A? About 7 recipients will receive it as a push '
+          "notification. A sent announcement can't be edited or recalled.",
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('announcement-send-confirm')));
+      await tester.pumpAndSettle();
+
+      final body =
+          jsonDecode(posts(stub).single.body!) as Map<String, dynamic>;
+      expect(body['audience'], 'class');
+      expect(body['class_id'], 'c1');
+      expect(body.containsKey('uid'), isFalse);
+    });
+
+    testWidgets(
+        'the everyone dialog states the admin exclusion and the body carries '
+        'only the audience, message and request id', (tester) async {
+      final stub = await pumpAnnouncements(tester);
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello everyone',
+      );
+      await _chooseAudience(tester, 'Everyone');
+      expect(
+        stub.requests
+            .where((r) =>
+                r.method == 'GET' &&
+                r.path.endsWith('/admin/announcements/estimate'))
+            .single
+            .query,
+        'audience=all',
+      );
+
+      await tester.tap(find.byKey(const Key('announcement-send')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Send to everyone? About 7 students and teachers will receive it as '
+          "a push notification. Admins won't. A sent announcement can't be "
+          'edited or recalled.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('announcement-send-confirm')));
+      await tester.pumpAndSettle();
+
+      final body =
+          jsonDecode(posts(stub).single.body!) as Map<String, dynamic>;
+      expect(
+        body.keys.toSet(),
+        <String>{'audience', 'body', 'request_id'},
+      );
+      expect(body['audience'], 'all');
+    });
+
+    testWidgets(
+        'in flight the button reads Sending… with a 16dp indicator, every '
+        'control is disabled and a second tap posts nothing', (tester) async {
+      final gate = Completer<void>();
+      final stub = await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendGate: gate),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pump();
+
+      expect(find.text('Sending…'), findsOneWidget);
+      final indicator =
+          find.byKey(const Key('announcement-sending-indicator'));
+      expect(indicator, findsOneWidget);
+      expect(tester.getSize(indicator), const Size(16, 16));
+      expect(_sendButton(tester).onPressed, isNull);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('announcement-message')))
+            .enabled,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(
+                find.byKey(const Key('announcement-user-picker')))
+            .onChanged,
+        isNull,
+      );
+
+      await tester.tap(find.byKey(const Key('announcement-send')));
+      await tester.pump();
+      expect(posts(stub), hasLength(1));
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Sending…'), findsNothing);
+    });
+
+    testWidgets(
+        '429 shows the rate-limit banner and a 60-second countdown that '
+        'ticks down with Send disabled', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          sendStatus: 429,
+          sendBody: kRateLimitJson,
+        ),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pump();
+
+      expect(
+        find.byKey(const Key('announcement-rate-limited')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          "You're sending too quickly. Wait a minute, then try again.",
+        ),
+        findsOneWidget,
+      );
+      final countdown =
+          find.byKey(const Key('announcement-rate-limit-countdown'));
+      expect(
+        tester.widget<Text>(countdown).data,
+        'Try again in 60s',
+      );
+      expect(_sendButton(tester).onPressed, isNull);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        tester.widget<Text>(countdown).data,
+        'Try again in 59s',
+      );
+      expect(_sendButton(tester).onPressed, isNull);
+
+      await tester.pump(const Duration(seconds: 60));
+      expect(countdown, findsNothing);
+      expect(_sendButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('400 renders the fixed validation copy and re-enables Send',
+        (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 400, sendBody: kInvalidJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          "That announcement wasn't accepted. Check the message and audience, "
+          'then try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(_sendButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('403 renders the fail-closed copy', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 403, sendBody: kForbiddenJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text("You don't have access to this."), findsOneWidget);
+    });
+
+    testWidgets(
+        '404 renders the audience-gone copy, clears the picker and disables '
+        'Send', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 404, sendBody: kAudienceGoneJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('That audience no longer exists. Pick another one.'),
+        findsOneWidget,
+      );
+      final picker = tester.widget<DropdownButtonFormField<String>>(
+        find.byKey(const Key('announcement-user-picker')),
+      );
+      expect(picker.initialValue, isNull);
+      expect(_sendButton(tester).onPressed, isNull);
+    });
+
+    testWidgets(
+        'a 500 renders the fixed copy with Retry and never the server '
+        'message', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 500, sendBody: kServerErrorJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          "We couldn't send that. Check your connection and try again.",
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('announcement-send-retry')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('BOOM'), findsNothing);
+      expect(find.textContaining('secret'), findsNothing);
+    });
+
+    testWidgets('TOKEN_STALE renders the fixed session copy', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 401, sendBody: kTokenStaleJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Your session is out of date. Sign in again.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        'Retry re-posts the identical body; editing the message afterwards '
+        'starts a new request id', (tester) async {
+      final stub = await pumpAnnouncements(
+        tester,
+        client: _StubClient(sendStatus: 500, sendBody: kServerErrorJson),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      final first = posts(stub).single.body!;
+      await tester.tap(find.byKey(const Key('announcement-send-retry')));
+      await tester.pumpAndSettle();
+      final second = posts(stub)[1].body!;
+      expect(second, first);
+      expect(
+        (jsonDecode(second) as Map<String, dynamic>)['request_id'],
+        (jsonDecode(first) as Map<String, dynamic>)['request_id'],
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello again',
+      );
+      await tester.pump();
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+      final third =
+          jsonDecode(posts(stub)[2].body!) as Map<String, dynamic>;
+      expect(
+        third['request_id'],
+        isNot((jsonDecode(first) as Map<String, dynamic>)['request_id']),
+      );
     });
   });
 }
