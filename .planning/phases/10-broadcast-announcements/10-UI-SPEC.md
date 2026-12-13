@@ -88,7 +88,7 @@ Reused unchanged from `06-UI-SPEC.md`:
 
 | Element | Copy |
 |---------|------|
-| Primary CTA | "Send announcement" (composer, accent-filled); "Send" (confirmation dialog confirm, accent-filled) |
+| Primary CTA | "Send announcement" (composer and confirmation dialog confirm, accent-filled) |
 | Empty state heading | History: "No announcements yet"; user picker: "No users yet"; class picker: "No active classes yet" |
 | Empty state body | History: "Announcements you send will appear here with their audience and recipient count." User picker: "User accounts will appear here once an admin creates them." Class picker: "Create a class before sending to one." |
 | Error state | "We couldn't load this. Check your connection and try again." + "Retry"; send failure: "We couldn't send that. Check your connection and try again." + "Retry" (re-runs exactly the failed send; message, audience and selection retained) |
