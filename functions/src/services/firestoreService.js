@@ -155,14 +155,64 @@ async function deleteClass(classId) {
   return deleteDocument('classes', classId);
 }
 
-// Membership is merged, never replaced, inside a transaction. Firestore
-// re-runs the callback on contention, so each attempt re-reads the current
-// document: a student committed by a concurrent writer survives our write
-// (A-03). `created_at` is carried over from the stored doc — client time is
-// never accepted (D-06). An optional prebuilt audit entry is written in the
-// same transaction, after the update, so the mutation and its audit row are
-// exactly-once under retry (06-02).
+// Membership edits are explicit add/remove DELTAS computed against the fresh
+// transaction read (09-01, CLAS-02) — never a client-sent final array, so two
+// concurrent admins' adds both survive and the same add issued twice is
+// idempotent (A-09-06). Firestore re-runs the callback on contention, so each
+// attempt re-reads the current document (A-03). Only `batch_name`,
+// `add_student_ids` and `remove_student_ids` may be patched: `teacher_id`
+// changes exclusively through classService.reassignClass and a bare
+// `student_ids` replace is refused. Added uids are validated against live
+// users documents before any write (404 unknown, 422 wrong role); removing a
+// non-member is a no-op for that uid and audit counts report only ids
+// actually added/removed (A-09-03). Archived classes refuse edits (409).
+// The transaction touches only the class document and its co-written audit
+// entry — no meeting, exam, draft, attempt or submission is ever read for
+// mutation or written, so a recorded attempt can never be corrupted.
+const CLASS_PATCH_FIELDS = new Set(['batch_name', 'add_student_ids', 'remove_student_ids']);
+
+function validateStudentDelta(value) {
+  if (
+    !Array.isArray(value) ||
+    !value.every((id) => typeof id === 'string' && id.length > 0)
+  ) {
+    throw new ApiError(
+      'INVALID_STUDENT_IDS',
+      422,
+      'add_student_ids/remove_student_ids must be arrays of UIDs'
+    );
+  }
+  return [...new Set(value)];
+}
+
+// `auditEntry` is either a prebuilt entry or a factory receiving the
+// transaction-computed `{ students_added, students_removed }` counts and
+// returning the entry to co-write (the route uses the factory so the
+// class.students summary reports actual changes, never requested ones).
 async function patchClassInTransaction(classId, patch, auditEntry) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new ApiError('INVALID_FIELD', 422, 'patch must be an object');
+  }
+  const keys = Object.keys(patch);
+  const invalid = keys.filter((key) => !CLASS_PATCH_FIELDS.has(key));
+  if (invalid.length > 0) {
+    throw new ApiError('INVALID_FIELD', 422, `unknown field(s): ${invalid.join(', ')}`);
+  }
+  if (keys.length === 0) {
+    throw new ApiError('EMPTY_UPDATE', 422, 'no updatable fields supplied');
+  }
+  const hasAdd = Object.prototype.hasOwnProperty.call(patch, 'add_student_ids');
+  const hasRemove = Object.prototype.hasOwnProperty.call(patch, 'remove_student_ids');
+  const adds = hasAdd ? validateStudentDelta(patch.add_student_ids) : [];
+  const removes = hasRemove ? validateStudentDelta(patch.remove_student_ids) : [];
+  if (adds.some((uid) => removes.includes(uid))) {
+    throw new ApiError(
+      'INVALID_STUDENT_IDS',
+      422,
+      'the same uid cannot be in both add_student_ids and remove_student_ids'
+    );
+  }
+
   const firestore = db();
   return firestore.runTransaction(async (transaction) => {
     const ref = firestore.collection('classes').doc(classId);
@@ -171,27 +221,55 @@ async function patchClassInTransaction(classId, patch, auditEntry) {
       throw new ApiError('NOT_FOUND', 404, 'class not found');
     }
     const current = snap.data() ?? {};
-    const merged = { ...current };
+    if (current.archived_at !== undefined && current.archived_at !== null) {
+      throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
+    }
 
+    // Every added uid is validated against its live users document before
+    // any write (all transaction reads precede all writes).
+    for (const uid of adds) {
+      const userSnap = await transaction.get(firestore.collection('users').doc(uid));
+      if (!userSnap.exists) {
+        throw new ApiError('TARGET_NOT_FOUND', 404, 'target user not found');
+      }
+      if ((userSnap.data() ?? {}).role !== 'student') {
+        throw new ApiError('INVALID_STUDENT_ID', 422, 'target is not a student');
+      }
+    }
+
+    const existing = Array.isArray(current.student_ids) ? current.student_ids : [];
+    const removeSet = new Set(removes);
+    const afterRemoval = existing.filter((uid) => !removeSet.has(uid));
+    const studentsRemoved = existing.length - afterRemoval.length;
+    const mergedStudents = [...afterRemoval];
+    let studentsAdded = 0;
+    for (const uid of adds) {
+      if (!mergedStudents.includes(uid)) {
+        mergedStudents.push(uid);
+        studentsAdded += 1;
+      }
+    }
+
+    const updateFields = {};
     if (Object.prototype.hasOwnProperty.call(patch, 'batch_name')) {
-      merged.batch_name = patch.batch_name;
+      updateFields.batch_name = patch.batch_name;
     }
-    if (Object.prototype.hasOwnProperty.call(patch, 'teacher_id')) {
-      merged.teacher_id = patch.teacher_id;
+    if (hasAdd || hasRemove) {
+      updateFields.student_ids = mergedStudents;
     }
-    if (Object.prototype.hasOwnProperty.call(patch, 'student_ids')) {
-      const existing = Array.isArray(current.student_ids) ? current.student_ids : [];
-      merged.student_ids = [...new Set([...existing, ...patch.student_ids])];
-    }
+    transaction.update(ref, updateFields);
 
-    transaction.update(ref, merged);
-    if (auditEntry) {
+    const entry =
+      typeof auditEntry === 'function'
+        ? auditEntry({ students_added: studentsAdded, students_removed: studentsRemoved })
+        : auditEntry;
+    if (entry) {
       // Lazy require: auditService imports this module, so a load-time require
       // here would be a partial-export cycle.
       const { recordWithin } = require('./auditService');
-      recordWithin(transaction, firestore, auditEntry);
+      recordWithin(transaction, firestore, entry);
     }
-    return merged;
+    return { ...current, ...updateFields };
   });
 }
 

@@ -86,6 +86,7 @@ const SUMMARY_KEYS = Object.freeze({
     'exams_closed',
     'exams_transferred',
   ]),
+  [AUDIT_ACTIONS.CLASS_STUDENTS]: Object.freeze(['students_added', 'students_removed']),
   [AUDIT_ACTIONS.PRODUCT_ASSIGN]: Object.freeze(['product']),
   [AUDIT_ACTIONS.MEETING_CREATE]: Object.freeze(['class_id']),
   [AUDIT_ACTIONS.MEETING_STATUS]: Object.freeze(['status']),

@@ -54,8 +54,15 @@ const {
 } = require('../services/examService');
 
 // Only these fields may be changed on an existing class. `class_id` and
-// `created_at` are immutable; membership merges happen in the transaction.
-const CLASS_MUTABLE_FIELDS = new Set(['batch_name', 'teacher_id', 'student_ids']);
+// `created_at` are immutable. Teacher changes go exclusively through
+// POST /classes/:classId/reassign (09-01), and membership changes are
+// add/remove deltas computed inside the transaction — a client-sent final
+// `student_ids` array or a bare `teacher_id` flip is refused 422 here.
+const CLASS_MUTABLE_FIELDS = new Set([
+  'batch_name',
+  'add_student_ids',
+  'remove_student_ids',
+]);
 
 const IMMUTABLE_USER_FIELDS = new Set(['uid', 'role', 'created_at']);
 const MUTABLE_USER_FIELDS = new Set([
@@ -351,8 +358,10 @@ function createAdminRouter() {
     }
   });
 
-  // PATCH /api/admin/classes/:classId — membership merges inside runTransaction
-  // so two concurrent assignments cannot lose a member (A-03, T-04-07).
+  // PATCH /api/admin/classes/:classId — membership deltas merge inside
+  // runTransaction so two concurrent assignments cannot lose a member
+  // (A-03, T-04-07, A-09-06). Delta edits audit as class.students with the
+  // counts actually changed; a batch_name-only patch keeps class.update.
   router.patch('/classes/:classId', async (req, res, next) => {
     try {
       const patch = req.body ?? {};
@@ -370,28 +379,49 @@ function createAdminRouter() {
       ) {
         throw new ApiError('INVALID_BATCH_NAME', 422, 'batch_name must be a non-empty string');
       }
-      if (
-        patch.teacher_id !== undefined &&
-        (typeof patch.teacher_id !== 'string' || patch.teacher_id.length === 0)
-      ) {
-        throw new ApiError('INVALID_TEACHER_ID', 422, 'teacher_id must be a non-empty string');
+      for (const field of ['add_student_ids', 'remove_student_ids']) {
+        if (
+          patch[field] !== undefined &&
+          (!Array.isArray(patch[field]) ||
+            !patch[field].every((id) => typeof id === 'string' && id.length > 0))
+        ) {
+          throw new ApiError(
+            'INVALID_STUDENT_IDS',
+            422,
+            `${field} must be an array of UIDs`
+          );
+        }
       }
       if (
-        patch.student_ids !== undefined &&
-        (!Array.isArray(patch.student_ids) || !patch.student_ids.every((id) => typeof id === 'string'))
+        Array.isArray(patch.add_student_ids) &&
+        Array.isArray(patch.remove_student_ids) &&
+        patch.add_student_ids.some((uid) => patch.remove_student_ids.includes(uid))
       ) {
-        throw new ApiError('INVALID_STUDENT_IDS', 422, 'student_ids must be an array of UIDs');
+        throw new ApiError(
+          'INVALID_STUDENT_IDS',
+          422,
+          'the same uid cannot be in both add_student_ids and remove_student_ids'
+        );
       }
 
-      await patchClassInTransaction(req.params.classId, patch, buildEntry({
-        actor: callerOf(req),
-        action: AUDIT_ACTIONS.CLASS_UPDATE,
-        targetType: 'class',
-        targetId: req.params.classId,
-        summary: { fields: sortedFieldNames(keys) },
-        outcome: 'success',
-      }));
-      res.status(200).json(await getClass(req.params.classId));
+      const hasDelta =
+        Object.prototype.hasOwnProperty.call(patch, 'add_student_ids') ||
+        Object.prototype.hasOwnProperty.call(patch, 'remove_student_ids');
+      const actor = callerOf(req);
+      const classId = req.params.classId;
+      await patchClassInTransaction(classId, patch, ({ students_added, students_removed }) =>
+        buildEntry({
+          actor,
+          action: hasDelta ? AUDIT_ACTIONS.CLASS_STUDENTS : AUDIT_ACTIONS.CLASS_UPDATE,
+          targetType: 'class',
+          targetId: classId,
+          summary: hasDelta
+            ? { students_added, students_removed }
+            : { fields: sortedFieldNames(keys) },
+          outcome: 'success',
+        })
+      );
+      res.status(200).json(await getClass(classId));
     } catch (err) {
       next(err);
     }
