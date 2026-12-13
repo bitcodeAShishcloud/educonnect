@@ -158,6 +158,48 @@ void main() {
     expect(find.textContaining('s1'), findsWidgets);
   });
 
+  test('TeacherClass parses archived_at defensively', () {
+    final archived = TeacherClass.fromJson(<String, dynamic>{
+      'class_id': 'c9',
+      'batch_name': 'Archived batch',
+      'teacher_id': 't1',
+      'student_ids': <String>['s1'],
+      'archived_at': '2026-12-12T10:00:00.000Z',
+    });
+    expect(archived.isArchived, isTrue);
+    final active = TeacherClass.fromJson(<String, dynamic>{
+      'class_id': 'c1',
+      'batch_name': 'Active batch',
+      'teacher_id': 't1',
+    });
+    expect(active.isArchived, isFalse);
+  });
+
+  testWidgets(
+      'an archived class shows the Archived chip and read-only reason with no '
+      'live action', (tester) async {
+    final archived = TeacherClass(
+      classId: 'c9',
+      batchName: 'Archived batch',
+      teacherId: 't1',
+      studentIds: <String>['s1'],
+      archivedAt: DateTime.utc(2026, 12, 12),
+    );
+    await pumpTeacher(
+      tester,
+      const RosterScreen(),
+      classes: <TeacherClass>[ownedClass, archived],
+    );
+
+    expect(find.text('Batch A'), findsOneWidget);
+    expect(find.text('Archived batch'), findsOneWidget);
+    expect(find.text('Archived'), findsOneWidget);
+    expect(find.text(kArchivedClassReason), findsOneWidget);
+    // The archived class offers no schedule/join/start affordance.
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byType(TextButton), findsNothing);
+  });
+
   testWidgets('empty roster renders the teacher-specific empty copy',
       (tester) async {
     await pumpTeacher(tester, const RosterScreen());

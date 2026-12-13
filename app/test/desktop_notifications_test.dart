@@ -178,6 +178,44 @@ void main() {
       expect(AuditActionCodes.all, contains('permission.cascade'));
     });
 
+    test(
+        'teacher-reassigned and class-archived are known and present fixed '
+        'secret-free copy', () {
+      for (final kind in <String>['teacher-reassigned', 'class-archived']) {
+        expect(knownDesktopEventKinds, contains(kind));
+        // Even a payload smuggling a room capability yields only the fixed
+        // body: neither branch may read joinUrl or a room name (T-09-14).
+        final copy = desktopEventCopyFor(kind, <String, dynamic>{
+          'classId': 'c1',
+          'joinUrl': 'https://meet.jit.si/secret-room',
+          'jitsi_room_name': 'secret-room',
+        });
+        expect(copy.title, isNotEmpty);
+        expect(copy.body, isNotEmpty);
+        expect('${copy.title} ${copy.body}', isNot(contains('jit.si')));
+        expect('${copy.title} ${copy.body}', isNot(contains('secret-room')));
+      }
+      expect(
+        desktopEventCopyFor('teacher-reassigned', <String, dynamic>{}).title,
+        'Class teacher changed',
+      );
+      expect(
+        desktopEventCopyFor('class-archived', <String, dynamic>{}).title,
+        'Class archived',
+      );
+    });
+
+    test('AuditActionCodes mirrors the Phase 9 class override actions', () {
+      for (final code in <String>[
+        'class.reassign',
+        'class.students',
+        'class.archive',
+        'class.cascade',
+      ]) {
+        expect(AuditActionCodes.all, contains(code));
+      }
+    });
+
     test('unknown kinds are ignored without a local notification', () {
       // MISSING (toolchain): feed an event with an unrecognised kind plus an
       // injected answer-key field and assert no show() call occurs (A-NOTIF-06,

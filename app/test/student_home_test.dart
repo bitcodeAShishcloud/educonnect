@@ -222,6 +222,49 @@ void main() {
     expect(find.text('Geometry live'), findsOneWidget);
   });
 
+  test('the class projection parses archived_at defensively', () {
+    final archived = StudentClassInfo.fromMap(<String, dynamic>{
+      'class_id': 'c9',
+      'batch_name': 'Archived batch',
+      'teacher_id': 't1',
+      'archived_at': '2026-12-12T10:00:00.000Z',
+    });
+    expect(archived.isArchived, isTrue);
+    final active = StudentClassInfo.fromMap(<String, dynamic>{
+      'class_id': 'c1',
+      'batch_name': 'Active batch',
+      'teacher_id': 't1',
+    });
+    expect(active.isArchived, isFalse);
+  });
+
+  testWidgets(
+      'an archived class shows the Archived chip and read-only reason with no '
+      'join or start action', (tester) async {
+    await pumpHome(
+      tester,
+      source: _FakeSource(
+        classes: <StudentClassInfo>[
+          StudentClassInfo(id: 'c1', name: 'Maths 8A', teacherName: 'Ms Ada'),
+          StudentClassInfo(
+            id: 'c9',
+            name: 'Archived batch',
+            teacherName: 'Ms Ada',
+            archivedAt: DateTime.utc(2026, 12, 12),
+          ),
+        ],
+      ),
+    );
+
+    expect(find.text('Maths 8A'), findsOneWidget);
+    expect(find.text('Archived batch'), findsOneWidget);
+    expect(find.text('Archived'), findsOneWidget);
+    expect(find.text(kArchivedClassReason), findsOneWidget);
+    // No class row carries a join/start action; the archived one adds none.
+    expect(find.byKey(const Key('join-meeting-c9')), findsNothing);
+    expect(find.byKey(const Key('start-exam-c9')), findsNothing);
+  });
+
   testWidgets('a pending section shows its skeleton until data arrives',
       (tester) async {
     final source = _FakeSource(pending: true);
