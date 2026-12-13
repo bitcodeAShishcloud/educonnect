@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 9
 current_phase_name: Class Overrides & Safe Cascades
 status: executing
-stopped_at: Completed 09-01-PLAN.md
-last_updated: "2026-12-13T04:26:51.999Z"
+stopped_at: Completed 09-02-PLAN.md
+last_updated: "2026-12-13T04:52:00.000Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 9 execution started
-state_head: 6664560a8ec5fbcc2d0e1f4eca8d42193230e8ad
+last_activity_desc: Completed 09-02 class archive plan
+state_head: 902897f39356d0b54d19f9285126ebeddf6116dc
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 15
-  completed_plans: 13
+  completed_plans: 14
   percent: 50
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 9 (Class Overrides & Safe Cascades) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
-Last activity: 2026-12-13 — Phase 9 execution started
+Last activity: 2026-12-13 — Completed 09-02 class archive plan
 
 Progress: [█████░░░░░] 50%
 
@@ -56,6 +56,7 @@ Progress: [█████░░░░░] 50%
 | Phase 08 P03 | 10min | 3 tasks | 8 files |
 | Phase 8 P04 | 10min | 3 tasks | 10 files |
 | Phase 09 P01 | 5min | 3 tasks | 10 files |
+| Phase 09 P02 | 20min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -99,6 +100,9 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 8]: Phase 8 client mirrors agree: cancelled chip, secret-free meeting-cancelled desktop copy (never reads joinUrl), student Join suppression with a distinct 409 MEETING_CANCELLED phase, and on-behalf Cancel/Unpublish controls that move chips only on confirmed responses
 - [Phase 09]: [Phase 9]: Reassignment is a claim+drain in classService (only teacher-change path): scheduled meetings cancelled, draft/published exams transfer scoped to the old teacher, closed exams stay as history, ongoing meetings untouched; old teacher loses class access via existing gates
 - [Phase 09]: [Phase 9]: Membership edits are add/remove deltas computed in one transaction with live student validation; class.students audits only actual counts; recorded attempts remain finishable after removal (attempt-first gates unchanged)
+- [Phase 09]: [Phase 9]: Archive is a claim-once soft transition: additive archived_at/archived_by, teacher_id/student_ids never cleared, nothing deleted; only the claim winner drains (cancels scheduled meetings, closes published exams) and notifies students plus the teacher
+- [Phase 09]: [Phase 9]: DELETE /classes/:classId is a legacy archive alias with no deleted flag; class.delete stays in the audit enum but is no longer emitted
+- [Phase 09]: [Phase 9]: Archived classes refuse meeting/exam creation and publish inside their transactions with 409 CLASS_ARCHIVED; publish re-reads the class in-transaction while its already-published no-op returns before that read
 
 ### Pending Todos
 
@@ -128,8 +132,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T04:26:51.570Z
-Stopped at: Completed 09-01-PLAN.md
+Last session: 2026-12-13T04:52:00.000Z
+Stopped at: Completed 09-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
