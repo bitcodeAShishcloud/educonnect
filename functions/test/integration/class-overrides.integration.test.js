@@ -612,3 +612,187 @@ test('archived class: mutations refused 409 CLASS_ARCHIVED, repeat archive 200, 
   assert.equal(submitRes.status, 200, 'live attempt submits after the cascade closed the exam');
   assert.equal((await submitRes.json()).marks_obtained, 5);
 });
+
+// --- 09-02 Task 3: archive at scale, concurrent repeats, legacy DELETE -------
+
+test('archive at 120/120 scale with concurrent repeats: zero orphans, one claim, one notification set, legacy DELETE archives', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const teacher = await createUserWithRole('teacher', 'teacher', {
+    scheduleClasses: true,
+    createExams: true,
+  });
+  const student = await createUserWithRole('student', 'student');
+
+  const classId = `class-scale-${SUFFIX}`;
+  const createdClass = await apiRequest('POST', '/admin/classes', admin.idToken, {
+    class_id: classId,
+    batch_name: 'Scale Batch',
+    teacher_id: teacher.uid,
+    student_ids: [student.uid],
+  });
+  assert.equal(createdClass.status, 200);
+
+  const db = getFirestore();
+  const seededWrites = [];
+  for (let i = 0; i < 120; i += 1) {
+    seededWrites.push(
+      db.collection('meetings').doc(`${classId}-m${i}`).set({
+        meeting_id: `${classId}-m${i}`,
+        class_id: classId,
+        teacher_id: teacher.uid,
+        title: `Meeting ${i}`,
+        jitsi_room_name: `room-${classId}-${i}`,
+        status: 'scheduled',
+      })
+    );
+    seededWrites.push(
+      db.collection('exams').doc(`${classId}-e${i}`).set({
+        exam_id: `${classId}-e${i}`,
+        class_id: classId,
+        teacher_id: teacher.uid,
+        title: `Exam ${i}`,
+        start_time: Timestamp.fromMillis(Date.now() - 60 * 1000),
+        duration_minutes: 30,
+        total_marks: 1,
+        status: 'published',
+        questions: [
+          { id: 'q1', question_text: 'Q1', options: ['a', 'b'], correct_option_index: 0, marks: 1 },
+        ],
+      })
+    );
+  }
+  // Siblings the cascade must preserve.
+  seededWrites.push(
+    db.collection('meetings').doc(`${classId}-ongoing`).set({
+      meeting_id: `${classId}-ongoing`,
+      class_id: classId,
+      teacher_id: teacher.uid,
+      status: 'ongoing',
+    }),
+    db.collection('meetings').doc(`${classId}-ended`).set({
+      meeting_id: `${classId}-ended`,
+      class_id: classId,
+      teacher_id: teacher.uid,
+      status: 'ended',
+    }),
+    db.collection('exams').doc(`${classId}-draft`).set({
+      exam_id: `${classId}-draft`,
+      class_id: classId,
+      teacher_id: teacher.uid,
+      status: 'draft',
+    }),
+    db.collection('exams').doc(`${classId}-closed`).set({
+      exam_id: `${classId}-closed`,
+      class_id: classId,
+      teacher_id: teacher.uid,
+      status: 'closed',
+    }),
+    db.collection('submissions').doc(`${classId}-sub`).set({
+      submission_id: `${classId}-sub`,
+      exam_id: `${classId}-e0`,
+      student_id: student.uid,
+      marks_obtained: 1,
+    }),
+    db.collection('exam_attempts').doc(`${classId}-att`).set({
+      attempt_id: `${classId}-att`,
+      exam_id: `${classId}-e0`,
+      student_id: student.uid,
+      deadline: 999,
+    }),
+    db.collection('exam_drafts').doc(`${classId}-draft-save`).set({
+      student_id: student.uid,
+      answers: { q1: 0 },
+    })
+  );
+  await Promise.all(seededWrites);
+
+  const preservedBefore = JSON.stringify({
+    ongoing: (await db.collection('meetings').doc(`${classId}-ongoing`).get()).data(),
+    ended: (await db.collection('meetings').doc(`${classId}-ended`).get()).data(),
+    draft: (await db.collection('exams').doc(`${classId}-draft`).get()).data(),
+    closed: (await db.collection('exams').doc(`${classId}-closed`).get()).data(),
+    submission: (await db.collection('submissions').doc(`${classId}-sub`).get()).data(),
+    attempt: (await db.collection('exam_attempts').doc(`${classId}-att`).get()).data(),
+    draftSave: (await db.collection('exam_drafts').doc(`${classId}-draft-save`).get()).data(),
+  });
+
+  // Two concurrent archive POSTs and one legacy DELETE, all racing one claim.
+  const [postA, postB, legacyDelete] = await Promise.all([
+    apiRequest('POST', `/admin/classes/${classId}/archive`, admin.idToken, {}),
+    apiRequest('POST', `/admin/classes/${classId}/archive`, admin.idToken, {}),
+    apiRequest('DELETE', `/admin/classes/${classId}`, admin.idToken),
+  ]);
+  assert.equal(postA.status, 200);
+  assert.equal(postB.status, 200);
+  assert.equal(legacyDelete.status, 200);
+
+  const bodies = await Promise.all([postA.json(), postB.json(), legacyDelete.json()]);
+  assert.equal(bodies.filter((body) => body.claimed === true).length, 1, 'exactly one claim');
+  assert.equal(bodies.filter((body) => body.claimed === false).length, 2);
+  for (const body of bodies) {
+    assert.equal(body.class_id, classId);
+    assert.equal(body.archived, true);
+  }
+  const winner = bodies.find((body) => body.claimed === true);
+  assert.equal(winner.meetings_cancelled, 120);
+  assert.equal(winner.exams_closed, 120);
+
+  // Zero orphans by class_id.
+  const [scheduledLeft, publishedLeft] = await Promise.all([
+    db.collection('meetings').where('class_id', '==', classId).where('status', '==', 'scheduled').get(),
+    db.collection('exams').where('class_id', '==', classId).where('status', '==', 'published').get(),
+  ]);
+  assert.equal(scheduledLeft.docs.length, 0, 'no scheduled meeting survives the drain');
+  assert.equal(publishedLeft.docs.length, 0, 'no published exam survives the drain');
+
+  // Exactly one class.archive claim entry, and class.delete was never emitted.
+  const archiveAudit = await db
+    .collection('audit_logs')
+    .where('action', '==', 'class.archive')
+    .where('target_id', '==', classId)
+    .get();
+  assert.equal(archiveAudit.docs.length, 1);
+  const deleteAudit = await db
+    .collection('audit_logs')
+    .where('action', '==', 'class.delete')
+    .where('target_id', '==', classId)
+    .get();
+  assert.equal(deleteAudit.docs.length, 0, 'class.delete emission is retired');
+
+  // Exactly one class-archived notification set (student fan-out + teacher),
+  // and one cancelled-meeting event per cancelled meeting.
+  const eventSnap = await db.collection('notification_events').get();
+  const events = eventSnap.docs.map((doc) => doc.data());
+  const classArchived = events.filter(
+    (event) => event.kind === 'class-archived' && event.classId === classId
+  );
+  assert.equal(classArchived.length, 2, 'one class-archived event per audience');
+  assert.deepEqual(
+    classArchived.map((event) => event.recipient_uids).flat().sort(),
+    [student.uid, teacher.uid].sort()
+  );
+  const meetingCancelled = events.filter(
+    (event) => event.kind === 'meeting-cancelled' && event.classId === classId
+  );
+  assert.equal(meetingCancelled.length, 120);
+
+  // The class survives in the admin listing, marked archived.
+  const listing = await apiRequest('GET', '/admin/classes', admin.idToken);
+  assert.equal(listing.status, 200);
+  const listed = (await listing.json()).find((row) => row.class_id === classId);
+  assert.ok(listed, 'the archived class is still listed');
+  assert.ok(listed.archived_at !== undefined, 'the listing carries the archive marker');
+  assert.deepEqual(listed.student_ids, [student.uid]);
+  assert.equal(listed.teacher_id, teacher.uid);
+
+  const preservedAfter = JSON.stringify({
+    ongoing: (await db.collection('meetings').doc(`${classId}-ongoing`).get()).data(),
+    ended: (await db.collection('meetings').doc(`${classId}-ended`).get()).data(),
+    draft: (await db.collection('exams').doc(`${classId}-draft`).get()).data(),
+    closed: (await db.collection('exams').doc(`${classId}-closed`).get()).data(),
+    submission: (await db.collection('submissions').doc(`${classId}-sub`).get()).data(),
+    attempt: (await db.collection('exam_attempts').doc(`${classId}-att`).get()).data(),
+    draftSave: (await db.collection('exam_drafts').doc(`${classId}-draft-save`).get()).data(),
+  });
+  assert.equal(preservedAfter, preservedBefore, 'siblings and results are unchanged');
+});

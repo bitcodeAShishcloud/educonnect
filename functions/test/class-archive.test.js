@@ -578,3 +578,162 @@ test('publishExam refuses a draft in an archived class but keeps the already-pub
     assert.equal(notifyCalls.length, 0);
   });
 });
+
+// --- Task 3: idempotent repeat and concurrent archive at scale ---------------
+
+function scaleStore() {
+  const meetings = {};
+  for (let i = 1; i <= 120; i += 1) {
+    const id = `m${String(i).padStart(3, '0')}`;
+    meetings[id] = {
+      meeting_id: id,
+      class_id: 'c1',
+      teacher_id: 't1',
+      jitsi_room_name: `secret-${id}`,
+      status: 'scheduled',
+    };
+  }
+  meetings.ongoing = {
+    meeting_id: 'ongoing',
+    class_id: 'c1',
+    teacher_id: 't1',
+    status: 'ongoing',
+  };
+  meetings.ended = { meeting_id: 'ended', class_id: 'c1', teacher_id: 't1', status: 'ended' };
+
+  const exams = {};
+  for (let i = 1; i <= 120; i += 1) {
+    const id = `e${String(i).padStart(3, '0')}`;
+    exams[id] = {
+      exam_id: id,
+      class_id: 'c1',
+      teacher_id: 't1',
+      status: 'published',
+    };
+  }
+  exams.draftX = { exam_id: 'draftX', class_id: 'c1', teacher_id: 't1', status: 'draft' };
+  exams.closedX = { exam_id: 'closedX', class_id: 'c1', teacher_id: 't1', status: 'closed' };
+
+  return seedStore({
+    meetings,
+    exams,
+    submissions: { sub1: { submission_id: 'sub1', exam_id: 'e001', student_id: 's1', marks_obtained: 5 } },
+    exam_drafts: { draft1: { student_id: 's1', answers: { q1: 1 } } },
+    exam_attempts: { att1: { attempt_id: 'att1', exam_id: 'e001', student_id: 's2', deadline: 999 } },
+  });
+}
+
+test('120 scheduled meetings and 120 published exams drain fully with zero orphans and preserved siblings', async () => {
+  const fake = fakeFirestore(scaleStore());
+  const notifyCalls = [];
+  const preservedBefore = JSON.stringify({
+    meetings: {
+      ongoing: fake.store.meetings.ongoing,
+      ended: fake.store.meetings.ended,
+    },
+    exams: { draftX: fake.store.exams.draftX, closedX: fake.store.exams.closedX },
+    submissions: fake.store.submissions,
+    exam_drafts: fake.store.exam_drafts,
+    exam_attempts: fake.store.exam_attempts,
+  });
+
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.archiveClass(ADMIN, 'c1');
+    assert.equal(result.claimed, true);
+    assert.equal(result.meetings_cancelled, 120);
+    assert.equal(result.exams_closed, 120);
+
+    // Orphan queries by class_id: nothing scheduled or published remains.
+    const scheduled = Object.values(fake.store.meetings).filter(
+      (row) => row.class_id === 'c1' && row.status === 'scheduled'
+    );
+    const published = Object.values(fake.store.exams).filter(
+      (row) => row.class_id === 'c1' && row.status === 'published'
+    );
+    assert.equal(scheduled.length, 0);
+    assert.equal(published.length, 0);
+
+    // Siblings around the scale seed are byte-for-byte unchanged.
+    const preservedAfter = JSON.stringify({
+      meetings: {
+        ongoing: fake.store.meetings.ongoing,
+        ended: fake.store.meetings.ended,
+      },
+      exams: { draftX: fake.store.exams.draftX, closedX: fake.store.exams.closedX },
+      submissions: fake.store.submissions,
+      exam_drafts: fake.store.exam_drafts,
+      exam_attempts: fake.store.exam_attempts,
+    });
+    assert.equal(preservedAfter, preservedBefore);
+
+    // Multi-pass drain: several bounded cascade summaries, exact totals.
+    const cascades = auditEntries(fake, 'class.cascade');
+    assert.ok(cascades.length >= 3, 'the 120/120 seed needs several bounded passes');
+    assert.equal(
+      cascades.reduce((sum, entry) => sum + entry.summary.meetings_cancelled, 0),
+      120
+    );
+    assert.equal(cascades.reduce((sum, entry) => sum + entry.summary.exams_closed, 0), 120);
+    for (const entry of cascades) {
+      assert.ok(entry.summary.meetings_cancelled <= 50);
+      assert.ok(entry.summary.exams_closed <= 50);
+    }
+
+    // Exactly one meeting-cancelled push per meeting, all unique.
+    const cancelledPushes = notifyCalls.filter((c) => c.payload.kind === 'meeting-cancelled');
+    assert.equal(cancelledPushes.length, 120);
+    assert.equal(new Set(cancelledPushes.map((c) => c.payload.meetingId)).size, 120);
+  });
+});
+
+test('two concurrent archives produce exactly one claim, one audit row and one notification set; a third is a no-op', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 't1', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+      },
+    })
+  );
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    // The fake serializes transactions exactly like Firestore's contention
+    // retry: the second claim re-reads the committed marker.
+    const results = await Promise.all([
+      classService.archiveClass(ADMIN, 'c1'),
+      classService.archiveClass(ADMIN, 'c1'),
+    ]);
+    assert.equal(results.filter((r) => r.claimed).length, 1, 'exactly one winner');
+    assert.equal(results.filter((r) => !r.claimed).length, 1);
+    const winner = results.find((r) => r.claimed);
+    assert.equal(winner.meetings_cancelled, 1);
+    assert.equal(winner.exams_closed, 1);
+
+    assert.equal(auditEntries(fake, 'class.archive').length, 1);
+    assert.equal(
+      notifyCalls.filter((c) => c.fn === 'notifyClass' && c.payload.kind === 'class-archived')
+        .length,
+      1,
+      'one class-archived fan-out'
+    );
+    assert.equal(
+      notifyCalls.filter((c) => c.fn === 'notifyUser' && c.payload.kind === 'class-archived')
+        .length,
+      1,
+      'one class-archived teacher push'
+    );
+    assert.equal(
+      notifyCalls.filter((c) => c.payload.kind === 'meeting-cancelled').length,
+      1,
+      'the meeting is cancelled exactly once'
+    );
+
+    const before = JSON.stringify(fake.store);
+    const third = await classService.archiveClass(ADMIN, 'c1');
+    assert.equal(third.claimed, false);
+    assert.equal(JSON.stringify(fake.store), before, 'a sequential repeat changes nothing');
+  });
+});
