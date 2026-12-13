@@ -320,3 +320,195 @@ test('reassignClass flips the class, cancels the scheduled meeting, transfers li
     assert.ok(!serialized.includes('joinUrl'), 'no join URL in any payload');
   });
 });
+
+// --- Task 2: validation, same-teacher no-op, bounded drain -------------------
+
+function expectApiError(code, status) {
+  return (err) => {
+    assert.equal(err.code, code);
+    assert.equal(err.status, status);
+    return true;
+  };
+}
+
+test('missing class rejects 404 NOT_FOUND with zero writes and zero audit rows', async () => {
+  const fake = fakeFirestore(seedStore());
+  const notifyCalls = [];
+  await withService(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () => classService.reassignClass(ADMIN, 'missing-class', 'newTeacher'),
+      expectApiError('NOT_FOUND', 404)
+    );
+    assert.deepEqual(fake.store.classes.c1, {
+      class_id: 'c1',
+      teacher_id: 'oldTeacher',
+      student_ids: ['s1'],
+    });
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('missing target user rejects 404 TARGET_NOT_FOUND and changes nothing', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'draft' },
+      },
+    })
+  );
+  const notifyCalls = [];
+  await withService(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () => classService.reassignClass(ADMIN, 'c1', 'ghost-user'),
+      expectApiError('TARGET_NOT_FOUND', 404)
+    );
+    assert.equal(fake.store.classes.c1.teacher_id, 'oldTeacher');
+    assert.equal(fake.store.meetings.m1.status, 'scheduled');
+    assert.equal(fake.store.exams.e1.teacher_id, 'oldTeacher');
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('student-role and admin-role targets reject 422 INVALID_TEACHER_ID and change nothing', async () => {
+  const store = seedStore({
+    meetings: {
+      m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'scheduled' },
+    },
+    exams: {
+      e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'published' },
+    },
+  });
+  store.users.someStudent = { uid: 'someStudent', role: 'student', email: 's@example.test' };
+  store.users.someAdmin = { uid: 'someAdmin', role: 'admin', email: 'a@example.test' };
+  const fake = fakeFirestore(store);
+  const notifyCalls = [];
+  await withService(fake, notifyCalls, async () => {
+    for (const target of ['someStudent', 'someAdmin']) {
+      await assert.rejects(
+        () => classService.reassignClass(ADMIN, 'c1', target),
+        expectApiError('INVALID_TEACHER_ID', 422)
+      );
+    }
+    assert.equal(fake.store.classes.c1.teacher_id, 'oldTeacher');
+    assert.equal(fake.store.meetings.m1.status, 'scheduled');
+    assert.equal(fake.store.exams.e1.teacher_id, 'oldTeacher');
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('archived class rejects 409 CLASS_ARCHIVED with zero writes', async () => {
+  const store = seedStore({
+    meetings: {
+      m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'scheduled' },
+    },
+  });
+  store.classes.c1.archived_at = Timestamp.now();
+  const fake = fakeFirestore(store);
+  const notifyCalls = [];
+  await withService(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () => classService.reassignClass(ADMIN, 'c1', 'newTeacher'),
+      expectApiError('CLASS_ARCHIVED', 409)
+    );
+    assert.equal(fake.store.classes.c1.teacher_id, 'oldTeacher');
+    assert.equal(fake.store.meetings.m1.status, 'scheduled');
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('reassigning to the current teacher is a claimed-false no-op: no audit, no pushes, no drain', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'draft' },
+      },
+    })
+  );
+  const notifyCalls = [];
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.reassignClass(ADMIN, 'c1', 'oldTeacher');
+    assert.deepEqual(result, {
+      class_id: 'c1',
+      teacher_id: 'oldTeacher',
+      claimed: false,
+      meetings_cancelled: 0,
+      exams_transferred: 0,
+    });
+    assert.equal(fake.store.meetings.m1.status, 'scheduled', 'no drain on a no-op');
+    assert.equal(fake.store.exams.e1.teacher_id, 'oldTeacher');
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('120 scheduled meetings and 120 live exams drain fully across bounded passes', async () => {
+  const meetings = {};
+  for (let i = 1; i <= 120; i += 1) {
+    const id = `m${String(i).padStart(3, '0')}`;
+    meetings[id] = {
+      meeting_id: id,
+      class_id: 'c1',
+      teacher_id: 'oldTeacher',
+      jitsi_room_name: `secret-${id}`,
+      status: 'scheduled',
+    };
+  }
+  const exams = {};
+  for (let i = 1; i <= 120; i += 1) {
+    const id = `e${String(i).padStart(3, '0')}`;
+    exams[id] = {
+      exam_id: id,
+      class_id: 'c1',
+      teacher_id: 'oldTeacher',
+      status: i % 2 === 0 ? 'published' : 'draft',
+    };
+  }
+  const fake = fakeFirestore(seedStore({ meetings, exams }));
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.reassignClass(ADMIN, 'c1', 'newTeacher');
+    assert.equal(result.meetings_cancelled, 120);
+    assert.equal(result.exams_transferred, 120);
+
+    for (const meeting of Object.values(fake.store.meetings)) {
+      assert.equal(meeting.status, 'cancelled');
+    }
+    for (const exam of Object.values(fake.store.exams)) {
+      assert.equal(exam.teacher_id, 'newTeacher');
+    }
+
+    const classPushes = notifyCalls.filter((c) => c.fn === 'notifyClass');
+    const userPushes = notifyCalls.filter((c) => c.fn === 'notifyUser');
+    assert.equal(classPushes.length, 120);
+    assert.equal(new Set(classPushes.map((c) => c.payload.meetingId)).size, 120);
+    assert.equal(userPushes.length, 2, 'teacher pushes stay exactly-once at scale');
+
+    assert.equal(auditEntries(fake, 'class.reassign').length, 1);
+    const cascades = auditEntries(fake, 'class.cascade');
+    assert.ok(cascades.length >= 2, 'multiple bounded passes each co-wrote a summary');
+    assert.equal(
+      cascades.reduce((sum, e) => sum + e.summary.meetings_cancelled, 0),
+      120
+    );
+    assert.equal(
+      cascades.reduce((sum, e) => sum + e.summary.exams_transferred, 0),
+      120
+    );
+    for (const entry of cascades) {
+      assert.ok(entry.summary.meetings_cancelled <= 50);
+      assert.ok(entry.summary.exams_transferred <= 50);
+      assert.equal(entry.summary.exams_closed, 0);
+    }
+  });
+});
