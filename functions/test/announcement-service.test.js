@@ -399,3 +399,202 @@ test('a notifier failure is logged and the committed send still responds 200', a
   assert.ok(serialized.includes('fcm down'));
   assert.ok(!serialized.includes('"Hello"'));
 });
+
+// --- Task 2: rate limit, request_id idempotency and the validation matrix -
+
+function adminCaller(uid = 'admin-1') {
+  return { uid, role: 'admin', email: `${uid}@example.test`, permissions: {} };
+}
+
+function userInput(extra = {}) {
+  return { audience: 'user', uid: 'u1', body: 'Hello', ...extra };
+}
+
+test('the sixth send in one window is 429 and the window resets at exactly 60000 ms', async () => {
+  const T = 1000000;
+  let nowMs = T;
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(
+    fake,
+    async ({ notifier }) => {
+      const { sendAnnouncement } = require('../src/services/announcementService');
+      for (let i = 0; i < 5; i += 1) {
+        const result = await sendAnnouncement(adminCaller(), userInput({ body: `msg ${i}` }));
+        assert.equal(result.duplicate, false);
+      }
+      assert.deepEqual(fake.store.rate_limits['admin-1'], { window_start_ms: T, count: 5 });
+
+      await assert.rejects(
+        () => sendAnnouncement(adminCaller(), userInput({ body: 'sixth' })),
+        (err) => err.code === 'RATE_LIMITED' && err.status === 429
+      );
+      assert.equal(announcementDocs(fake).length, 5);
+      assert.equal(auditDocs(fake).length, 5);
+      assert.equal(notifier.calls.length, 5);
+
+      nowMs = T + 59999;
+      await assert.rejects(
+        () => sendAnnouncement(adminCaller(), userInput({ body: 'still limited' })),
+        (err) => err.code === 'RATE_LIMITED'
+      );
+
+      nowMs = T + 60000;
+      const reset = await sendAnnouncement(adminCaller(), userInput({ body: 'reset' }));
+      assert.equal(reset.duplicate, false);
+      assert.deepEqual(fake.store.rate_limits['admin-1'], {
+        window_start_ms: T + 60000,
+        count: 1,
+      });
+    },
+    { now: () => nowMs }
+  );
+});
+
+test('a second admin is unaffected while the first is limited', async () => {
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(fake, async ({ notifier }) => {
+    const { sendAnnouncement } = require('../src/services/announcementService');
+    for (let i = 0; i < 5; i += 1) {
+      await sendAnnouncement(adminCaller(), userInput({ body: `msg ${i}` }));
+    }
+    await assert.rejects(
+      () => sendAnnouncement(adminCaller(), userInput()),
+      (err) => err.code === 'RATE_LIMITED'
+    );
+    const other = await sendAnnouncement(
+      adminCaller('admin-2'),
+      userInput({ body: 'from the other admin' })
+    );
+    assert.equal(other.duplicate, false);
+    assert.equal(fake.store.rate_limits['admin-2'].count, 1);
+    assert.equal(notifier.calls.length, 6);
+  });
+});
+
+test('a repeated request_id returns the existing announcement and consumes no slot or push', async () => {
+  const T = 2000000;
+  let nowMs = T;
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(
+    fake,
+    async ({ notifier }) => {
+      const { sendAnnouncement } = require('../src/services/announcementService');
+      let fifth = null;
+      for (let i = 0; i < 5; i += 1) {
+        fifth = await sendAnnouncement(
+          adminCaller(),
+          userInput({ body: `msg ${i}`, ...(i === 4 ? { request_id: 'req-5' } : {}) })
+        );
+      }
+      const repeat = await sendAnnouncement(
+        adminCaller(),
+        userInput({ body: 'retried', request_id: 'req-5' })
+      );
+      assert.equal(repeat.announcement_id, fifth.announcement_id);
+      assert.equal(repeat.audience, 'user');
+      assert.equal(repeat.recipient_count, 1);
+      assert.equal(repeat.duplicate, true);
+      assert.equal(notifier.calls.length, 5);
+      assert.equal(announcementDocs(fake).length, 5);
+      assert.equal(auditDocs(fake).length, 5);
+      assert.equal(fake.store.rate_limits['admin-1'].count, 5);
+
+      // The window is exhausted (the sixth attempt is refused) but a repeat of
+      // an already-committed request_id is still a 200 no-op.
+      await assert.rejects(
+        () => sendAnnouncement(adminCaller(), userInput({ body: 'sixth' })),
+        (err) => err.code === 'RATE_LIMITED'
+      );
+      const repeatAfterLimit = await sendAnnouncement(
+        adminCaller(),
+        userInput({ body: 'retried again', request_id: 'req-5' })
+      );
+      assert.equal(repeatAfterLimit.duplicate, true);
+      assert.equal(repeatAfterLimit.announcement_id, fifth.announcement_id);
+      assert.equal(fake.store.rate_limits['admin-1'].count, 5);
+    },
+    { now: () => nowMs }
+  );
+});
+
+test('the same request_id from another admin is 409 and writes nothing', async () => {
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(fake, async ({ notifier }) => {
+    const { sendAnnouncement } = require('../src/services/announcementService');
+    await sendAnnouncement(adminCaller(), userInput({ request_id: 'shared' }));
+    const before = {
+      announcements: announcementDocs(fake).length,
+      audits: auditDocs(fake).length,
+      pushes: notifier.calls.length,
+    };
+    await assert.rejects(
+      () => sendAnnouncement(adminCaller('admin-2'), userInput({ request_id: 'shared' })),
+      (err) => err.code === 'REQUEST_ID_CONFLICT' && err.status === 409
+    );
+    assert.equal(announcementDocs(fake).length, before.announcements);
+    assert.equal(auditDocs(fake).length, before.audits);
+    assert.equal(notifier.calls.length, before.pushes);
+    assert.equal(fake.store.rate_limits['admin-2'], undefined);
+  });
+});
+
+test('body boundaries: 1 and exactly 500 are accepted, 0/501/non-string are refused', async () => {
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(fake, async () => {
+    const { sendAnnouncement } = require('../src/services/announcementService');
+    await sendAnnouncement(adminCaller(), userInput({ body: 'a' }));
+    await sendAnnouncement(adminCaller(), userInput({ body: 'x'.repeat(500) }));
+    await sendAnnouncement(adminCaller(), userInput({ body: `  ${'y'.repeat(500)}  ` }));
+    const stored = announcementDocs(fake).map(([, doc]) => doc.body);
+    assert.equal(stored[0], 'a');
+    assert.equal(stored[1].length, 500);
+    assert.equal(stored[2], 'y'.repeat(500));
+
+    const refused = ['', '   ', 'x'.repeat(501), 42, null];
+    for (const body of refused) {
+      await assert.rejects(
+        () => sendAnnouncement(adminCaller(), userInput({ body })),
+        (err) => err.code === 'INVALID_ANNOUNCEMENT' && err.status === 422
+      );
+    }
+    assert.equal(announcementDocs(fake).length, 3);
+  });
+});
+
+test('key validation refuses client authority fields and malformed targets', async () => {
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(fake, async ({ notifier }) => {
+    const { sendAnnouncement } = require('../src/services/announcementService');
+    const cases = [
+      [{ audience: 'user', uid: 'u1', body: 'hi', recipient_count: 99 }, 'INVALID_ANNOUNCEMENT_FIELD'],
+      [{ audience: 'class', body: 'hi' }, 'INVALID_CLASS_ID'],
+      [{ audience: 'user', body: 'hi' }, 'INVALID_USER_ID'],
+      [{ audience: 'teachers', body: 'hi' }, 'INVALID_AUDIENCE'],
+      [{ audience: 'user', uid: 'u1', body: 'hi', request_id: 'r'.repeat(129) }, 'INVALID_REQUEST_ID'],
+      [{ audience: 'user', uid: 'u1', body: 'hi', created_by: 'admin-2' }, 'INVALID_ANNOUNCEMENT_FIELD'],
+    ];
+    for (const [input, code] of cases) {
+      await assert.rejects(
+        () => sendAnnouncement(adminCaller(), input),
+        (err) => err.code === code && err.status === 422,
+        `${JSON.stringify(input)} must be ${code}`
+      );
+    }
+    assert.equal(announcementDocs(fake).length, 0);
+    assert.equal(auditDocs(fake).length, 0);
+    assert.equal(notifier.calls.length, 0);
+    assert.equal(fake.store.rate_limits, undefined);
+  });
+});
