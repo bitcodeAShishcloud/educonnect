@@ -9,6 +9,10 @@ const { getMessaging, getFirestore } = require('../config/firebase');
 const { FieldValue } = require('firebase-admin/firestore');
 
 const MAX_TOKENS = 500;
+// One notification_events document never names more than 500 recipients, and
+// one Admin SDK topic call never carries more than 1000 tokens (T-10-09).
+const MAX_EVENT_RECIPIENTS = 500;
+const MAX_TOPIC_TOKENS = 1000;
 // Verified against firebase-admin 14: FirebaseMessagingError.code is always a
 // lowercase `messaging/<code>` string. The uppercase/underscore literals never
 // matched, and a substring match would over-prune on unrelated errors (WR-05).
@@ -282,6 +286,83 @@ async function notifyClass(classId, payload, send) {
   return notify(tokens, payload, send, recipientUids);
 }
 
+// UID fan-out for a server-resolved recipient list (Phase 10 announcements).
+// The same N+1 style as notifyClass reads each user document once; every slice
+// of at most MAX_EVENT_RECIPIENTS uids is handed to notify() exactly once, so
+// each call writes exactly one event document bounded at 500 recipients and
+// chunks its multicast at MAX_TOKENS (T-10-09, A-10-03). A missing user
+// contributes no token and no recipient rather than throwing.
+async function notifyUids(uids, payload, send) {
+  const unique = [
+    ...new Set(
+      (Array.isArray(uids) ? uids : []).filter(
+        (uid) => typeof uid === 'string' && uid.length > 0
+      )
+    ),
+  ];
+  const db = firestoreProvider();
+  const pruned = [];
+  for (let i = 0; i < unique.length; i += MAX_EVENT_RECIPIENTS) {
+    const slice = unique.slice(i, i + MAX_EVENT_RECIPIENTS);
+    const tokens = [];
+    const recipients = [];
+    for (const uid of slice) {
+      const snap = await db.collection('users').doc(uid).get();
+      if (!snap.exists) {
+        continue;
+      }
+      recipients.push(uid);
+      tokens.push(...(snap.data()?.fcm_tokens ?? []));
+    }
+    pruned.push(...(await notify(tokens, payload, send, recipients)));
+  }
+  return pruned;
+}
+
+// One FCM topic message (the everyone audience). The payload passes through
+// the same per-kind FCM whitelist as notify(), so only kind/announcementId can
+// ever cross into the topic data (T-10-06, A-10-01). The sender is injectable
+// so tests never reach FCM.
+async function notifyTopic(topic, payload, send) {
+  const sender = send || ((message) => messagingProvider().send(message));
+  const data = projectPayloadForKind(payload, FCM_FIELDS_BY_KIND[payload?.kind]);
+  return sender({ topic, data });
+}
+
+// Manage topic membership for caller-owned tokens (the Web path: Flutter Web
+// cannot subscribe to a topic). Chunks at MAX_TOPIC_TOKENS and swallows a
+// per-chunk messaging failure after logging only the chunk size and error
+// message, so a topic outage degrades delivery and never fails the request
+// (A-10-09). Returns the number of tokens in successful chunks.
+async function subscribeTokensToTopic(tokens, topic, subscribe) {
+  const unique = [
+    ...new Set(
+      (Array.isArray(tokens) ? tokens : []).filter(
+        (token) => typeof token === 'string' && token.length > 0
+      )
+    ),
+  ];
+  let subscribed = 0;
+  for (let i = 0; i < unique.length; i += MAX_TOPIC_TOKENS) {
+    const chunk = unique.slice(i, i + MAX_TOPIC_TOKENS);
+    try {
+      const messaging = messagingProvider();
+      if (subscribe) {
+        await messaging.subscribeToTopic(chunk, topic);
+      } else {
+        await messaging.unsubscribeFromTopic(chunk, topic);
+      }
+      subscribed += chunk.length;
+    } catch (err) {
+      console.error('[notifications] topic subscription failed', {
+        tokens: chunk.length,
+        error: err && err.message ? err.message : String(err),
+      });
+    }
+  }
+  return subscribed;
+}
+
 // Single resolved recipient for an admin-triggered assignment (04-04, D-07).
 // The uid comes from a server-side email lookup in the admin router — a
 // client-supplied uid is never accepted. The user's current tokens feed the
@@ -304,12 +385,17 @@ async function notifyUser(uid, payload, send) {
 module.exports = {
   notify,
   notifyClass,
+  notifyUids,
+  notifyTopic,
+  subscribeTokensToTopic,
   notifyUser,
   persistDesktopEvent,
   __setMessagingProvider,
   __setFirestoreProvider,
   __resetProviders,
   MAX_TOKENS,
+  MAX_EVENT_RECIPIENTS,
+  MAX_TOPIC_TOKENS,
   DEAD_TOKEN_CODES,
   EVENT_FIELD_WHITELIST,
   EVENT_KIND_WHITELIST,

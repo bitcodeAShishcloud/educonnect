@@ -35,10 +35,14 @@ let notifierProvider = () => defaultNotifier();
 
 function defaultNotifier() {
   // Lazy require: notificationService has no cycle with this module, but the
-  // accessor keeps importing announcements free of transport setup.
+  // accessor keeps importing announcements free of transport setup. All three
+  // transports live behind this one seam: user push, chunked uid fan-out and
+  // the everyone topic send.
   const notificationService = require('./notificationService');
   return {
     notifyUser: (uid, payload) => notificationService.notifyUser(uid, payload),
+    notifyUids: (uids, payload) => notificationService.notifyUids(uids, payload),
+    notifyTopic: (topic, payload) => notificationService.notifyTopic(topic, payload),
   };
 }
 
@@ -176,9 +180,17 @@ async function resolveAudience(audience, { classId = null, uid = null, transacti
     return { recipientUids, recipientCount: recipientUids.length, classId };
   }
 
-  // The everyone send is planned in 10-02; refusing loudly beats a silent
-  // empty fan-out. The estimate path counts directly instead of calling here.
-  throw new ApiError('NOT_IMPLEMENTED', 500, 'all-audience send is planned in 10-02');
+  // Everyone: one aggregation count, never a user listing (Pitfall 4). The
+  // count is an aggregation snapshot taken while the send callback runs
+  // because Firestore does not allow aggregation queries inside a
+  // transaction; recipient_uids stays [] so no stored membership can go
+  // stale (A-10-12).
+  const snap = await firestore
+    .collection('users')
+    .where('role', 'in', ['student', 'teacher'])
+    .count()
+    .get();
+  return { recipientUids: [], recipientCount: snap.data().count, classId: null };
 }
 
 // Post-commit delivery through the injected notifier seam. The payload stays
@@ -188,18 +200,16 @@ async function resolveAudience(audience, { classId = null, uid = null, transacti
 async function deliverAnnouncement(audience, announcementId, delivery) {
   const notifier = notifierProvider();
   const payload = { kind: ANNOUNCEMENT_EVENT_KIND, announcementId };
-  if (audience === 'user') {
-    return notifier.notifyUser(delivery.recipientUids[0], payload);
-  }
-  // The uid fan-out and topic transports arrive with their helpers in 10-02;
-  // the dispatch shape stays here so delivery stays one guarded step.
-  if (audience === 'class' && typeof notifier.notifyUids === 'function') {
-    return notifier.notifyUids(delivery.recipientUids, { ...payload, classId: delivery.classId });
-  }
-  if (audience === 'all' && typeof notifier.notifyTopic === 'function') {
+  if (audience === 'all') {
     return notifier.notifyTopic(ANNOUNCEMENTS_TOPIC, payload);
   }
-  return undefined;
+  if (audience === 'class') {
+    return notifier.notifyUids(delivery.recipientUids, {
+      ...payload,
+      classId: delivery.classId,
+    });
+  }
+  return notifier.notifyUser(delivery.recipientUids[0], payload);
 }
 
 // Fixed-window counter, read and written inside the send transaction so a
