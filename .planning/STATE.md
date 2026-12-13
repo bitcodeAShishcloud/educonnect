@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 9
 current_phase_name: Class Overrides & Safe Cascades
 status: executing
-stopped_at: Phase 8 complete, ready to plan Phase 9
-last_updated: "2026-12-13T04:20:15.640Z"
+stopped_at: Completed 09-01-PLAN.md
+last_updated: "2026-12-13T04:26:51.999Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 8 complete, transitioned to Phase 9
-state_head: fed84b203c11a19833071fa4a684b6d323276950
+last_activity_desc: Phase 9 execution started
+state_head: 6664560a8ec5fbcc2d0e1f4eca8d42193230e8ad
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 15
-  completed_plans: 12
+  completed_plans: 13
   percent: 50
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 8 — Exam Continuity & Cancel/Unpublish
+**Current focus:** Phase 9 — Class Overrides & Safe Cascades
 
 ## Current Position
 
-Phase: 9 (Class Overrides & Safe Cascades) — READY TO EXECUTE
-Plan: Not started
+Phase: 9 (Class Overrides & Safe Cascades) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-12-13 — Phase 8 complete, transitioned to Phase 9
+Last activity: 2026-12-13 — Phase 9 execution started
 
 Progress: [█████░░░░░] 50%
 
@@ -55,6 +55,7 @@ Progress: [█████░░░░░] 50%
 | Phase 08 P02 | 12min | 3 tasks | 9 files |
 | Phase 08 P03 | 10min | 3 tasks | 8 files |
 | Phase 8 P04 | 10min | 3 tasks | 10 files |
+| Phase 09 P01 | 5min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -96,6 +97,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 8]: Cascade is bounded (50 per collection per pass, CASCADE_LIMIT+1 truncation probe, at most 10 follow-up passes) with one permission.cascade summary per productive pass and secret-free pushes only after each commit; setPermissions still returns the merged permissions map
 - [Phase 8]: Composite indexes meetings(teacher_id,status) and exams(teacher_id,status) back the cascade equality queries
 - [Phase 8]: Phase 8 client mirrors agree: cancelled chip, secret-free meeting-cancelled desktop copy (never reads joinUrl), student Join suppression with a distinct 409 MEETING_CANCELLED phase, and on-behalf Cancel/Unpublish controls that move chips only on confirmed responses
+- [Phase 09]: [Phase 9]: Reassignment is a claim+drain in classService (only teacher-change path): scheduled meetings cancelled, draft/published exams transfer scoped to the old teacher, closed exams stay as history, ongoing meetings untouched; old teacher loses class access via existing gates
+- [Phase 09]: [Phase 9]: Membership edits are add/remove deltas computed in one transaction with live student validation; class.students audits only actual counts; recorded attempts remain finishable after removal (attempt-first gates unchanged)
 
 ### Pending Todos
 
@@ -125,8 +128,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T16:47:09.093Z
-Stopped at: Phase 8 complete, ready to plan Phase 9
+Last session: 2026-12-13T04:26:51.570Z
+Stopped at: Completed 09-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

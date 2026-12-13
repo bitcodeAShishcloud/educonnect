@@ -78,7 +78,10 @@
   2. Admin can add or remove students from a class without corrupting an in-progress attempt.
   3. Admin can delete/archive a class: its meetings are cancelled, its exams closed, and existing submissions and results stay readable.
   4. Repeating the delete cascade is idempotent: exactly one audit entry and one notification, and no orphaned meetings, exams or submissions.
-**Plans**: TBD
+**Plans**: 1/3 plans executed
+- [x] 09-01-PLAN.md
+- [ ] 09-02-PLAN.md
+- [ ] 09-03-PLAN.md
 **UI hint**: yes
 
 ### Phase 10: Broadcast Announcements
@@ -116,7 +119,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 6. Permission Model & Audit Foundation | 4/4 | Complete    | 2026-12-12 |
 | 7. Admin-on-Behalf Actions | 4/4 | Complete    | 2026-12-12 |
 | 8. Exam Continuity & Cancel/Unpublish | 4/4 | Complete    | 2026-12-13 |
-| 9. Class Overrides & Safe Cascades | 0/TBD | Not started | - |
+| 9. Class Overrides & Safe Cascades | 1/3 | In Progress | - |
 | 10. Broadcast Announcements | 0/TBD | Not started | - |
 | 11. Hardening & Adversarial Verification | 0/TBD | Not started | - |
 
