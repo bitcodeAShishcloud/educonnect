@@ -8,14 +8,18 @@
 // already-pinned dependencies (flutter_test + local sources); no new package is
 // declared or imported.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/core/notifications/desktop_notice.dart';
+import '../lib/core/notifications/foreground_toast.dart';
 import '../lib/core/notifications/local_platform.dart';
 import '../lib/core/notifications/notification_service.dart';
 import '../lib/features/admin/admin_read_providers.dart';
@@ -25,6 +29,7 @@ import '../lib/features/admin/admin_read_providers.dart';
 class _FakeNotifications extends Fake implements FlutterLocalNotificationsPlugin {
   int initializeCalls = 0;
   final List<String> shownTitles = <String>[];
+  final List<String> shownBodies = <String>[];
 
   @override
   Future<bool?> initialize({
@@ -46,6 +51,7 @@ class _FakeNotifications extends Fake implements FlutterLocalNotificationsPlugin
     String? payload,
   }) async {
     shownTitles.add(title ?? '');
+    shownBodies.add(body ?? '');
   }
 }
 
@@ -78,23 +84,37 @@ class _FakeQuerySnapshot extends Fake
 }
 
 class _FakeFirestore extends Fake implements FirebaseFirestore {
-  final StreamController<QuerySnapshot<Map<String, dynamic>>> controller =
-      StreamController<QuerySnapshot<Map<String, dynamic>>>.broadcast();
-  int snapshotsCalls = 0;
+  final Map<String, StreamController<QuerySnapshot<Map<String, dynamic>>>>
+      _controllers =
+      <String, StreamController<QuerySnapshot<Map<String, dynamic>>>>{};
+  final Map<String, int> snapshotsCallsByCollection = <String, int>{};
+  final List<String> queryLog = <String>[];
 
-  late final _FakeCollection _collection = _FakeCollection(this);
+  StreamController<QuerySnapshot<Map<String, dynamic>>> controllerFor(
+          String path) =>
+      _controllers.putIfAbsent(
+        path,
+        () => StreamController<QuerySnapshot<Map<String, dynamic>>>.broadcast(),
+      );
+
+  // Back-compat for the earlier WR-07 cases: the unqualified controller and
+  // call count always meant the notification_events collection.
+  StreamController<QuerySnapshot<Map<String, dynamic>>> get controller =>
+      controllerFor('notification_events');
+  int get snapshotsCalls => snapshotsCallsByCollection['notification_events'] ?? 0;
 
   @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
-      _collection;
+      _FakeCollection(this, path);
 }
 
 // ignore: subtype_of_sealed_class
 class _FakeCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
-  _FakeCollection(this._owner);
+  _FakeCollection(this._owner, this._path);
 
   final _FakeFirestore _owner;
+  final String _path;
 
   @override
   Query<Map<String, dynamic>> where(
@@ -110,25 +130,58 @@ class _FakeCollection extends Fake
     Iterable<Object?>? whereIn,
     Iterable<Object?>? whereNotIn,
     bool? isNull,
-  }) =>
-      this;
+  }) {
+    if (isEqualTo != null) {
+      _owner.queryLog.add('$_path.where($field==$isEqualTo)');
+    } else if (arrayContains != null) {
+      _owner.queryLog.add('$_path.where($field arrayContains $arrayContains)');
+    } else {
+      _owner.queryLog.add('$_path.where($field)');
+    }
+    return this;
+  }
 
   @override
-  Query<Map<String, dynamic>> orderBy(Object field, {bool descending = false}) =>
-      this;
+  Query<Map<String, dynamic>> orderBy(Object field, {bool descending = false}) {
+    _owner.queryLog.add('$_path.orderBy($field,descending=$descending)');
+    return this;
+  }
 
   @override
-  Query<Map<String, dynamic>> limit(int limit) => this;
+  Query<Map<String, dynamic>> limit(int limit) {
+    _owner.queryLog.add('$_path.limit($limit)');
+    return this;
+  }
 
   @override
   Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
     bool includeMetadataChanges = false,
     ListenSource source = ListenSource.defaultSource,
   }) {
-    _owner.snapshotsCalls += 1;
-    return _owner.controller.stream;
+    _owner.snapshotsCallsByCollection[_path] =
+        (_owner.snapshotsCallsByCollection[_path] ?? 0) + 1;
+    return _owner.controllerFor(_path).stream;
   }
 }
+
+const String _kAnnouncementBody =
+    'An announcement was sent to you by an administrator.';
+
+Future<void> _flushMicrotasks() async {
+  for (var i = 0; i < 5; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+_FakeQuerySnapshot _announcementsSnapshot(List<String> ids) =>
+    _FakeQuerySnapshot(<QueryDocumentSnapshot<Map<String, dynamic>>>[
+      for (final id in ids)
+        _FakeDocSnapshot(id, <String, dynamic>{
+          'body': 'operator text that must never render',
+          'audience': 'all',
+          'recipient_uids': <String>[],
+        }),
+    ]);
 
 void main() {
   group('Desktop notification fallback (Wave 0 scaffold)', () {
@@ -277,6 +330,278 @@ void main() {
         await platform.stop();
         expect(platform.isListening, isFalse);
         expect(platform.activeUid, isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        await platform.stop();
+      }
+    });
+
+    // --- 10-03 Task 2: announcement mirrors ---------------------------------
+
+    test('announcement kind is known and presents fixed generic copy', () {
+      expect(knownDesktopEventKinds, contains('announcement'));
+      final copy = desktopEventCopyFor('announcement', <String, dynamic>{});
+      expect(copy.title, 'Announcement');
+      expect(copy.body, _kAnnouncementBody);
+      // Operator text smuggled into the payload must never surface.
+      final smuggled = desktopEventCopyFor('announcement', <String, dynamic>{
+        'body': 'operator secret text',
+        'title': 'operator secret text',
+      });
+      expect(smuggled.title, 'Announcement');
+      expect(smuggled.body, _kAnnouncementBody);
+      expect('${smuggled.title} ${smuggled.body}',
+          isNot(contains('operator secret')));
+      // Every known kind shares the non-empty copy contract.
+      for (final kind in knownDesktopEventKinds) {
+        final kindCopy = desktopEventCopyFor(kind, <String, dynamic>{});
+        expect(kindCopy.title, isNotEmpty, reason: '$kind title must render');
+        expect(kindCopy.body, isNotEmpty, reason: '$kind body must render');
+      }
+    });
+
+    test('AuditActionCodes mirrors the announcement.send audit action', () {
+      expect(AuditActionCodes.announcementSend, 'announcement.send');
+      expect(AuditActionCodes.all, contains(AuditActionCodes.announcementSend));
+    });
+
+    testWidgets(
+        'data-only announcement message renders the generic toast copy',
+        (tester) async {
+      final message = RemoteMessage(
+        data: <String, dynamic>{
+          'kind': 'announcement',
+          'announcementId': 'a1',
+          'body': 'operator text that must not render',
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ForegroundToastBanner(message: message)),
+        ),
+      );
+      expect(find.text('Announcement'), findsOneWidget);
+      expect(find.text(_kAnnouncementBody), findsOneWidget);
+      expect(find.textContaining('operator text'), findsNothing);
+    });
+
+    testWidgets('data-only unknown kind renders no title and an empty body',
+        (tester) async {
+      final message = RemoteMessage(
+        data: <String, dynamic>{'kind': 'something-unknown'},
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ForegroundToastBanner(message: message)),
+        ),
+      );
+      expect(find.text('Announcement'), findsNothing);
+      final texts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((widget) => widget.data)
+          .toList();
+      expect(texts, <String?>['']);
+    });
+
+    test('web service worker shows generic announcement copy, never payload text',
+        () {
+      final sw = File('web/firebase-messaging-sw.js').readAsStringSync();
+      expect(sw, contains("'announcement'"));
+      expect(sw, contains("showNotification('EduConnect announcement'"));
+      expect(sw, contains("'$_kAnnouncementBody'"));
+      expect(sw, isNot(contains('payload.data.body')));
+      expect(sw, isNot(contains('payload.data.title')));
+      expect(sw, isNot(contains('payload.data.text')));
+    });
+
+    test('announcements listener silently seeds, then presents each new announcement once',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final notifications = _FakeNotifications();
+      final firestore = _FakeFirestore();
+      final platform =
+          LocalPlatform(notifications: notifications, firestore: firestore);
+      try {
+        await platform.start('uid-a');
+        expect(platform.isListening, isTrue);
+        // No announcements query is opened before the role gate enables it.
+        expect(firestore.snapshotsCallsByCollection['announcements'] ?? 0, 0);
+        expect(platform.isAnnouncementsListening, isFalse);
+
+        platform.setAnnouncementsEnabled(true);
+        await _flushMicrotasks();
+        expect(platform.isAnnouncementsListening, isTrue);
+        expect(firestore.snapshotsCallsByCollection['announcements'], 1);
+        expect(firestore.queryLog, contains('announcements.where(audience==all)'));
+        expect(firestore.queryLog,
+            contains('announcements.orderBy(created_at,descending=true)'));
+        expect(firestore.queryLog, contains('announcements.limit(25)'));
+
+        final ann = firestore.controllerFor('announcements');
+        // First snapshot: three old announcements seed silently.
+        ann.add(_announcementsSnapshot(<String>['old-1', 'old-2', 'old-3']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, isEmpty,
+            reason: 'sign-in must never replay the announcements window');
+
+        // A later snapshot with one new document presents exactly once.
+        ann.add(_announcementsSnapshot(
+            <String>['old-1', 'old-2', 'old-3', 'new-1']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, <String>['Announcement']);
+        expect(notifications.shownBodies, <String>[_kAnnouncementBody]);
+
+        // A re-emitted identical snapshot shows nothing new.
+        ann.add(_announcementsSnapshot(
+            <String>['old-1', 'old-2', 'old-3', 'new-1']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, hasLength(1));
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        await platform.stop();
+      }
+    });
+
+    test('announcements listener gating: disable cancels and re-enable re-seeds silently',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final notifications = _FakeNotifications();
+      final firestore = _FakeFirestore();
+      final platform =
+          LocalPlatform(notifications: notifications, firestore: firestore);
+      try {
+        await platform.start('uid-a');
+        platform.setAnnouncementsEnabled(true);
+        await _flushMicrotasks();
+        final ann = firestore.controllerFor('announcements');
+        ann.add(_announcementsSnapshot(<String>['a1']));
+        await _flushMicrotasks();
+        ann.add(_announcementsSnapshot(<String>['a1', 'a2']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, <String>['Announcement']);
+
+        platform.setAnnouncementsEnabled(false);
+        await _flushMicrotasks();
+        expect(platform.isAnnouncementsListening, isFalse);
+        ann.add(_announcementsSnapshot(<String>['a1', 'a2', 'a3']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, hasLength(1),
+            reason: 'a disabled announcements listener must present nothing');
+
+        // Re-enabling starts a fresh subscription whose first snapshot seeds
+        // silently again (the seen set was cleared on disable).
+        platform.setAnnouncementsEnabled(true);
+        await _flushMicrotasks();
+        expect(platform.isAnnouncementsListening, isTrue);
+        expect(firestore.snapshotsCallsByCollection['announcements'], 2);
+        ann.add(_announcementsSnapshot(<String>['a1', 'a2', 'a3']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, hasLength(1),
+            reason: 'a re-enabled listener must silent-seed, not replay');
+        ann.add(_announcementsSnapshot(<String>['a1', 'a2', 'a3', 'a4']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, hasLength(2));
+        expect(notifications.shownTitles.last, 'Announcement');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        await platform.stop();
+      }
+    });
+
+    test('announcement ids keep a seen set separate from notification event ids',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final notifications = _FakeNotifications();
+      final firestore = _FakeFirestore();
+      final platform =
+          LocalPlatform(notifications: notifications, firestore: firestore);
+      try {
+        await platform.start('uid-a');
+        platform.setAnnouncementsEnabled(true);
+        await _flushMicrotasks();
+        final ann = firestore.controllerFor('announcements');
+        ann.add(_announcementsSnapshot(<String>['seed-1']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, isEmpty);
+
+        // A notification event whose id equals a later announcement id.
+        firestore.controller.add(_FakeQuerySnapshot(
+          <QueryDocumentSnapshot<Map<String, dynamic>>>[
+            _FakeDocSnapshot('dup-id', <String, dynamic>{
+              'kind': 'exam-published',
+              'classId': 'c1',
+              'examId': 'e1',
+            }),
+          ],
+        ));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, <String>['New exam published']);
+
+        // The announcement with the same id still presents once.
+        ann.add(_announcementsSnapshot(<String>['seed-1', 'dup-id']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles,
+            <String>['New exam published', 'Announcement']);
+
+        // stop() cancels both subscriptions and clears both seen sets.
+        await platform.stop();
+        expect(platform.isListening, isFalse);
+        expect(platform.isAnnouncementsListening, isFalse);
+        await platform.start('uid-a');
+        await _flushMicrotasks();
+        firestore.controller.add(_FakeQuerySnapshot(
+          <QueryDocumentSnapshot<Map<String, dynamic>>>[
+            _FakeDocSnapshot('dup-id', <String, dynamic>{
+              'kind': 'exam-published',
+              'classId': 'c1',
+              'examId': 'e1',
+            }),
+          ],
+        ));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles,
+            <String>['New exam published', 'Announcement', 'New exam published'],
+            reason: 'stop() must clear the event seen set too');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        await platform.stop();
+      }
+    });
+
+    test('a failing announcements listener keeps notification_events working',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      final notifications = _FakeNotifications();
+      final firestore = _FakeFirestore();
+      final platform =
+          LocalPlatform(notifications: notifications, firestore: firestore);
+      try {
+        await platform.start('uid-a');
+        platform.setAnnouncementsEnabled(true);
+        await _flushMicrotasks();
+        final ann = firestore.controllerFor('announcements');
+        ann.addError(StateError('announcements listener boom'));
+        await _flushMicrotasks();
+
+        firestore.controller.add(_FakeQuerySnapshot(
+          <QueryDocumentSnapshot<Map<String, dynamic>>>[
+            _FakeDocSnapshot('evt-9', <String, dynamic>{
+              'kind': 'exam-published',
+              'classId': 'c1',
+              'examId': 'e1',
+            }),
+          ],
+        ));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles, <String>['New exam published'],
+            reason: 'the events listener must survive an announcements error');
+
+        ann.add(_announcementsSnapshot(<String>['b1']));
+        await _flushMicrotasks();
+        ann.add(_announcementsSnapshot(<String>['b1', 'b2']));
+        await _flushMicrotasks();
+        expect(notifications.shownTitles,
+            <String>['New exam published', 'Announcement']);
       } finally {
         debugDefaultTargetPlatformOverride = null;
         await platform.stop();
