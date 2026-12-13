@@ -258,10 +258,14 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
       const meetingDocs = meetingsSnap.docs ?? [];
       truncated = truncated || meetingDocs.length > CASCADE_LIMIT;
 
+      // Scoped to the OLD teacher as well as live status: a transfer keeps
+      // status draft/published, so an unscoped status filter would re-read
+      // the just-transferred exams on every follow-up pass and never drain.
       const examsSnap = await transaction.get(
         fs
           .collection('exams')
           .where('class_id', '==', classId)
+          .where('teacher_id', '==', oldTeacherId)
           .where('status', 'in', ['draft', 'published'])
           .limit(CASCADE_LIMIT + 1)
       );
@@ -294,6 +298,7 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
       for (const doc of read.examDocs) {
         const data = doc.data() ?? {};
         if (data.status !== 'draft' && data.status !== 'published') continue;
+        if (data.teacher_id !== oldTeacherId) continue;
         // Transfer scope (A-09-02): live exams only. Closed exams keep the
         // old teacher_id as history and are never read here.
         transaction.update(fs.collection('exams').doc(doc.id), {
