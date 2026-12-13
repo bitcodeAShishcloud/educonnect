@@ -156,41 +156,73 @@ function fakeFirestore(seed = {}) {
         doc: (id) => docRef(name, id),
       };
     },
+    // Optimistic-concurrency stand-in for Firestore: a transaction runs
+    // against a snapshot of document versions, and is retried when any
+    // document it READ was committed by another transaction meanwhile. A
+    // query read is re-run on retry but locks nothing (matching the phantom
+    // insert the request-id race depends on).
     async runTransaction(updateFunction) {
-      calls.push({ kind: 'runTransaction' });
-      const pending = [];
-      const transaction = {
-        async get(ref) {
-          if (ref && ref._isQuery) {
-            calls.push({ kind: 'tx-get-query', name: ref._name });
-            return runQuery(ref._name, ref._state);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        calls.push({ kind: 'runTransaction' });
+        const reads = new Map();
+        const pending = [];
+        const transaction = {
+          async get(ref) {
+            if (ref && ref._isQuery) {
+              calls.push({ kind: 'tx-get-query', name: ref._name });
+              return runQuery(ref._name, ref._state);
+            }
+            calls.push({ kind: 'tx-get', name: ref._name, id: ref._id });
+            const key = JSON.stringify([ref._name, ref._id]);
+            if (!reads.has(key)) reads.set(key, versionOf(key));
+            return snapshot(ref._name, ref._id);
+          },
+          set(ref, data) {
+            calls.push({ kind: 'tx-set', name: ref._name, id: ref._id, data });
+            pending.push(() => {
+              store[ref._name] = store[ref._name] || {};
+              store[ref._name][ref._id] = { ...data };
+              bumpVersion(JSON.stringify([ref._name, ref._id]));
+            });
+          },
+          update(ref, patch) {
+            calls.push({ kind: 'tx-update', name: ref._name, id: ref._id, patch });
+            pending.push(() => {
+              Object.assign(store[ref._name][ref._id], patch);
+              bumpVersion(JSON.stringify([ref._name, ref._id]));
+            });
+          },
+          delete(ref) {
+            calls.push({ kind: 'tx-delete', name: ref._name, id: ref._id });
+            pending.push(() => {
+              if (store[ref._name]) delete store[ref._name][ref._id];
+              bumpVersion(JSON.stringify([ref._name, ref._id]));
+            });
+          },
+        };
+        const result = await updateFunction(transaction, fake);
+        let conflicted = false;
+        for (const [key, seen] of reads) {
+          if (versionOf(key) !== seen) {
+            conflicted = true;
+            break;
           }
-          calls.push({ kind: 'tx-get', name: ref._name, id: ref._id });
-          return snapshot(ref._name, ref._id);
-        },
-        set(ref, data) {
-          calls.push({ kind: 'tx-set', name: ref._name, id: ref._id, data });
-          pending.push(() => {
-            store[ref._name] = store[ref._name] || {};
-            store[ref._name][ref._id] = { ...data };
-          });
-        },
-        update(ref, patch) {
-          calls.push({ kind: 'tx-update', name: ref._name, id: ref._id, patch });
-          pending.push(() => Object.assign(store[ref._name][ref._id], patch));
-        },
-        delete(ref) {
-          calls.push({ kind: 'tx-delete', name: ref._name, id: ref._id });
-          pending.push(() => {
-            if (store[ref._name]) delete store[ref._name][ref._id];
-          });
-        },
-      };
-      const result = await updateFunction(transaction, fake);
-      for (const commit of pending) commit();
-      return result;
+        }
+        if (conflicted) continue;
+        for (const commit of pending) commit();
+        return result;
+      }
+      throw new Error('fake transaction retries exhausted');
     },
   };
+
+  const versions = new Map();
+  function versionOf(key) {
+    return versions.get(key) ?? 0;
+  }
+  function bumpVersion(key) {
+    versions.set(key, versionOf(key) + 1);
+  }
   return fake;
 }
 
@@ -548,6 +580,62 @@ test('the same request_id from another admin is 409 and writes nothing', async (
     assert.equal(auditDocs(fake).length, before.audits);
     assert.equal(notifier.calls.length, before.pushes);
     assert.equal(fake.store.rate_limits['admin-2'], undefined);
+  });
+});
+
+test('two concurrent sends sharing a request_id commit exactly one announcement', async () => {
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+  });
+  await withProviders(fake, async ({ notifier }) => {
+    const { sendAnnouncement } = require('../src/services/announcementService');
+    // Both transactions read the same (absent) request key before either
+    // commits: the loser conflicts on the retry and finds the winner's key
+    // instead of inserting a second announcement (the phantom-insert race).
+    const settled = await Promise.allSettled([
+      sendAnnouncement(adminCaller('admin-1'), userInput({ request_id: 'race' })),
+      sendAnnouncement(adminCaller('admin-2'), userInput({ request_id: 'race' })),
+    ]);
+    const fulfilled = settled.filter((entry) => entry.status === 'fulfilled');
+    const rejected = settled.filter((entry) => entry.status === 'rejected');
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.code, 'REQUEST_ID_CONFLICT');
+    assert.equal(announcementDocs(fake).length, 1);
+    assert.equal(notifier.calls.length, 1, 'the loser must not push again');
+  });
+});
+
+test('a replay resolves through the request key, never an ambiguous query', async () => {
+  const key = Buffer.from('dup', 'utf8').toString('base64url');
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', email: 'u1@example.test' } },
+    announcements: {
+      // Two historical documents share the id (the pre-fix race); a query
+      // with limit(1) and no orderBy could pick the other admin's document
+      // and 409 the admin who owns one of them.
+      'ann-older': { body: 'a', audience: 'user', recipient_count: 1, created_by: 'admin-2', request_id: 'dup' },
+      'ann-owned': { body: 'b', audience: 'user', recipient_count: 1, created_by: 'admin-1', request_id: 'dup' },
+    },
+    request_ids: {
+      [key]: {
+        request_id: 'dup',
+        created_by: 'admin-1',
+        announcement_id: 'ann-owned',
+        audience: 'user',
+        recipient_count: 1,
+      },
+    },
+  });
+  await withProviders(fake, async ({ notifier }) => {
+    const { sendAnnouncement } = require('../src/services/announcementService');
+    const replay = await sendAnnouncement(
+      adminCaller('admin-1'),
+      userInput({ request_id: 'dup' })
+    );
+    assert.equal(replay.duplicate, true);
+    assert.equal(replay.announcement_id, 'ann-owned');
+    assert.equal(notifier.calls.length, 0);
   });
 });
 

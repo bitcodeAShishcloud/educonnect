@@ -238,16 +238,29 @@ async function sendAnnouncement(caller, input) {
   const nowMs = nowProvider();
   let delivery = null;
 
+  // One fixed key document per request id. A transaction QUERY read is not part
+  // of Firestore's conflict detection (only documents read are), so two
+  // concurrent requests carrying the same id could both see "nothing" and both
+  // commit (phantom insert). Reading and creating one document serializes
+  // them: the loser's transaction conflicts, retries and finds the winner's
+  // record instead of duplicating the announcement or 409ing its owner
+  // (WR-03). The document id is base64url because a client string may contain
+  // '/' and may not be '.' or '..'.
+  const requestKey = (firestore) =>
+    requestId === null
+      ? null
+      : firestore
+          .collection('request_ids')
+          .doc(Buffer.from(requestId, 'utf8').toString('base64url'));
+
   const result = await runAuditedTransaction(async (transaction, firestore) => {
     // Retry idempotency first: a repeated request_id returns the existing
     // announcement before any audience resolution, rate-limit slot or write.
-    if (requestId !== null) {
-      const existingSnap = await transaction.get(
-        firestore.collection('announcements').where('request_id', '==', requestId).limit(1)
-      );
-      const existing = (existingSnap.docs ?? [])[0];
-      if (existing) {
-        const data = existing.data() ?? {};
+    const keyRef = requestKey(firestore);
+    if (keyRef !== null) {
+      const existingSnap = await transaction.get(keyRef);
+      if (existingSnap.exists) {
+        const data = existingSnap.data() ?? {};
         if (data.created_by !== caller.uid) {
           throw new ApiError(
             'REQUEST_ID_CONFLICT',
@@ -257,7 +270,7 @@ async function sendAnnouncement(caller, input) {
         }
         return {
           result: {
-            announcement_id: existing.id,
+            announcement_id: data.announcement_id,
             audience: data.audience,
             recipient_count: data.recipient_count,
             duplicate: true,
@@ -283,6 +296,17 @@ async function sendAnnouncement(caller, input) {
       created_at: FieldValue.serverTimestamp(),
       request_id: requestId,
     });
+    if (keyRef !== null) {
+      // Same commit as the announcement: either both exist or neither does.
+      transaction.set(keyRef, {
+        request_id: requestId,
+        created_by: caller.uid,
+        announcement_id: ref.id,
+        audience,
+        recipient_count: resolved.recipientCount,
+        created_at: FieldValue.serverTimestamp(),
+      });
+    }
     delivery = { recipientUids: resolved.recipientUids, classId: resolved.classId };
     return {
       result: {
