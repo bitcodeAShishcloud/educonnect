@@ -384,6 +384,9 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
       );
 
   Future<void> _confirmArchive(AdminClass klass) async {
+    // The dialog pops on the first tap, so a same-frame double tap would call
+    // pop twice; this guard makes the second tap a no-op (T-09-15).
+    var confirmedOnce = false;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -397,7 +400,11 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
           FilledButton(
             key: const Key('archive-dialog-confirm'),
             style: FilledButton.styleFrom(backgroundColor: kDestructiveColor),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: () {
+              if (confirmedOnce) return;
+              confirmedOnce = true;
+              Navigator.of(dialogContext).pop(true);
+            },
             child: const Text('Archive class'),
           ),
         ],
@@ -423,6 +430,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     final choices =
         ref.read(adminStudentChoicesProvider).value ?? const <AdminStudentChoice>[];
     final label = _studentLabel(studentUid, choices);
+    var confirmedOnce = false;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -436,7 +444,11 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
           FilledButton(
             key: const Key('remove-student-dialog-confirm'),
             style: FilledButton.styleFrom(backgroundColor: kDestructiveColor),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: () {
+              if (confirmedOnce) return;
+              confirmedOnce = true;
+              Navigator.of(dialogContext).pop(true);
+            },
             child: const Text('Remove student'),
           ),
         ],
@@ -479,7 +491,9 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
       builder: (BuildContext dialogContext) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            final asyncTeachers = ref.watch(adminTeacherChoicesProvider);
+            return Consumer(
+              builder: (BuildContext context, WidgetRef dialogRef, Widget? _) {
+            final asyncTeachers = dialogRef.watch(adminTeacherChoicesProvider);
             final all = asyncTeachers.value ?? const <AdminTeacherChoice>[];
             final options = all
                 .where((choice) => choice.uid != klass.teacherId)
@@ -603,7 +617,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                       const ErrorBanner(message: kAdminClassesErrorCopy),
                       TextButton(
                         onPressed: () =>
-                            ref.invalidate(adminTeacherChoicesProvider),
+                            dialogRef.invalidate(adminTeacherChoicesProvider),
                         child: const Text('Retry'),
                       ),
                     ],
@@ -642,6 +656,8 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                 ),
               ],
             );
+              },
+            );
           },
         );
       },
@@ -662,7 +678,9 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
       builder: (BuildContext dialogContext) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            final asyncStudents = ref.watch(adminStudentChoicesProvider);
+            return Consumer(
+              builder: (BuildContext context, WidgetRef dialogRef, Widget? _) {
+            final asyncStudents = dialogRef.watch(adminStudentChoicesProvider);
             final all = asyncStudents.value ?? const <AdminStudentChoice>[];
             final options =
                 all.where((choice) => !enrolled.contains(choice.uid)).toList();
@@ -782,7 +800,7 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                       const ErrorBanner(message: kAdminClassesErrorCopy),
                       TextButton(
                         onPressed: () =>
-                            ref.invalidate(adminStudentChoicesProvider),
+                            dialogRef.invalidate(adminStudentChoicesProvider),
                         child: const Text('Retry'),
                       ),
                     ],
@@ -820,6 +838,8 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
                   ),
                 ),
               ],
+            );
+              },
             );
           },
         );
