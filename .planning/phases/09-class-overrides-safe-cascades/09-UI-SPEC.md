@@ -1,7 +1,8 @@
 ---
 phase: "9"
 slug: "class-overrides-safe-cascades"
-status: draft
+status: approved
+reviewed_at: 2026-12-13T08:20:00Z
 shadcn_initialized: false
 preset: none
 created: "2026-12-13"
@@ -45,7 +46,7 @@ Declared values (Flutter logical pixels / dp; on Web 1dp ≈ 1 CSS px at 100% zo
 | 2xl | 48px | Major section breaks |
 | 3xl | 64px | Page-level spacing |
 
-Exceptions: Material 3 minimum interactive target is **48×48dp** for every tappable element — row actions ("Reassign teacher", "Add student", "Remove", "Archive class"), dropdown fields, dialog actions, banner actions, icon buttons, and "Retry" — even when the visible glyph or text is smaller. This is a minimum hit region, not a spacing token. No other exception exists in this phase.
+Exceptions: Material 3 minimum interactive target is **48×48dp** for every tappable element — row actions ("Reassign teacher", "Add student", "Remove student", "Archive class"), dropdown fields, dialog actions, banner actions, icon buttons, and "Retry" — even when the visible glyph or text is smaller. This is a minimum hit region, not a spacing token. No other exception exists in this phase.
 
 ---
 
@@ -75,7 +76,7 @@ Reused unchanged from `06-UI-SPEC.md`:
 | Accent (10%) | #0D47A1 | Specific action/active elements only — see reserved list below |
 | Destructive | #B3261E | Error banners, inline validation, and the archive / remove-student confirmation buttons only |
 
-**Accent reserved for:** the "Reassign teacher" and "Add student" dialog confirm fills; the focused picker-field border and text cursor; 40dp loading indicators; and the existing selected navigation indicator/icon. Text actions ("Reassign teacher" and "Add student" row buttons, "Remove", "Archive class") inherit neutral theme text colour, exactly as the Phase 7/8 row actions do. Accent is **not** used for body text, headings, dividers, chips, or decorative fills.
+**Accent reserved for:** the "Reassign teacher" and "Add student" dialog confirm fills; the focused picker-field border and text cursor; 40dp loading indicators; and the existing selected navigation indicator/icon. Text actions ("Reassign teacher" and "Add student" row buttons, "Remove student", "Archive class") inherit neutral theme text colour, exactly as the Phase 7/8 row actions do. Accent is **not** used for body text, headings, dividers, chips, or decorative fills.
 
 **Destructive reserved for:** `ErrorBanner` border and text (existing widget); inline validation copy; the "Archive class" confirm fill in the archive dialog; and the "Remove student" confirm fill in the remove-student dialog. The row-level "Archive class" and "Remove" actions are neutral `TextButton`s, and the shipped screen's red delete icon button is removed — only dialog confirms carry the destructive fill.
 
@@ -88,7 +89,7 @@ Reused unchanged from `06-UI-SPEC.md`:
 | Element | Copy |
 |---------|------|
 | Primary CTA | "Reassign teacher" (reassignment dialog confirm, accent-filled); "Add student" (add-student dialog confirm, accent-filled) |
-| Empty state heading | "No students yet" (roster); "No other teachers yet" (reassignment picker); "No more students to add" (add picker); "Nothing here yet" (classes list empty state is unchanged from the shipped screen, see below) |
+| Empty state heading | "No students yet" (roster); "No other teachers yet" (reassignment picker); "No more students to add" (add picker); "No classes yet" (classes list empty state, specific copy unchanged from the shipped screen) |
 | Empty state body | Roster: "Students will appear here once an admin adds them." Reassignment picker: "Teacher accounts will appear here once an admin creates them." Add picker: "Every student account is already in this class." |
 | Error state | "We couldn't load this. Check your connection and try again." + "Retry"; action failure: "We couldn't complete that action. Check your connection and try again." + "Retry" (the failed action re-runs; entered values retained) |
 | Destructive confirmation | Archive class: "Archive {batch name}? Its scheduled meetings will be cancelled and its exams will be closed. Existing submissions and results stay readable. Teachers and students will lose access to this class, and this can't be undone from this screen." Remove student: "Remove {student} from {batch name}? They will lose access to this class. If they have an exam attempt in progress, they can still finish and be graded until its deadline. Their recorded results stay visible to teachers and admins." |
@@ -99,7 +100,7 @@ Reused unchanged from `06-UI-SPEC.md`:
 |---------|-----------|
 | Classes — create form | "Create Class" (unchanged accent-filled button) |
 | Class card — teacher | "Reassign teacher" (text button on the card; accent-filled confirm inside the dialog) |
-| Class card — students | "Add student" (text button on the card; accent-filled confirm inside the dialog); per-student "Remove" (text button opening the destructive dialog) |
+| Class card — students | "Add student" (text button on the card; accent-filled confirm inside the dialog); per-student "Remove student" (text button opening the destructive dialog) |
 | Class card — archive | "Archive class" (text button on the card; destructive-filled confirm inside the dialog) |
 | Audit log | "Apply filters" (unchanged) |
 
@@ -138,7 +139,7 @@ The UI renders **fixed client copy keyed by HTTP status code**, never the raw se
 |---------|------|
 | "Reassign teacher" confirm with nothing selected | "Choose a teacher to take over this class." |
 | "Add student" confirm with nothing selected | "Choose a student to add to this class." |
-| Archived class card | Controls are **absent**, not disabled: no "Reassign teacher", no "Add student", no "Remove", no "Archive class". Reason line (Body 16/400) reads: "This class is archived and read-only. Its meetings are cancelled and its exams are closed; existing submissions and results stay readable." |
+| Archived class card | Controls are **absent**, not disabled: no "Reassign teacher", no "Add student", no "Remove student", no "Archive class". Reason line (Body 16/400) reads: "This class is archived and read-only. Its meetings are cancelled and its exams are closed; existing submissions and results stay readable." |
 
 **Interaction copy:**
 
