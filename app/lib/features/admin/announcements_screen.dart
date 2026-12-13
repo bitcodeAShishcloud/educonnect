@@ -78,6 +78,9 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   int _rateLimitSeconds = 0;
   Timer? _rateLimitTimer;
 
+  /// A failed next history page; the loaded entries stay visible.
+  String? _historyMoreError;
+
   @override
   void dispose() {
     _rateLimitTimer?.cancel();
@@ -799,6 +802,216 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     );
   }
 
+  // --- history -------------------------------------------------------------
+
+  Future<void> _loadMoreHistory() async {
+    setState(() => _historyMoreError = null);
+    try {
+      await ref.read(announcementHistoryProvider.notifier).loadMore();
+    } on Object {
+      // Keep the loaded entries: a failed next page is not a failed view.
+      if (!mounted) return;
+      setState(() => _historyMoreError = kAdminLoadErrorCopy);
+    }
+  }
+
+  Widget _audienceChip(AnnouncementHistoryEntry entry) {
+    final IconData icon = switch (entry.audience) {
+      'user' => Icons.person_outline,
+      'class' => Icons.school_outlined,
+      _ => Icons.public,
+    };
+    final label = entry.audienceChipLabel;
+    return Semantics(
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTheme.spaceSm,
+            vertical: AppTheme.spaceXs,
+          ),
+          color: AppTheme.container,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 16),
+              const SizedBox(width: AppTheme.spaceXs),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _historyEntry(AnnouncementHistoryEntry entry) {
+    return Card(
+      key: Key('announcement-history-entry-${entry.id}'),
+      color: AppTheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(AppTheme.spaceMd),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              entry.body,
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            const SizedBox(height: AppTheme.spaceSm),
+            Wrap(
+              spacing: AppTheme.spaceSm,
+              runSpacing: AppTheme.spaceXs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                _audienceChip(entry),
+                Text(
+                  entry.recipientLabel,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                Text(
+                  entry.senderLabel,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                Text(
+                  entry.createdAt == null
+                      ? 'Unknown time'
+                      : formatAuditTimestamp(entry.createdAt!),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _historyBody(AnnouncementHistoryState state) {
+    if (state.entries.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            'No announcements yet',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: AppTheme.spaceSm),
+          Text(
+            'Announcements you send will appear here with their audience '
+            'and recipient count.',
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          'Showing ${state.entries.length} announcements',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        const SizedBox(height: AppTheme.spaceMd),
+        for (final entry in state.entries) ...<Widget>[
+          _historyEntry(entry),
+          const SizedBox(height: AppTheme.spaceMd),
+        ],
+        if (_historyMoreError != null) ...<Widget>[
+          ErrorBanner(message: _historyMoreError!),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const Key('announcement-history-more-retry'),
+              onPressed: _loadMoreHistory,
+              child: const Text('Retry'),
+            ),
+          ),
+        ],
+        if (state.loadingMore)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(AppTheme.spaceSm),
+              child: SizedBox(
+                key: Key('announcement-history-loading-more'),
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          )
+        else if (state.hasMore)
+          Center(
+            child: TextButton(
+              key: const Key('announcement-history-load-more'),
+              onPressed: _loadMoreHistory,
+              child: const Text('Load more'),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _historyErrorBody(Object error) {
+    if (error is ApiException && error.statusCode == 403) {
+      return Text(
+        kPermissionDeniedAdminCopy,
+        style: Theme.of(context).textTheme.bodyLarge,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const ErrorBanner(message: kAdminLoadErrorCopy),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () => ref.invalidate(announcementHistoryProvider),
+            child: const Text('Retry'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _historySection() {
+    final async = ref.watch(announcementHistoryProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text('History', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: AppTheme.spaceMd),
+        async.when(
+          loading: () => const Center(
+            child: Padding(
+              padding: EdgeInsets.all(AppTheme.spaceLg),
+              child: SizedBox(
+                key: Key('announcement-history-loading'),
+                width: 40,
+                height: 40,
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          ),
+          error: (Object error, StackTrace _) => _historyErrorBody(error),
+          data: _historyBody,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final key = _estimateKey;
@@ -825,7 +1038,11 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
           children: <Widget>[
             _composerCard(estimate),
             const SizedBox(height: AppTheme.spaceLg),
-            _successChip(),
+            if (_sentCount != null) ...<Widget>[
+              _successChip(),
+              const SizedBox(height: AppTheme.spaceLg),
+            ],
+            _historySection(),
           ],
         ),
       ),

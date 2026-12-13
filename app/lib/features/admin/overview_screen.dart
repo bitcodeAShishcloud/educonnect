@@ -13,6 +13,7 @@ import '../../core/api/api_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/error_banner.dart';
 import 'all_results_screen.dart';
+import 'announcements_screen.dart';
 import 'audit_log_screen.dart';
 import 'on_behalf_screen.dart';
 import 'permissions_screen.dart';
@@ -111,6 +112,15 @@ class OverviewScreen extends ConsumerWidget {
                 title: 'Audit log',
                 subtitle: 'Review every privileged admin action.',
                 onTap: () => _push(context, const AuditLogScreen()),
+              ),
+              const SizedBox(height: AppTheme.spaceSm),
+              AdminToolTile(
+                key: const Key('admin-tools-announcements'),
+                icon: Icons.campaign_outlined,
+                title: 'Announcements',
+                subtitle:
+                    'Broadcast a plain-text announcement to a user, a class, or everyone.',
+                onTap: () => _push(context, const AnnouncementsScreen()),
               ),
             ],
           ),

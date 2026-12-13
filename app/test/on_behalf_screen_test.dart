@@ -213,7 +213,7 @@ Future<void> chooseTeacher(WidgetTester tester, String name) async {
 
 void main() {
   testWidgets(
-      'acting-as shell: Overview lists the four admin tools in order and '
+      'acting-as shell: Overview lists the five admin tools in order and '
       'Back keeps the shell section', (tester) async {
     final container = await pumpOverview(tester);
 
@@ -226,6 +226,7 @@ void main() {
         const Key('admin-tools-on-behalf'),
         const Key('admin-tools-results'),
         const Key('admin-tools-audit'),
+        const Key('admin-tools-announcements'),
       ],
     );
 
