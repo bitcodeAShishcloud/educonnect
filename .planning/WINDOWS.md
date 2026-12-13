@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 23
+open_count: 24
 waived_count: 0
 fixed_count: 12
-total_count: 35
-last_updated: 2026-11-28T09:05:14Z
+total_count: 36
+last_updated: 2026-12-13T14:24:47.464Z
 ---
 
 # Broken Windows Ledger
@@ -50,6 +50,7 @@ last_updated: 2026-11-28T09:05:14Z
 | 33 | 4 | unrun-verify | app/lib/features/student/meeting_screen.dart |  | Plan 04-10 human UAT: join one real Jitsi room on Android, iOS, Chrome Web, macOS, Windows and Linux, and confirm a non-enrolled account gets the fail-closed access copy with no room data | open |  | 2026-11-27T18:33:14.111Z |  |
 | 34 | 05 | unrun-verify | docs/BUILD.md |  | PWA Lighthouse audit (npx lighthouse) not run here — no Chrome binary; docs/BUILD.md section 5 records operator UAT with the deprecation note and DevTools alternative | open |  | 2026-11-28T06:26:03.369Z |  |
 | 35 | 05 | unrun-verify | docs/BUILD.md |  | Embedded human-checks in tracer Task 1 and Task 3 (operator confirms BUILD.md copy matches 05-UI-SPEC.md and the Lighthouse line is marked UAT) consolidated as end-of-phase operator UAT under autonomous full-execution dispatch | open |  | 2026-11-28T06:26:03.568Z |  |
+| 36 | 10 | stub | functions/src/services/announcementService.js |  | all-audience send and class/all delivery are wired in 10-02 (NOT_IMPLEMENTED branch + notifier notifyUids/notifyTopic) | open |  | 2026-12-13T14:24:47.464Z |  |
 
 ````json
 [
@@ -507,6 +508,19 @@ last_updated: 2026-11-28T09:05:14Z
     "recorded_at": "2026-11-28T06:26:03.568Z",
     "resolved_at": null,
     "milestone": null
+  },
+  {
+    "id": 36,
+    "kind": "stub",
+    "phase": "10",
+    "file": "functions/src/services/announcementService.js",
+    "line": null,
+    "description": "all-audience send and class/all delivery are wired in 10-02 (NOT_IMPLEMENTED branch + notifier notifyUids/notifyTopic)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-13T14:24:47.464Z",
+    "resolved_at": null,
+    "milestone": "v1.1"
   }
 ]
 ````

@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 10
 current_phase_name: Broadcast Announcements
 status: executing
-stopped_at: Phase 9 complete, ready to plan Phase 10
-last_updated: "2026-12-13T14:03:27.850Z"
+stopped_at: Completed 10-01-PLAN.md
+last_updated: "2026-12-13T14:27:03.582Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 9 complete, transitioned to Phase 10
-state_head: 9153a375e788a79b7c6d8c543dd8d6e23beb34c5
+last_activity_desc: Phase 10 execution started
+state_head: e6def2282a949319e868f8f434f6dc5d677db49f
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 19
-  completed_plans: 15
+  completed_plans: 16
   percent: 67
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 9 — Class Overrides & Safe Cascades
+**Current focus:** Phase 10 — Broadcast Announcements
 
 ## Current Position
 
-Phase: 10 (Broadcast Announcements) — READY TO EXECUTE
-Plan: Not started
+Phase: 10 (Broadcast Announcements) — EXECUTING
+Plan: 2 of 4
 Status: Ready to execute
-Last activity: 2026-12-13 — Phase 9 complete, transitioned to Phase 10
+Last activity: 2026-12-13 — Phase 10 execution started
 
 Progress: [███████░░░] 67%
 
@@ -58,6 +58,7 @@ Progress: [███████░░░] 67%
 | Phase 09 P01 | 5min | 3 tasks | 10 files |
 | Phase 09 P02 | 20min | 3 tasks | 14 files |
 | Phase 09 P03 | 23min | 3 tasks | 10 files |
+| Phase 10 P01 | 21min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -106,6 +107,10 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 09]: [Phase 9]: Archived classes refuse meeting/exam creation and publish inside their transactions with 409 CLASS_ARCHIVED; publish re-reads the class in-transaction while its already-published no-op returns before that read
 - [Phase 09]: [Phase 9]: The Dart audit mirror follows the Node file order (reassign, cascade, students, archive); any non-null archived_at marks a class archived with defensive timestamp parsing
 - [Phase 09]: [Phase 9]: Override dialogs render fixed status-keyed copy only (403 access, 404 target-gone in dialogs, generic action copy with Retry); cards re-render only from the reloaded server list under a screen-wide in-flight lock
+- [Phase 10]: Phase 10-01: the request_id lookup is the first send-transaction read so a retry never resolves an audience, consumes a rate-limit slot or writes a row
+- [Phase 10]: Phase 10-01: the fixed window resets at >= 60000 ms; the counter is read and written in the send transaction so the 5/min limit holds across instances
+- [Phase 10]: Phase 10-01: send-path membership is read through the transaction; the estimate reuses the resolver untransacted because it is advisory, and everyone counts via one aggregation
+- [Phase 10]: Phase 10-01: the everyone send stays NOT_IMPLEMENTED until 10-02; class/all delivery transports land with notifyUids/notifyTopic
 
 ### Pending Todos
 
@@ -135,8 +140,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T05:26:03.000Z
-Stopped at: Phase 9 complete, ready to plan Phase 10
+Last session: 2026-12-13T14:27:03.143Z
+Stopped at: Completed 10-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
