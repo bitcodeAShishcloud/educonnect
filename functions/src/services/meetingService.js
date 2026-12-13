@@ -144,6 +144,12 @@ async function createMeeting(ctx, input, notifierOverride) {
       throw new ApiError('NOT_FOUND', 404, 'class not found');
     }
     const classDoc = classSnap.data() ?? {};
+    // Archived classes are read-only (A-09-05): every creation path refuses
+    // before the ownership branches, for the owning teacher and an admin
+    // on-behalf alike, and before any write or audit co-write.
+    if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+      throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
+    }
     if (ctx.override) {
       // An admin override changes WHO may act, never WHAT is valid: the
       // selected teacher must own the class (no split-brain ownership).

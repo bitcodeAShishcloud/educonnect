@@ -184,7 +184,9 @@ function examDoc(overrides = {}) {
 function seeded(exam = examDoc(), extra = {}) {
   return {
     exams: { 'exam-1': exam },
-    classes: {},
+    // publishExam re-reads the exam's class in-transaction (09-02 archived
+    // guard), so the fixture must seed the owning class document.
+    classes: { 'class-1': { class_id: 'class-1', teacher_id: 'teacher-1', student_ids: [] } },
     exam_attempts: {},
     exam_drafts: {},
     audit_logs: {},

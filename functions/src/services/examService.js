@@ -603,6 +603,11 @@ async function createExam(ctx, input) {
       throw new ApiError('NOT_FOUND', 404, 'class not found');
     }
     const classDoc = classSnap.data() ?? {};
+    // Archived classes are read-only (A-09-05): refuse before the ownership
+    // branches and before any exam write or audit co-write.
+    if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+      throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
+    }
     if (ctx.override) {
       // An admin override changes WHO may act, never WHAT is valid: the
       // selected teacher must own the class (no split-brain ownership).
@@ -675,6 +680,20 @@ async function publishExam(examId, notifierOverride, ctx) {
     // second exam.close audit row (WR-01).
     if (exam.status !== 'draft') {
       throw new ApiError('INVALID_STATUS', 409, 'only a draft exam can be published');
+    }
+    // Archived-class guard (A-09-05): the class is re-read inside this same
+    // transaction before the single write, so a concurrent archive either
+    // conflicts with this read (retry sees the marker) or lands after the
+    // publish committed. A missing class doc fails closed. The already-
+    // published no-op above returns before this read, so a published exam
+    // stays a 200 no-op even when its class was archived after publication.
+    const classSnap = await tx.get(db.collection('classes').doc(exam.class_id));
+    if (!classSnap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'class not found');
+    }
+    const classDoc = classSnap.data() ?? {};
+    if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+      throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
     }
     tx.update(ref, { status: 'published' });
 
