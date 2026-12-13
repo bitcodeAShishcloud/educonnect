@@ -24,6 +24,12 @@ Admin broadcast of plain-text announcements to one user, one class, or everyone 
 - [Content] Q: "Formatting?" → Selected: "Plain text, trimmed, 1..500 characters; no HTML or links are rendered as markup." (reversible: validation)
 - [Topic subscription] Q: "Who subscribes to the everyone topic?" → Selected: "The client subscribes on sign-in for student/teacher roles and unsubscribes on sign-out; failures degrade to event-based delivery." (reversible: client call)
 
+### Research Open Questions (resolved autonomously)
+- [Web topic] Q: "Web can't subscribe to FCM topics from Flutter — what next?" → Selected: "Add an authenticated `POST /api/announcements/subscribe` route that subscribes the caller's own stored tokens via Admin SDK `subscribeToTopic` (bounded, deduped); failures degrade gracefully." (reversible: one route)
+- [Class audience] Q: "Who receives a class announcement?" → Selected: "Enrolled students plus the class's assigned teacher." (reversible: audience filter)
+- [Push presentation] Q: "How is announcement push displayed when payloads stay generic?" → Selected: "Keep the opaque data-only payload; extend the Web service worker to show a generic 'EduConnect announcement' notification for `kind: announcement`, and reuse the foreground toast." (reversible: SW handler)
+- [Retry idempotency] Q: "What about a retried send?" → Selected: "Accept an optional client `request_id`; a repeat returns the existing announcement with 200 instead of a second fan-out." (reversible: one lookup)
+
 ### the agent's Discretion
 
 Internal file layout, chunk size, and test organization.
