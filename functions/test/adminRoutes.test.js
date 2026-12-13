@@ -21,6 +21,7 @@ function fakeFirestore(initial = {}) {
   const store = structuredClone(initial);
   const calls = [];
   let retryHook = null;
+  let autoId = 0;
 
   function snapshot(name, id) {
     const data = store[name] && Object.prototype.hasOwnProperty.call(store[name], id)
@@ -29,29 +30,66 @@ function fakeFirestore(initial = {}) {
     return { exists: data !== undefined, data: () => (data === undefined ? undefined : { ...data }) };
   }
 
+  function runQuery(name, state) {
+    let docs = Object.entries(store[name] || {}).map(([id, data]) => ({
+      id,
+      data: () => ({ ...data }),
+    }));
+    for (const filter of state.filters) {
+      if (filter.op === '==') {
+        docs = docs.filter((doc) => doc.data()[filter.field] === filter.value);
+      }
+    }
+    const page = docs.slice(0, state.limit);
+    return { docs: page, empty: page.length === 0, size: page.length };
+  }
+
+  function queryOn(name) {
+    const state = { filters: [], limit: Infinity };
+    const query = {
+      _isQuery: true,
+      _name: name,
+      _state: state,
+      where(field, op, value) {
+        state.filters.push({ field, op, value });
+        return query;
+      },
+      limit(n) {
+        state.limit = n;
+        return query;
+      },
+      async get() {
+        calls.push({ kind: 'query-get', name });
+        return runQuery(name, state);
+      },
+    };
+    return query;
+  }
+
   function docRef(name, id) {
+    const docId = id === undefined ? `${name}-auto-${++autoId}` : id;
     return {
       _name: name,
-      _id: id,
+      _id: docId,
       async get() {
-        calls.push({ kind: 'doc-get', name, id });
-        return snapshot(name, id);
+        calls.push({ kind: 'doc-get', name, id: docId });
+        return snapshot(name, docId);
       },
       async set(data) {
-        calls.push({ kind: 'set', name, id, data });
+        calls.push({ kind: 'set', name, id: docId, data });
         store[name] = store[name] || {};
-        store[name][id] = { ...data };
+        store[name][docId] = { ...data };
       },
       async update(patch) {
-        calls.push({ kind: 'doc-update', name, id, patch });
-        if (!store[name] || !store[name][id]) {
-          throw new Error(`missing document ${name}/${id}`);
+        calls.push({ kind: 'doc-update', name, id: docId, patch });
+        if (!store[name] || !store[name][docId]) {
+          throw new Error(`missing document ${name}/${docId}`);
         }
-        Object.assign(store[name][id], patch);
+        Object.assign(store[name][docId], patch);
       },
       async delete() {
-        calls.push({ kind: 'delete', name, id });
-        if (store[name]) delete store[name][id];
+        calls.push({ kind: 'delete', name, id: docId });
+        if (store[name]) delete store[name][docId];
       },
     };
   }
@@ -65,6 +103,7 @@ function fakeFirestore(initial = {}) {
     collection(name) {
       calls.push({ kind: 'collection', name });
       return {
+        ...queryOn(name),
         doc: (id) => docRef(name, id),
         orderBy(field, direction) {
           calls.push({ kind: 'orderBy', name, field, direction });
@@ -89,6 +128,10 @@ function fakeFirestore(initial = {}) {
         const pending = [];
         const tx = {
           async get(ref) {
+            if (ref && ref._isQuery) {
+              calls.push({ kind: 'tx-get-query', name: ref._name });
+              return runQuery(ref._name, ref._state);
+            }
             calls.push({ kind: 'tx-get', name: ref._name, id: ref._id });
             return snapshot(ref._name, ref._id);
           },
@@ -263,21 +306,59 @@ test('repeat create with the same class_id updates one document', async () => {
   });
 });
 
-test('DELETE /admin/classes/:id removes the document and a missing id is 404', async () => {
+test('DELETE /admin/classes/:id archives the document (never deletes it) and a missing id is 404', async () => {
   const fake = fakeFirestore({
     classes: { c1: { class_id: 'c1', batch_name: 'Batch A', teacher_id: 't1', student_ids: [] } },
   });
-  await withProvider(fake, async () => {
-    await withServer(async (base) => {
-      const ok = await request(base, 'DELETE', '/admin/classes/c1', 'admin-token');
-      assert.equal(ok.status, 200);
-      assert.deepEqual(await ok.json(), { class_id: 'c1', deleted: true });
-      assert.equal(fake.store.classes.c1, undefined);
+  const classService = require('../src/services/classService');
+  classService.__setNotifierProvider(() => ({
+    notifyClass: async () => {},
+    notifyUser: async () => {},
+  }));
+  try {
+    await withProvider(fake, async () => {
+      await withServer(async (base) => {
+        const ok = await request(base, 'DELETE', '/admin/classes/c1', 'admin-token');
+        assert.equal(ok.status, 200);
+        const body = await ok.json();
+        assert.deepEqual(
+          {
+            class_id: body.class_id,
+            archived: body.archived,
+            claimed: body.claimed,
+            meetings_cancelled: body.meetings_cancelled,
+            exams_closed: body.exams_closed,
+          },
+          {
+            class_id: 'c1',
+            archived: true,
+            claimed: true,
+            meetings_cancelled: 0,
+            exams_closed: 0,
+          }
+        );
+        assert.equal(body.deleted, undefined, 'no deleted flag on the archive alias');
+        assert.ok(fake.store.classes.c1, 'the class document survives the DELETE alias');
+        assert.ok(fake.store.classes.c1.archived_at !== undefined);
+        assert.equal(
+          Object.values(fake.store.audit_logs ?? {}).filter(
+            (row) => row.action === 'class.delete'
+          ).length,
+          0,
+          'the hard-delete audit action is retired'
+        );
 
-      const missing = await request(base, 'DELETE', '/admin/classes/c1', 'admin-token');
-      assert.equal(missing.status, 404);
+        const repeat = await request(base, 'DELETE', '/admin/classes/c1', 'admin-token');
+        assert.equal(repeat.status, 200);
+        assert.equal((await repeat.json()).claimed, false);
+
+        const missing = await request(base, 'DELETE', '/admin/classes/missing', 'admin-token');
+        assert.equal(missing.status, 404);
+      });
     });
-  });
+  } finally {
+    classService.__resetNotifierProvider();
+  }
 });
 
 test('PATCH rejects unknown, immutable and malformed fields with 422', async () => {

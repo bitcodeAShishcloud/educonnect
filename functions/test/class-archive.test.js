@@ -1,0 +1,456 @@
+'use strict';
+
+// 09-02 Task 1 (tracer, TDD RED): class archive as a claim-once soft
+// transition. Unit-style with a local fake Firestore (runTransaction +
+// where/limit queries) and the injected notifier seam. No emulator, network or
+// credential is involved.
+//
+// The fake serializes transactions: real Firestore aborts and retries one of
+// two transactions that read the same document, so the committed order is
+// always sequential. Modelling that here is what lets the concurrent-claim
+// proof assert a single winner instead of two optimistic claims.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Timestamp } = require('firebase-admin/firestore');
+
+// Guarded require: the RED run must fail on the targeted assertion (the
+// archive entry point does not exist yet), not on a module-load crash.
+let classService = null;
+try {
+  classService = require('../src/services/classService');
+} catch (_err) {
+  classService = null;
+}
+
+const {
+  __setFirestoreProvider,
+  __resetFirestoreProvider,
+} = require('../src/services/firestoreService');
+
+const ADMIN = { uid: 'admin-1', role: 'admin', email: 'admin@example.test' };
+
+function cloneStore(initial) {
+  const store = {};
+  for (const [collection, docs] of Object.entries(initial)) {
+    store[collection] = {};
+    for (const [id, data] of Object.entries(docs)) {
+      store[collection][id] = { ...data };
+    }
+  }
+  return store;
+}
+
+function fakeFirestore(initial = {}) {
+  const store = cloneStore(initial);
+  const calls = [];
+  let autoId = 0;
+  let txQueue = Promise.resolve();
+
+  function materialize(data) {
+    const out = { ...data };
+    for (const [key, value] of Object.entries(out)) {
+      if (value && value.constructor && value.constructor.name === 'ServerTimestampTransform') {
+        out[key] = Timestamp.now();
+      }
+    }
+    return out;
+  }
+
+  function docRef(name, id) {
+    const docId = id === undefined ? `${name}-auto-${++autoId}` : id;
+    return {
+      _name: name,
+      _id: docId,
+      id: docId,
+      async get() {
+        calls.push({ kind: 'doc-get', name, id: docId });
+        return snapshot(name, docId);
+      },
+      async set(data) {
+        calls.push({ kind: 'set', name, id: docId, data });
+        commitSet(name, docId, data);
+      },
+      async update(patch) {
+        calls.push({ kind: 'doc-update', name, id: docId, patch });
+        commitUpdate(name, docId, patch);
+      },
+      async delete() {
+        calls.push({ kind: 'delete', name, id: docId });
+        if (store[name]) delete store[name][docId];
+      },
+    };
+  }
+
+  function snapshot(name, id) {
+    const data = store[name] && Object.prototype.hasOwnProperty.call(store[name], id)
+      ? store[name][id]
+      : undefined;
+    return {
+      id,
+      ref: docRef(name, id),
+      exists: data !== undefined,
+      data: () => (data === undefined ? undefined : { ...data }),
+    };
+  }
+
+  function commitSet(name, id, data) {
+    store[name] = store[name] || {};
+    store[name][id] = materialize(data);
+  }
+
+  function commitUpdate(name, id, patch) {
+    if (!store[name] || !store[name][id]) {
+      throw new Error(`missing document ${name}/${id}`);
+    }
+    Object.assign(store[name][id], materialize(patch));
+  }
+
+  function runQuery(name, state) {
+    let docs = Object.entries(store[name] || {}).map(([id, data]) => ({
+      id,
+      ref: docRef(name, id),
+      data: () => ({ ...data }),
+    }));
+    for (const filter of state.filters) {
+      if (filter.op === '==') {
+        docs = docs.filter((doc) => doc.data()[filter.field] === filter.value);
+      } else if (filter.op === 'in') {
+        docs = docs.filter((doc) => filter.value.includes(doc.data()[filter.field]));
+      } else {
+        throw new Error(`unsupported fake query op ${filter.op}`);
+      }
+    }
+    const page = docs.slice(0, state.limit);
+    return { docs: page, empty: page.length === 0, size: page.length };
+  }
+
+  function queryOn(name) {
+    const state = { filters: [], limit: Infinity };
+    const query = {
+      _isQuery: true,
+      _name: name,
+      _state: state,
+      where(field, op, value) {
+        state.filters.push({ field, op, value });
+        return query;
+      },
+      limit(n) {
+        state.limit = n;
+        return query;
+      },
+      async get() {
+        calls.push({ kind: 'query-get', name });
+        return runQuery(name, state);
+      },
+    };
+    return query;
+  }
+
+  return {
+    calls,
+    store,
+    collection(name) {
+      const query = queryOn(name);
+      return { doc: (id) => docRef(name, id), ...query };
+    },
+    runTransaction(updateFunction) {
+      const run = async () => {
+        const pending = [];
+        const tx = {
+          async get(target) {
+            if (target && target._isQuery) {
+              return runQuery(target._name, target._state);
+            }
+            return snapshot(target._name, target._id);
+          },
+          set(ref, data) {
+            pending.push(() => commitSet(ref._name, ref._id, data));
+          },
+          update(ref, data) {
+            pending.push(() => commitUpdate(ref._name, ref._id, data));
+          },
+          delete(ref) {
+            pending.push(() => {
+              if (store[ref._name]) delete store[ref._name][ref._id];
+            });
+          },
+        };
+        const result = await updateFunction(tx);
+        for (const commit of pending) commit();
+        return result;
+      };
+      const next = txQueue.then(run, run);
+      txQueue = next.then(
+        () => undefined,
+        () => undefined
+      );
+      return next;
+    },
+  };
+}
+
+function recordingNotifier(calls) {
+  return {
+    notifyClass: async (classId, payload) => {
+      calls.push({ fn: 'notifyClass', classId, payload: { ...payload } });
+    },
+    notifyUser: async (uid, payload) => {
+      calls.push({ fn: 'notifyUser', uid, payload: { ...payload } });
+    },
+  };
+}
+
+async function withService(fake, notifyCalls, fn) {
+  __setFirestoreProvider(() => fake);
+  assert.ok(classService, 'classService module must exist');
+  assert.equal(typeof classService.archiveClass, 'function');
+  if (typeof classService.__setNotifierProvider === 'function') {
+    classService.__setNotifierProvider(() => recordingNotifier(notifyCalls));
+  }
+  try {
+    await fn();
+  } finally {
+    __resetFirestoreProvider();
+    if (typeof classService.__resetNotifierProvider === 'function') {
+      classService.__resetNotifierProvider();
+    }
+  }
+}
+
+function seedStore(extra = {}) {
+  return {
+    users: {
+      t1: { uid: 't1', role: 'teacher', email: 't1@example.test' },
+    },
+    classes: {
+      c1: {
+        class_id: 'c1',
+        batch_name: 'Batch A',
+        teacher_id: 't1',
+        student_ids: ['s1', 's2'],
+      },
+    },
+    meetings: {},
+    exams: {},
+    submissions: {},
+    exam_drafts: {},
+    exam_attempts: {},
+    audit_logs: {},
+    ...extra,
+  };
+}
+
+function auditEntries(fake, action) {
+  return Object.values(fake.store.audit_logs ?? {}).filter((row) => row.action === action);
+}
+
+test('archiveClass claims the class, cancels scheduled meetings, closes published exams and preserves drafts, history and results', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: {
+          meeting_id: 'm1',
+          class_id: 'c1',
+          teacher_id: 't1',
+          jitsi_room_name: 'secret-room-1',
+          status: 'scheduled',
+        },
+        m2: {
+          meeting_id: 'm2',
+          class_id: 'c1',
+          teacher_id: 't1',
+          jitsi_room_name: 'secret-room-2',
+          status: 'ongoing',
+        },
+        m3: {
+          meeting_id: 'm3',
+          class_id: 'c1',
+          teacher_id: 't1',
+          jitsi_room_name: 'secret-room-3',
+          status: 'ended',
+        },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+        e2: { exam_id: 'e2', class_id: 'c1', teacher_id: 't1', status: 'draft' },
+        e3: { exam_id: 'e3', class_id: 'c1', teacher_id: 't1', status: 'closed' },
+      },
+      submissions: {
+        'e1_s1': {
+          submission_id: 'e1_s1',
+          exam_id: 'e1',
+          student_id: 's1',
+          answers: { q1: 0 },
+          marks_obtained: 5,
+        },
+      },
+      exam_drafts: {
+        'e2_s1': { student_id: 's1', answers: { q1: 1 } },
+      },
+      exam_attempts: {
+        'e1_s2': { attempt_id: 'e1_s2', exam_id: 'e1', student_id: 's2', deadline: 1234 },
+      },
+    })
+  );
+  const preservedBefore = {
+    submissions: structuredClone(fake.store.submissions),
+    exam_drafts: structuredClone(fake.store.exam_drafts),
+    exam_attempts: structuredClone(fake.store.exam_attempts),
+    classes: structuredClone(fake.store.classes),
+  };
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.archiveClass(ADMIN, 'c1');
+
+    assert.deepEqual(result, {
+      class_id: 'c1',
+      archived: true,
+      claimed: true,
+      meetings_cancelled: 1,
+      exams_closed: 1,
+    });
+
+    // The class survives with the additive marker; ownership/membership stay.
+    assert.equal(fake.store.classes.c1.teacher_id, 't1');
+    assert.deepEqual(fake.store.classes.c1.student_ids, ['s1', 's2']);
+    assert.ok(fake.store.classes.c1.archived_at instanceof Timestamp);
+    assert.equal(fake.store.classes.c1.archived_by, 'admin-1');
+
+    // Only scheduled meetings cancel; ongoing/ended are never force-ended.
+    assert.equal(fake.store.meetings.m1.status, 'cancelled');
+    assert.ok(fake.store.meetings.m1.cancelled_at instanceof Timestamp);
+    assert.equal(fake.store.meetings.m2.status, 'ongoing');
+    assert.equal(fake.store.meetings.m3.status, 'ended');
+
+    // Only published exams close; drafts stay draft, history keeps closed_at.
+    assert.equal(fake.store.exams.e1.status, 'closed');
+    assert.ok(fake.store.exams.e1.closed_at instanceof Timestamp);
+    assert.equal(fake.store.exams.e2.status, 'draft');
+    assert.equal(fake.store.exams.e3.status, 'closed');
+
+    // Results, drafts and attempts are byte-for-byte untouched.
+    assert.deepEqual(fake.store.submissions, preservedBefore.submissions);
+    assert.deepEqual(fake.store.exam_drafts, preservedBefore.exam_drafts);
+    assert.deepEqual(fake.store.exam_attempts, preservedBefore.exam_attempts);
+
+    // Exactly one claim entry; productive passes add cascade summaries.
+    const archives = auditEntries(fake, 'class.archive');
+    assert.equal(archives.length, 1);
+    assert.equal(archives[0].target_type, 'class');
+    assert.equal(archives[0].target_id, 'c1');
+    assert.deepEqual(archives[0].summary, { class_id: 'c1' });
+
+    const cascades = auditEntries(fake, 'class.cascade');
+    assert.ok(cascades.length >= 1);
+    assert.equal(
+      cascades.reduce((sum, entry) => sum + entry.summary.meetings_cancelled, 0),
+      1
+    );
+    assert.equal(cascades.reduce((sum, entry) => sum + entry.summary.exams_closed, 0), 1);
+    for (const entry of cascades) {
+      assert.equal(entry.summary.exams_transferred, 0);
+    }
+
+    // Notifier: one meeting-cancelled per cancelled meeting, one class-archived
+    // fan-out to students and one to the teacher, all secret-free.
+    const classPushes = notifyCalls.filter((call) => call.fn === 'notifyClass');
+    const userPushes = notifyCalls.filter((call) => call.fn === 'notifyUser');
+    assert.equal(classPushes.length, 2);
+    assert.equal(userPushes.length, 1);
+
+    const cancelledPush = classPushes.find((call) => call.payload.kind === 'meeting-cancelled');
+    assert.deepEqual(Object.keys(cancelledPush.payload).sort(), [
+      'classId',
+      'kind',
+      'meetingId',
+    ]);
+    assert.equal(cancelledPush.payload.meetingId, 'm1');
+
+    const archivedClassPush = classPushes.find((call) => call.payload.kind === 'class-archived');
+    assert.deepEqual(Object.keys(archivedClassPush.payload).sort(), ['classId', 'kind']);
+    assert.equal(archivedClassPush.payload.classId, 'c1');
+
+    assert.equal(userPushes[0].uid, 't1');
+    assert.deepEqual(Object.keys(userPushes[0].payload).sort(), ['classId', 'kind']);
+    assert.equal(userPushes[0].payload.kind, 'class-archived');
+
+    const serialized = JSON.stringify(notifyCalls);
+    assert.ok(!serialized.includes('secret-room'), 'no room name in any payload');
+    assert.ok(!serialized.includes('@example.test'), 'no email in any payload');
+  });
+});
+
+test('a repeat archive is a claimed-false no-op with no audit row and no push', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 't1', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+      },
+    })
+  );
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    const first = await classService.archiveClass(ADMIN, 'c1');
+    assert.equal(first.claimed, true);
+    const callsAfterFirst = notifyCalls.length;
+    const auditAfterFirst = Object.keys(fake.store.audit_logs).length;
+
+    const second = await classService.archiveClass(ADMIN, 'c1');
+    assert.deepEqual(second, {
+      class_id: 'c1',
+      archived: true,
+      claimed: false,
+      meetings_cancelled: 0,
+      exams_closed: 0,
+    });
+
+    assert.equal(Object.keys(fake.store.audit_logs).length, auditAfterFirst);
+    assert.equal(notifyCalls.length, callsAfterFirst);
+    assert.equal(auditEntries(fake, 'class.archive').length, 1);
+  });
+});
+
+test('archiveClass on a missing class rejects 404 NOT_FOUND with zero writes', async () => {
+  const fake = fakeFirestore(seedStore());
+  const notifyCalls = [];
+  await withService(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () => classService.archiveClass(ADMIN, 'missing-class'),
+      (err) => {
+        assert.equal(err.code, 'NOT_FOUND');
+        assert.equal(err.status, 404);
+        return true;
+      }
+    );
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('firestore.indexes.json declares class_id+status composites for meetings and exams', () => {
+  const indexPath = path.join(__dirname, '..', '..', 'firestore.indexes.json');
+  const config = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  const indexes = config.indexes ?? [];
+  const findComposite = (collectionGroup) =>
+    indexes.find(
+      (index) =>
+        index.collectionGroup === collectionGroup &&
+        index.queryScope === 'COLLECTION' &&
+        Array.isArray(index.fields) &&
+        index.fields.length === 2 &&
+        index.fields[0].fieldPath === 'class_id' &&
+        index.fields[0].order === 'ASCENDING' &&
+        index.fields[1].fieldPath === 'status' &&
+        index.fields[1].order === 'ASCENDING'
+    );
+  assert.ok(findComposite('meetings'), 'meetings(class_id ASC, status ASC) must exist');
+  assert.ok(findComposite('exams'), 'exams(class_id ASC, status ASC) must exist');
+});

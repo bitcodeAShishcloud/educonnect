@@ -300,3 +300,91 @@ test('removed attempt holder autosaves and submits with server marks; removed no
     assert.deepEqual(doc.data().summary, { students_added: 0, students_removed: 1 });
   }
 });
+
+// --- 09-02 Task 1: archive claim + cascade happy path ------------------------
+
+test('archive: POST archive claims the class, cancels its scheduled meeting, closes its published exam and keeps the class document', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const teacher = await createUserWithRole('teacher', 'teacher', {
+    scheduleClasses: true,
+    createExams: true,
+  });
+  const student = await createUserWithRole('student', 'student');
+
+  const classId = `class-archive-${SUFFIX}`;
+  const createdClass = await apiRequest('POST', '/admin/classes', admin.idToken, {
+    class_id: classId,
+    batch_name: 'Archive Batch',
+    teacher_id: teacher.uid,
+    student_ids: [student.uid],
+  });
+  assert.equal(createdClass.status, 200);
+
+  const meetingRes = await apiRequest('POST', '/teacher/meetings', teacher.idToken, {
+    class_id: classId,
+    title: 'Scheduled class',
+    scheduled_time: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  });
+  assert.equal(meetingRes.status, 200);
+  const meeting = await meetingRes.json();
+
+  const examRes = await apiRequest('POST', '/teacher/exams', teacher.idToken, {
+    class_id: classId,
+    title: 'Archive Exam',
+    duration_minutes: 30,
+    questions: [
+      {
+        id: 'q1',
+        question_text: 'Q1',
+        options: ['a', 'b', 'c'],
+        correct_option_index: 2,
+        marks: 5,
+      },
+    ],
+  });
+  assert.equal(examRes.status, 200);
+  const exam = await examRes.json();
+  const publishRes = await apiRequest(
+    'POST',
+    `/teacher/exams/${exam.exam_id}/publish`,
+    teacher.idToken,
+    {}
+  );
+  assert.equal(publishRes.status, 200);
+
+  const archiveRes = await apiRequest(
+    'POST',
+    `/admin/classes/${classId}/archive`,
+    admin.idToken,
+    {}
+  );
+  assert.equal(archiveRes.status, 200);
+  const archiveBody = await archiveRes.json();
+  assert.equal(archiveBody.class_id, classId);
+  assert.equal(archiveBody.archived, true);
+  assert.equal(archiveBody.claimed, true);
+  assert.equal(archiveBody.meetings_cancelled, 1);
+  assert.equal(archiveBody.exams_closed, 1);
+
+  // The class document survives with the additive marker; ownership stays.
+  const classSnap = await getFirestore().collection('classes').doc(classId).get();
+  assert.equal(classSnap.exists, true, 'archive never deletes the class document');
+  assert.ok(classSnap.data().archived_at !== undefined, 'archived_at marker stored');
+  assert.equal(classSnap.data().teacher_id, teacher.uid);
+  assert.deepEqual(classSnap.data().student_ids, [student.uid]);
+
+  const meetingSnap = await getFirestore().collection('meetings').doc(meeting.meeting_id).get();
+  assert.equal(meetingSnap.data().status, 'cancelled');
+  assert.ok(meetingSnap.data().cancelled_at !== undefined);
+  const examSnap = await getFirestore().collection('exams').doc(exam.exam_id).get();
+  assert.equal(examSnap.data().status, 'closed');
+  assert.ok(examSnap.data().closed_at !== undefined);
+
+  const auditSnap = await getFirestore()
+    .collection('audit_logs')
+    .where('action', '==', 'class.archive')
+    .where('target_id', '==', classId)
+    .get();
+  assert.equal(auditSnap.docs.length, 1, 'exactly one class.archive claim entry');
+  assert.deepEqual(auditSnap.docs[0].data().summary, { class_id: classId });
+});
