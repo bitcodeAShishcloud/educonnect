@@ -57,8 +57,23 @@ class ForegroundToastBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = message.notification?.title;
-    final body = message.notification?.body ?? '';
+    // Announcement pushes are data-only and opaque (A-10-01): when no
+    // notification payload is present, a data kind of 'announcement' maps to
+    // fixed generic copy keyed by the kind only — operator text never crosses
+    // into the payload, so nothing from data is rendered as text.
+    final notification = message.notification;
+    final String? title;
+    final String body;
+    if (notification != null) {
+      title = notification.title;
+      body = notification.body ?? '';
+    } else if (message.data['kind'] == 'announcement') {
+      title = 'Announcement';
+      body = 'An announcement was sent to you by an administrator.';
+    } else {
+      title = null;
+      body = '';
+    }
     return Semantics(
       button: onOpenDetail != null,
       label: title == null ? 'Notification: $body' : 'Notification: $title. $body',

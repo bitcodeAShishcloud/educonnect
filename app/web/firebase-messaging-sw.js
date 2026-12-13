@@ -25,6 +25,19 @@ const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
   if (!payload) return;
+  // Announcement pushes are data-only and opaque (10-03, A-10-01): show fixed
+  // generic copy keyed by the kind only. Operator text never crosses into the
+  // payload, and no payload.data field is ever read as display text.
+  const kind = payload.data && payload.data.kind;
+  if (kind === 'announcement') {
+    return self.registration.showNotification('EduConnect announcement', {
+      body: 'An announcement was sent to you by an administrator.',
+      icon: 'icons/192.png',
+      badge: 'icons/maskable.png',
+      data: payload.data || {},
+      tag: 'educonnect-announcement',
+    });
+  }
   const notification = payload.notification || {};
   const body = notification.body || '';
   if (!body) return; // data-only messages have no background notification

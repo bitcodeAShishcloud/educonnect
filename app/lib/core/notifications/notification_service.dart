@@ -59,6 +59,13 @@ class NotificationService {
     await _local?.start(uid);
   }
 
+  /// Role gate for the desktop global-announcements listener (10-03,
+  /// A-10-05): enabled only for student/teacher roles so an admin desktop
+  /// never receives the everyone surface. No-op off desktop.
+  void setAnnouncementsEnabled(bool enabled) {
+    _local?.setAnnouncementsEnabled(enabled);
+  }
+
   /// Remove the exact presenting token for [uid] on mobile/Web; never clear the
   /// whole array. On desktop, stop the listener and drop dedupe state so a
   /// signed-out or switched account cannot keep receiving events.

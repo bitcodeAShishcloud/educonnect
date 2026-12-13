@@ -37,6 +37,7 @@ const Set<String> knownDesktopEventKinds = <String>{
   'exam-published',
   'teacher-reassigned',
   'class-archived',
+  'announcement',
 };
 
 /// Plain-text copy for every known desktop kind, derived only from the kind and
@@ -92,6 +93,14 @@ const Set<String> knownDesktopEventKinds = <String>{
         title: 'Class archived',
         body: 'A class you belong to was archived. Existing results stay readable.',
       );
+    case 'announcement':
+      // Fixed generic copy by construction: the announcement body lives only
+      // on the announcements document and never crosses into an event or a
+      // push payload (A-10-01), so this branch reads no payload field.
+      return (
+        title: 'Announcement',
+        body: 'An announcement was sent to you by an administrator.',
+      );
     default:
       return (title: '', body: '');
   }
@@ -101,6 +110,7 @@ const Set<String> knownDesktopEventKinds = <String>{
 // can never produce two notifications.
 const int _eventWindow = 25;
 const int _maxSeenEvents = 100;
+const int _maxSeenAnnouncements = 100;
 
 const AndroidInitializationSettings _androidInit = AndroidInitializationSettings(
   '@mipmap/ic_launcher',
@@ -139,6 +149,20 @@ class LocalPlatform {
   final Set<String> _seenEventIds = <String>{};
   bool _initialized = false;
 
+  // Global announcements listener (10-03, A-10-10): the everyone audience has
+  // no notification_events fan-out, so desktop receives it by listening to the
+  // global announcements documents themselves. Role-gated through
+  // [setAnnouncementsEnabled] (students/teachers only; an admin desktop never
+  // opens it, A-10-05) and seeded silently on its first snapshot so sign-in
+  // never replays the window. Its seen set is deliberately separate from
+  // [_seenEventIds]: an announcement id can never be suppressed by an event id
+  // with the same value.
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _announcementsSubscription;
+  final Set<String> _seenAnnouncementIds = <String>{};
+  bool _announcementsEnabled = false;
+  bool _announcementsSeeded = false;
+
   // WR-07: the uid this instance is actually listening for, plus the
   // in-flight start future. `start()` is reachable from two facade entry
   // points (register + startDesktopListener) that can both fire within one
@@ -152,6 +176,9 @@ class LocalPlatform {
 
   /// Whether a listener is currently subscribed (observability/testing).
   bool get isListening => _subscription != null;
+
+  /// Whether the global announcements listener is subscribed.
+  bool get isAnnouncementsListening => _announcementsSubscription != null;
 
   /// The uid currently being listened for, if any (observability/testing).
   String? get activeUid => _activeUid;
@@ -213,6 +240,90 @@ class LocalPlatform {
             );
           },
         );
+
+    // The announcements listener opens only when the role gate enabled it
+    // (student/teacher); an admin desktop never subscribes (A-10-05).
+    if (_announcementsEnabled) _subscribeAnnouncements();
+  }
+
+  /// Role gate for the global announcements listener (10-03, A-10-05).
+  ///
+  /// Enabling while a uid is active subscribes immediately (its first
+  /// snapshot silent-seeds); enabling before [start] takes effect on the next
+  /// start. Disabling cancels the subscription and clears the seen set, so a
+  /// later enable silent-seeds again instead of replaying.
+  void setAnnouncementsEnabled(bool enabled) {
+    if (!enabled) {
+      _announcementsEnabled = false;
+      final subscription = _announcementsSubscription;
+      _announcementsSubscription = null;
+      if (subscription != null) unawaited(subscription.cancel());
+      _seenAnnouncementIds.clear();
+      _announcementsSeeded = false;
+      return;
+    }
+    _announcementsEnabled = true;
+    _subscribeAnnouncements();
+  }
+
+  void _subscribeAnnouncements() {
+    if (_announcementsSubscription != null || _activeUid == null) return;
+    // The query carries the audience constraint that proves the read rule
+    // (rules are not filters, Pattern 5) and is backed by the
+    // announcements(audience ASC, created_at DESC) composite index.
+    _announcementsSubscription = _db
+        .collection('announcements')
+        .where('audience', isEqualTo: 'all')
+        .orderBy('created_at', descending: true)
+        .limit(_eventWindow)
+        .snapshots()
+        .listen(
+          _onAnnouncementSnapshot,
+          onError: (Object error, StackTrace stackTrace) {
+            // A failed announcements listener must be observable but never
+            // take the notification_events listener down with it.
+            developer.log(
+              'announcements listener failed',
+              name: 'educonnect.desktop',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          },
+        );
+  }
+
+  void _onAnnouncementSnapshot(
+      QuerySnapshot<Map<String, dynamic>> snapshot) {
+    // First snapshot after (re)subscribing is a silent seed: record every id
+    // without presenting, so sign-in never replays old announcements
+    // (A-10-10). Later snapshots present each unseen id exactly once.
+    final bool isSeed = !_announcementsSeeded;
+    _announcementsSeeded = true;
+    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in snapshot.docs) {
+      if (!_seenAnnouncementIds.add(doc.id)) continue;
+      if (_seenAnnouncementIds.length > _maxSeenAnnouncements) {
+        _seenAnnouncementIds.remove(_seenAnnouncementIds.first);
+      }
+      if (isSeed) continue;
+      // Fixed generic copy only: the announcement body on the document is
+      // never rendered into the desktop notice (A-10-01).
+      final ({String title, String body}) copy =
+          desktopEventCopyFor('announcement', doc.data());
+      unawaited(
+        _notifications.show(
+          id: doc.id.hashCode & 0x7fffffff,
+          title: copy.title,
+          body: copy.body,
+          notificationDetails: const NotificationDetails(
+            android: _androidDetails,
+            iOS: _darwinDetails,
+            macOS: _darwinDetails,
+            linux: _linuxDetails,
+            windows: _windowsDetails,
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _ensureInitialized() async {
@@ -266,8 +377,12 @@ class LocalPlatform {
     _listenGeneration += 1;
     await _subscription?.cancel();
     _subscription = null;
+    await _announcementsSubscription?.cancel();
+    _announcementsSubscription = null;
     _activeUid = null;
     _seenEventIds.clear();
+    _seenAnnouncementIds.clear();
+    _announcementsSeeded = false;
   }
 
   Future<void> dispose() => stop();
