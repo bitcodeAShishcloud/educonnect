@@ -453,6 +453,38 @@ test('firestore.indexes.json declares class_id+status composites for meetings an
     );
   assert.ok(findComposite('meetings'), 'meetings(class_id ASC, status ASC) must exist');
   assert.ok(findComposite('exams'), 'exams(class_id ASC, status ASC) must exist');
+
+  // CR-01: the reassign drain filters class_id + teacher_id + status in ONE
+  // query. Firestore's index merging covers equality filters only, never the
+  // `in` on status, so this exact three-field composite must be declared.
+  const reassignDrainIndex = indexes.find(
+    (index) =>
+      index.collectionGroup === 'exams' &&
+      index.queryScope === 'COLLECTION' &&
+      Array.isArray(index.fields) &&
+      index.fields.length === 3 &&
+      index.fields[0].fieldPath === 'class_id' &&
+      index.fields[0].order === 'ASCENDING' &&
+      index.fields[1].fieldPath === 'teacher_id' &&
+      index.fields[1].order === 'ASCENDING' &&
+      index.fields[2].fieldPath === 'status' &&
+      index.fields[2].order === 'ASCENDING'
+  );
+  assert.ok(
+    reassignDrainIndex,
+    'exams(class_id ASC, teacher_id ASC, status ASC) must exist for the reassign drain'
+  );
+
+  // Tie the declaration to the real query source so a changed query cannot
+  // leave a stale index claiming coverage it no longer provides.
+  const classSource = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'services', 'classService.js'),
+    'utf8'
+  );
+  assert.match(
+    classSource,
+    /\.where\('class_id',\s*'==',\s*classId\)\s*\.where\('teacher_id',\s*'==',\s*oldTeacherId\)\s*\.where\('status',\s*'in',\s*\['draft',\s*'published'\]\)/
+  );
 });
 
 // --- Task 2: archived-class 409 guards on every write path -------------------
