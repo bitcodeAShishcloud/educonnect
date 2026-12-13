@@ -35,17 +35,55 @@ const String kStudentHomeErrorCopy =
 const String kJoinClassLabel = 'Join Class';
 const String kStartExamLabel = 'Start Exam';
 
+/// Read-only reason line for an archived class (09-UI-SPEC, verbatim). The
+/// same copy is rendered by every member-facing surface.
+const String kArchivedClassReason =
+    'This class is archived and read-only. Its meetings are cancelled and its '
+    'exams are closed; existing submissions and results stay readable.';
+
 /// Whitelisted class row. No student_uid list, answer key or authority field.
 class StudentClassInfo {
   const StudentClassInfo({
     required this.id,
     required this.name,
     required this.teacherName,
+    this.archivedAt,
   });
 
   final String id;
   final String name;
   final String teacherName;
+  final DateTime? archivedAt;
+
+  bool get isArchived => archivedAt != null;
+
+  /// Defensive parse of the additive archive marker: absent or null means the
+  /// class is active; any other value marks it archived (Firestore documents
+  /// carry a Timestamp, JSON/tests a string or number).
+  factory StudentClassInfo.fromMap(Map<String, dynamic> data) {
+    final rawArchived = data['archived_at'];
+    DateTime? parsed;
+    if (rawArchived is Timestamp) {
+      parsed = rawArchived.toDate();
+    } else if (rawArchived is String) {
+      parsed = DateTime.tryParse(rawArchived);
+    } else if (rawArchived is num) {
+      parsed = DateTime.fromMillisecondsSinceEpoch(rawArchived.toInt());
+    } else if (rawArchived is Map) {
+      final seconds = rawArchived['seconds'] ?? rawArchived['_seconds'];
+      if (seconds is num) {
+        parsed = DateTime.fromMillisecondsSinceEpoch(seconds.toInt() * 1000);
+      }
+    }
+    return StudentClassInfo(
+      id: (data['class_id'] ?? '').toString(),
+      name: (data['batch_name'] ?? '').toString(),
+      teacherName: (data['teacher_id'] ?? '').toString(),
+      archivedAt: rawArchived == null
+          ? null
+          : (parsed ?? DateTime.fromMillisecondsSinceEpoch(0)),
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
@@ -142,14 +180,9 @@ class FirestoreStudentHomeSource implements StudentHomeSource {
         .collection('classes')
         .where('student_ids', arrayContains: uid)
         .get();
-    final rows = snap.docs.map((doc) {
-      final data = doc.data();
-      return StudentClassInfo(
-        id: (data['class_id'] ?? doc.id).toString(),
-        name: (data['batch_name'] ?? '').toString(),
-        teacherName: (data['teacher_id'] ?? '').toString(),
-      );
-    }).toList()
+    final rows = snap.docs
+        .map((doc) => StudentClassInfo.fromMap(doc.data()))
+        .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return rows;
   }
@@ -285,6 +318,18 @@ class StudentHomeScreen extends ConsumerWidget {
             subtitle: item.teacherName.isEmpty
                 ? null
                 : 'Teacher: ${item.teacherName}',
+            reason: item.isArchived ? kArchivedClassReason : null,
+            trailing: item.isArchived
+                ? Chip(
+                    key: Key('class-status-${item.id}'),
+                    avatar: const Icon(Icons.archive_outlined, size: 18),
+                    label: Text(
+                      'Archived',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    backgroundColor: const Color(0xFFE8F0FE),
+                  )
+                : null,
           ),
         ),
         _HomeSection<List<StudentMeetingInfo>>(
@@ -422,11 +467,14 @@ class _SectionError extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.subtitle, this.trailing});
+  const _Row({required this.title, this.subtitle, this.trailing, this.reason});
 
   final String title;
   final String? subtitle;
   final Widget? trailing;
+
+  /// Full-width read-only explanation rendered under the row (archived class).
+  final String? reason;
 
   @override
   Widget build(BuildContext context) {
@@ -450,6 +498,12 @@ class _Row extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              if (reason != null)
+                Text(
+                  reason!,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w400),
                 ),
             ],
           ),

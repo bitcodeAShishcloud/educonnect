@@ -35,6 +35,8 @@ const Set<String> knownDesktopEventKinds = <String>{
   'meeting-status',
   'meeting-cancelled',
   'exam-published',
+  'teacher-reassigned',
+  'class-archived',
 };
 
 /// Plain-text copy for every known desktop kind, derived only from the kind and
@@ -77,6 +79,19 @@ const Set<String> knownDesktopEventKinds = <String>{
               ? 'An exam is ready (ID: $examId). Open EduConnect to view it.'
               : 'An exam is ready. Open EduConnect to view it.';
       return (title: 'New exam published', body: body);
+    case 'teacher-reassigned':
+      // Secret-free by construction: never reads joinUrl or a room field.
+      return (
+        title: 'Class teacher changed',
+        body: 'Your teacher assignment for a class has changed. '
+            'Open EduConnect for details.',
+      );
+    case 'class-archived':
+      // Secret-free by construction: never reads joinUrl or a room field.
+      return (
+        title: 'Class archived',
+        body: 'A class you belong to was archived. Existing results stay readable.',
+      );
     default:
       return (title: '', body: '');
   }

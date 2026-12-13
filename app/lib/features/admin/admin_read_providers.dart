@@ -96,6 +96,10 @@ class AuditActionCodes {
   static const String classCreate = 'class.create';
   static const String classUpdate = 'class.update';
   static const String classDelete = 'class.delete';
+  static const String classReassign = 'class.reassign';
+  static const String classCascade = 'class.cascade';
+  static const String classStudents = 'class.students';
+  static const String classArchive = 'class.archive';
   static const String productAssign = 'product.assign';
   static const String meetingCreate = 'meeting.create';
   static const String meetingStatus = 'meeting.status';
@@ -115,6 +119,10 @@ class AuditActionCodes {
     classCreate,
     classUpdate,
     classDelete,
+    classReassign,
+    classCascade,
+    classStudents,
+    classArchive,
     productAssign,
     meetingCreate,
     meetingStatus,
