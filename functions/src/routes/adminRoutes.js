@@ -52,6 +52,7 @@ const {
   closeExam,
   unpublishExam,
 } = require('../services/examService');
+const { sendAnnouncement } = require('../services/announcementService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable. Teacher changes go exclusively through
@@ -537,6 +538,19 @@ function createAdminRouter() {
       }
 
       res.status(200).json({ uid, product, assigned_products: assignedProducts });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // POST /api/admin/announcements — the admin broadcast send (Phase 10,
+  // ANNC-01/03). The audience, recipient list and count are resolved on the
+  // server inside the audited transaction; the body only names a target and
+  // carries the text. Delivery happens after commit and never fails the send.
+  router.post('/announcements', async (req, res, next) => {
+    try {
+      const result = await sendAnnouncement(callerOf(req), req.body ?? {});
+      res.status(200).json(result);
     } catch (err) {
       next(err);
     }

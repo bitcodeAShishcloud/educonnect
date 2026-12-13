@@ -76,6 +76,7 @@ const EVENT_FIELD_WHITELIST = Object.freeze([
   'meetingId',
   'examId',
   'joinUrl',
+  'announcementId',
 ]);
 
 // The complete set of desktop event kinds (D-07, A-24, T-04-10). A payload
@@ -96,6 +97,9 @@ const EVENT_KIND_WHITELIST = Object.freeze([
   // An archived class is read-only: the payload names only kind/classId, no
   // membership, batch or result data (09-02).
   'class-archived',
+  // An announcement push is opaque: kind/announcementId/classId only, never
+  // the operator text (10-01, A-10-01).
+  'announcement',
 ]);
 
 // WR-04: secret-freedom is enforced per kind at this service boundary, not
@@ -113,6 +117,7 @@ const EVENT_FIELDS_BY_KIND = Object.freeze({
   'exam-published': Object.freeze(['kind', 'classId', 'examId']),
   'teacher-reassigned': Object.freeze(['kind', 'classId']),
   'class-archived': Object.freeze(['kind', 'classId']),
+  'announcement': Object.freeze(['kind', 'announcementId', 'classId']),
 });
 
 // The same per-kind discipline for the FCM data payload in notify(). The
@@ -140,6 +145,7 @@ const FCM_FIELDS_BY_KIND = Object.freeze({
   'exam-published': Object.freeze(['kind', 'classId', 'examId']),
   'teacher-reassigned': Object.freeze(['kind', 'classId']),
   'class-archived': Object.freeze(['kind', 'classId']),
+  'announcement': Object.freeze(['kind', 'announcementId', 'classId']),
 });
 
 // Build a NEW payload carrying only `allowedFields` present on `payload`.

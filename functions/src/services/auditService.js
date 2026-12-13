@@ -96,6 +96,9 @@ const SUMMARY_KEYS = Object.freeze({
   [AUDIT_ACTIONS.EXAM_PUBLISH]: Object.freeze(['status']),
   [AUDIT_ACTIONS.EXAM_CLOSE]: Object.freeze(['status']),
   [AUDIT_ACTIONS.EXAM_UNPUBLISH]: Object.freeze(['status']),
+  // Audience and the server-resolved count only: the operator text never
+  // reaches the long-lived admin-readable audit log (T-10-03, A-10-01).
+  [AUDIT_ACTIONS.ANNOUNCEMENT_SEND]: Object.freeze(['audience', 'recipient_count']),
 });
 
 function auditError(code, message) {

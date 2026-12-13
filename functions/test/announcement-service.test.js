@@ -125,6 +125,7 @@ function fakeFirestore(seed = {}) {
     const docId = id === undefined ? `${name}-auto-${++autoId}` : id;
     return {
       _isRef: true,
+      id: docId,
       _name: name,
       _id: docId,
       async get() {
