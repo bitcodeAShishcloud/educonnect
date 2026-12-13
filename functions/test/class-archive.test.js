@@ -454,3 +454,127 @@ test('firestore.indexes.json declares class_id+status composites for meetings an
   assert.ok(findComposite('meetings'), 'meetings(class_id ASC, status ASC) must exist');
   assert.ok(findComposite('exams'), 'exams(class_id ASC, status ASC) must exist');
 });
+
+// --- Task 2: archived-class 409 guards on every write path -------------------
+
+function expectApiError(code, status) {
+  return (err) => {
+    assert.equal(err.code, code);
+    assert.equal(err.status, status);
+    return true;
+  };
+}
+
+const meetingService = require('../src/services/meetingService');
+const examService = require('../src/services/examService');
+
+function archivedStore(extra = {}) {
+  const store = seedStore(extra);
+  store.classes.c1.archived_at = Timestamp.now();
+  return store;
+}
+
+async function withArchivedServices(fake, notifyCalls, fn) {
+  __setFirestoreProvider(() => fake);
+  meetingService.__setFirestoreProvider(() => fake);
+  examService.__setFirestoreProvider(() => fake);
+  const notify = async (classId, payload) => {
+    notifyCalls.push({ fn: 'notify', classId, payload: { ...payload } });
+  };
+  meetingService.__setNotifierProvider(notify);
+  examService.__setNotifierProvider(notify);
+  try {
+    await fn();
+  } finally {
+    __resetFirestoreProvider();
+    meetingService.__resetProviders();
+    examService.__resetProviders();
+  }
+}
+
+test('createMeeting refuses an archived class with 409 CLASS_ARCHIVED for the owning teacher and an admin on-behalf, writing nothing', async () => {
+  const fake = fakeFirestore(archivedStore());
+  const notifyCalls = [];
+  await withArchivedServices(fake, notifyCalls, async () => {
+    const contexts = [
+      { actorUid: 't1', teacherUid: 't1', actorRole: 'teacher' },
+      {
+        actorUid: 'admin-1',
+        teacherUid: 't1',
+        actorRole: 'admin',
+        actorEmail: 'admin@example.test',
+        override: true,
+      },
+    ];
+    for (const ctx of contexts) {
+      await assert.rejects(
+        () =>
+          meetingService.createMeeting(ctx, {
+            class_id: 'c1',
+            title: 'Nope',
+            scheduled_time: Date.now() + 60_000,
+          }),
+        expectApiError('CLASS_ARCHIVED', 409)
+      );
+    }
+    assert.equal(Object.keys(fake.store.meetings).length, 0);
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('createExam refuses an archived class with 409 CLASS_ARCHIVED and writes nothing', async () => {
+  const fake = fakeFirestore(archivedStore());
+  const notifyCalls = [];
+  await withArchivedServices(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () =>
+        examService.createExam(
+          { actorUid: 't1', teacherUid: 't1', actorRole: 'teacher' },
+          {
+            class_id: 'c1',
+            title: 'Blocked',
+            duration_minutes: 30,
+            questions: [
+              {
+                id: 'q1',
+                question_text: 'Q1',
+                options: ['a', 'b'],
+                correct_option_index: 0,
+                marks: 1,
+              },
+            ],
+          }
+        ),
+      expectApiError('CLASS_ARCHIVED', 409)
+    );
+    assert.equal(Object.keys(fake.store.exams).length, 0);
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});
+
+test('publishExam refuses a draft in an archived class but keeps the already-published no-op', async () => {
+  const fake = fakeFirestore(
+    archivedStore({
+      exams: {
+        draft1: { exam_id: 'draft1', class_id: 'c1', teacher_id: 't1', status: 'draft' },
+        live1: { exam_id: 'live1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+      },
+    })
+  );
+  const notifyCalls = [];
+  await withArchivedServices(fake, notifyCalls, async () => {
+    const ctx = { actorUid: 't1', teacherUid: 't1', actorRole: 'teacher' };
+    await assert.rejects(
+      () => examService.publishExam('draft1', undefined, ctx),
+      expectApiError('CLASS_ARCHIVED', 409)
+    );
+    assert.equal(fake.store.exams.draft1.status, 'draft');
+
+    const noop = await examService.publishExam('live1', undefined, ctx);
+    assert.deepEqual(noop, { exam_id: 'live1', status: 'published' });
+    assert.equal(Object.keys(fake.store.audit_logs).length, 0);
+    assert.equal(notifyCalls.length, 0);
+  });
+});

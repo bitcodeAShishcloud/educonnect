@@ -388,3 +388,227 @@ test('archive: POST archive claims the class, cancels its scheduled meeting, clo
   assert.equal(auditSnap.docs.length, 1, 'exactly one class.archive claim entry');
   assert.deepEqual(auditSnap.docs[0].data().summary, { class_id: classId });
 });
+
+// --- 09-02 Task 2: archived-class guards --------------------------------------
+
+test('archived class: mutations refused 409 CLASS_ARCHIVED, repeat archive 200, member reads and attempt finishes keep working', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const teacher = await createUserWithRole('teacher', 'teacher', {
+    scheduleClasses: true,
+    createExams: true,
+  });
+  const otherTeacher = await createUserWithRole('teacher', 'teacher', {
+    scheduleClasses: true,
+    createExams: true,
+  });
+  const student = await createUserWithRole('student', 'student');
+  const extraStudent = await createUserWithRole('student', 'student');
+
+  const classId = `class-guard-${SUFFIX}`;
+  const createdClass = await apiRequest('POST', '/admin/classes', admin.idToken, {
+    class_id: classId,
+    batch_name: 'Guard Batch',
+    teacher_id: teacher.uid,
+    student_ids: [student.uid],
+  });
+  assert.equal(createdClass.status, 200);
+
+  // A scheduled meeting and a draft exam the cascade must not close.
+  const meetingRes = await apiRequest('POST', '/teacher/meetings', teacher.idToken, {
+    class_id: classId,
+    title: 'Guard class',
+    scheduled_time: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  });
+  assert.equal(meetingRes.status, 200);
+  const meeting = await meetingRes.json();
+
+  const draftRes = await apiRequest('POST', '/teacher/exams', teacher.idToken, {
+    class_id: classId,
+    title: 'Remaining Draft',
+    duration_minutes: 30,
+    questions: [
+      {
+        id: 'q1',
+        question_text: 'Q1',
+        options: ['a', 'b', 'c'],
+        correct_option_index: 1,
+        marks: 2,
+      },
+    ],
+  });
+  assert.equal(draftRes.status, 200);
+  const remainingDraft = await draftRes.json();
+
+  // A published exam in window: the student records an attempt before archive.
+  const liveRes = await apiRequest('POST', '/teacher/exams', teacher.idToken, {
+    class_id: classId,
+    title: 'Live Exam',
+    duration_minutes: 30,
+    start_time: new Date(Date.now() - 60 * 1000).toISOString(),
+    questions: [
+      {
+        id: 'q1',
+        question_text: 'Q1',
+        options: ['a', 'b', 'c'],
+        correct_option_index: 2,
+        marks: 5,
+      },
+    ],
+  });
+  assert.equal(liveRes.status, 200);
+  const liveExam = await liveRes.json();
+  const publishLive = await apiRequest(
+    'POST',
+    `/teacher/exams/${liveExam.exam_id}/publish`,
+    teacher.idToken,
+    {}
+  );
+  assert.equal(publishLive.status, 200);
+
+  const fetchRes = await apiRequest('GET', `/student/exams/${liveExam.exam_id}`, student.idToken);
+  assert.equal(fetchRes.status, 200, 'student starts the attempt before the archive');
+  const attemptSnap = await getFirestore()
+    .collection('exam_attempts')
+    .doc(`${liveExam.exam_id}_${student.uid}`)
+    .get();
+  assert.equal(attemptSnap.exists, true);
+
+  const archiveRes = await apiRequest(
+    'POST',
+    `/admin/classes/${classId}/archive`,
+    admin.idToken,
+    {}
+  );
+  assert.equal(archiveRes.status, 200);
+  assert.equal((await archiveRes.json()).claimed, true);
+
+  const counts = async () => {
+    const db = getFirestore();
+    const [meetings, exams, archiveAudit] = await Promise.all([
+      db.collection('meetings').where('class_id', '==', classId).get(),
+      db.collection('exams').where('class_id', '==', classId).get(),
+      db
+        .collection('audit_logs')
+        .where('action', '==', 'class.archive')
+        .where('target_id', '==', classId)
+        .get(),
+    ]);
+    return {
+      meetings: meetings.docs.length,
+      exams: exams.docs.length,
+      archiveAudit: archiveAudit.docs.length,
+    };
+  };
+  const before = await counts();
+  assert.deepEqual(before, { meetings: 1, exams: 2, archiveAudit: 1 });
+
+  const assert409 = async (res, label) => {
+    assert.equal(res.status, 409, label);
+    assert.equal((await res.json()).error.code, 'CLASS_ARCHIVED', label);
+  };
+
+  await assert409(
+    await apiRequest('POST', '/teacher/meetings', teacher.idToken, {
+      class_id: classId,
+      title: 'Blocked',
+      scheduled_time: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    }),
+    'teacher create-meeting refused'
+  );
+
+  await assert409(
+    await apiRequest('POST', '/admin/on-behalf/meetings', admin.idToken, {
+      teacher_id: teacher.uid,
+      class_id: classId,
+      title: 'Blocked',
+      scheduled_time: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    }),
+    'admin on-behalf create-meeting refused'
+  );
+
+  await assert409(
+    await apiRequest('POST', '/teacher/exams', teacher.idToken, {
+      class_id: classId,
+      title: 'Blocked',
+      duration_minutes: 10,
+      questions: [
+        {
+          id: 'q1',
+          question_text: 'Q',
+          options: ['a', 'b'],
+          correct_option_index: 0,
+          marks: 1,
+        },
+      ],
+    }),
+    'create-exam refused'
+  );
+
+  await assert409(
+    await apiRequest(
+      'POST',
+      `/teacher/exams/${remainingDraft.exam_id}/publish`,
+      teacher.idToken,
+      {}
+    ),
+    'publish of the remaining draft refused'
+  );
+  const remainingDraftSnap = await getFirestore()
+    .collection('exams')
+    .doc(remainingDraft.exam_id)
+    .get();
+  assert.equal(remainingDraftSnap.data().status, 'draft', 'the draft never becomes visible');
+
+  await assert409(
+    await apiRequest('PATCH', `/admin/classes/${classId}`, admin.idToken, {
+      add_student_ids: [extraStudent.uid],
+    }),
+    'membership edit refused'
+  );
+  await assert409(
+    await apiRequest('POST', `/admin/classes/${classId}/reassign`, admin.idToken, {
+      teacher_id: otherTeacher.uid,
+    }),
+    'reassign refused'
+  );
+
+  const after = await counts();
+  assert.deepEqual(after, before, 'refused writes change no document and add no audit row');
+
+  const repeat = await apiRequest(
+    'POST',
+    `/admin/classes/${classId}/archive`,
+    admin.idToken,
+    {}
+  );
+  assert.equal(repeat.status, 200, 'repeat archive is never 409');
+  assert.equal((await repeat.json()).claimed, false);
+  assert.equal((await counts()).archiveAudit, 1);
+
+  // Member read path is untouched: the student still lists the archived
+  // class's meetings (membership survived the archive).
+  const studentMeetings = await apiRequest('GET', '/student/meetings', student.idToken);
+  assert.equal(studentMeetings.status, 200);
+  const meetingsBody = await studentMeetings.json();
+  assert.ok(
+    meetingsBody.some((row) => row.meeting_id === meeting.meeting_id),
+    'member still reads the archived class meetings'
+  );
+
+  // A cancelled meeting keeps its existing join refusal.
+  const joinRes = await apiRequest(
+    'GET',
+    `/meetings/${meeting.meeting_id}/join`,
+    teacher.idToken
+  );
+  assert.equal(joinRes.status, 409);
+  assert.equal((await joinRes.json()).error.code, 'MEETING_CANCELLED');
+
+  // The attempt holder still finishes: the closed exam does not block submit.
+  const submitRes = await apiRequest('POST', '/exams/submit', student.idToken, {
+    examId: liveExam.exam_id,
+    answers: { q1: 2 },
+  });
+  assert.equal(submitRes.status, 200, 'live attempt submits after the cascade closed the exam');
+  assert.equal((await submitRes.json()).marks_obtained, 5);
+});
