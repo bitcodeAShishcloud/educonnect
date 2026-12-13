@@ -107,6 +107,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // announcements: server-written (Admin SDK only), recipient-readable by
+    // design — the body is readable only by a signed-in global recipient or a
+    // named recipient. Rules are not filters, so the desktop listener query
+    // must carry the audience == 'all' constraint that proves the rule.
+    // Every client write is denied; no per-method grant reopens a write path.
+    match /announcements/{announcementId} {
+      allow read: if signedIn() && (resource.data.audience == 'all' || request.auth.uid in resource.data.recipient_uids);
+      allow write: if false;
+    }
+
+    // rate_limits: the fixed-window announcement counter is server-only. The
+    // Admin SDK reads and writes it inside the send transaction, keyed by the
+    // caller uid; no client read or write may touch it.
+    match /rate_limits/{limitId} {
+      allow read, write: if false;
+    }
+
     // audit_logs: append-only, server-written (AUDT-03). Admins read entries
     // only through the admin API projection; no client reads or writes them.
     match /audit_logs/{eventId} {
