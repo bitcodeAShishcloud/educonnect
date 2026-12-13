@@ -1,6 +1,9 @@
-// 04-03 Task 2 (TDD RED): class CRUD, membership assignment and the Unassigned
-// chip. Product assignment/push belongs to Plan 04 and is intentionally absent.
-// No Firebase, network or credentials — a recording http.Client is injected.
+// 04-03 Task 2 (TDD RED), reworked for Phase 9 (09-03 Task 1): the Classes
+// screen anatomy from 09-UI-SPEC. The superseded row controls (inline teacher
+// dropdown, comma-separated student field, combined Assign, red delete icon)
+// are gone; each override is a dialog with verbatim copy and a server-confirmed
+// reload. No Firebase, network or credentials — a recording http.Client is
+// injected and serves both admin/classes and admin/users.
 import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
@@ -25,10 +28,15 @@ class _Recorded {
 }
 
 class _StubClient extends http.BaseClient {
-  _StubClient({this.listBody = '[]', this.listStatus = 200});
+  _StubClient({
+    this.listBody = '[]',
+    this.listStatus = 200,
+    this.usersBody = '[]',
+  });
 
   final String listBody;
   final int listStatus;
+  final String usersBody;
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -36,16 +44,28 @@ class _StubClient extends http.BaseClient {
     final body = request is http.Request ? request.body : null;
     requests.add(_Recorded(request.method, request.url.path, body));
 
-    final isList =
-        request.method == 'GET' && request.url.path.endsWith('/admin/classes');
-    final status = isList ? listStatus : 200;
-    final payload = isList ? listBody : '{}';
+    final path = request.url.path;
+    var status = 200;
+    var payload = '{}';
+    if (request.method == 'GET' && path.endsWith('/admin/classes')) {
+      status = listStatus;
+      payload = listBody;
+    } else if (request.method == 'GET' && path.endsWith('/admin/users')) {
+      payload = usersBody;
+    }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
       status,
       request: request,
     );
   }
+}
+
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 Future<_StubClient> pumpClasses(
@@ -75,10 +95,35 @@ Future<_StubClient> pumpClasses(
 }
 
 void main() {
+  final usersBody = jsonEncode(<dynamic>[
+    <String, dynamic>{
+      'uid': 't1',
+      'email': 'teacher1@example.test',
+      'role': 'teacher',
+    },
+    <String, dynamic>{
+      'uid': 't2',
+      'email': 'teacher2@example.test',
+      'role': 'teacher',
+    },
+    <String, dynamic>{
+      'uid': 's1',
+      'email': 'student1@example.test',
+      'role': 'student',
+    },
+    <String, dynamic>{
+      'uid': 's2',
+      'email': 'student2@example.test',
+      'role': 'student',
+    },
+  ]);
   final assignedClass =
       '[{"class_id":"c1","batch_name":"Batch A","teacher_id":"t1","student_ids":["s1"]}]';
   final unassignedClass =
       '[{"class_id":"c2","batch_name":"Batch B","teacher_id":"","student_ids":[]}]';
+  final mixedClasses =
+      '[{"class_id":"c1","batch_name":"Batch A","teacher_id":"t1","student_ids":["s1"]},'
+      '{"class_id":"c3","batch_name":"Batch C","teacher_id":"t1","student_ids":["s1"],"archived_at":"2026-12-12T10:00:00.000Z"}]';
 
   testWidgets('empty class list renders the Admin-classes empty copy and Create Class',
       (tester) async {
@@ -109,6 +154,8 @@ void main() {
 
     expect(find.text(kUnassignedLabel), findsWidgets);
     expect(find.text('Batch B'), findsOneWidget);
+    // A teacherless class keeps reassignment available.
+    expect(find.byKey(const Key('class-reassign-c2')), findsOneWidget);
   });
 
   testWidgets('create posts the locked class schema and refuses an empty class id',
@@ -142,50 +189,157 @@ void main() {
     expect(body.containsKey('created_at'), isFalse, reason: 'server owns the timestamp');
   });
 
-  testWidgets('assignment PATCHes teacher_id and student_ids to admin/classes/:id',
-      (tester) async {
-    final stub = await pumpClasses(
+  testWidgets(
+      'an active card renders the status chip, resolved teacher, roster count and '
+      'the override actions', (tester) async {
+    await pumpClasses(
       tester,
-      client: _StubClient(listBody: assignedClass),
+      client: _StubClient(listBody: assignedClass, usersBody: usersBody),
     );
 
-    final teacher = tester.widget<DropdownButton<String>>(
-      find.byKey(const Key('teacher-c1')),
-    );
-    teacher.onChanged!('t2');
-    await tester.enterText(find.byKey(const Key('students-c1')), 's1, s4');
-    await tester.ensureVisible(find.byKey(const Key('assign-c1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('assign-c1')));
-    await tester.pumpAndSettle();
-
-    final patches = stub.requests.where(
-      (r) => r.method == 'PATCH' && r.path == '/api/admin/classes/c1',
-    );
-    expect(patches, hasLength(1));
-    final body = jsonDecode(patches.single.body!) as Map<String, dynamic>;
-    expect(body['teacher_id'], 't2');
-    expect(body['student_ids'], <String>['s1', 's4']);
-    expect(body.containsKey('created_at'), isFalse);
+    expect(find.text('Batch A'), findsOneWidget);
+    final status = find.byKey(const Key('class-status-c1'));
+    expect(status, findsOneWidget);
+    expect(find.descendant(of: status, matching: find.text('Active')), findsOneWidget);
+    expect(find.text('teacher1@example.test'), findsWidgets);
+    expect(find.text('1 student'), findsOneWidget);
+    expect(find.text('student1@example.test'), findsOneWidget);
+    expect(find.byKey(const Key('class-reassign-c1')), findsOneWidget);
+    expect(find.byKey(const Key('class-add-student-c1')), findsOneWidget);
+    expect(find.byKey(const Key('class-archive-c1')), findsOneWidget);
+    expect(find.byKey(const Key('class-remove-student-c1-s1')), findsOneWidget);
+    // The superseded row controls are gone.
+    expect(find.byKey(const Key('teacher-c1')), findsNothing);
+    expect(find.byKey(const Key('students-c1')), findsNothing);
+    expect(find.byKey(const Key('assign-c1')), findsNothing);
+    expect(find.byKey(const Key('delete-c1')), findsNothing);
   });
 
-  testWidgets('delete class opens a named dialog with destructive Confirm only',
+  testWidgets('a zero-student roster renders the empty heading/body and keeps Add student',
+      (tester) async {
+    await pumpClasses(tester, client: _StubClient(listBody: unassignedClass));
+
+    expect(find.text(kRosterEmptyHeading), findsOneWidget);
+    expect(find.text(kRosterEmptyBody), findsOneWidget);
+    expect(find.byKey(const Key('class-add-student-c2')), findsOneWidget);
+    expect(find.text('0 students'), findsOneWidget);
+  });
+
+  testWidgets('archived cards render last with the Archived chip, reason line and no controls',
       (tester) async {
     await pumpClasses(
       tester,
-      client: _StubClient(listBody: assignedClass),
+      client: _StubClient(listBody: mixedClasses, usersBody: usersBody),
     );
 
-    await tester.tap(find.byKey(const Key('delete-c1')));
+    expect(find.byKey(const Key('class-status-c1')), findsOneWidget);
+    final archivedStatus = find.byKey(const Key('class-status-c3'));
+    expect(archivedStatus, findsOneWidget);
+    expect(
+      find.descendant(of: archivedStatus, matching: find.text('Archived')),
+      findsOneWidget,
+    );
+    expect(find.text(kArchivedClassReason), findsOneWidget);
+    expect(find.byKey(const Key('class-reassign-c3')), findsNothing);
+    expect(find.byKey(const Key('class-add-student-c3')), findsNothing);
+    expect(find.byKey(const Key('class-archive-c3')), findsNothing);
+    expect(find.byKey(const Key('class-remove-student-c3-s1')), findsNothing);
+    // Ordering: the active card is above the archived one.
+    expect(
+      tester.getTopLeft(find.text('Batch A')).dy,
+      lessThan(tester.getTopLeft(find.text('Batch C')).dy),
+    );
+  });
+
+  testWidgets('the reassign dialog states the ownership policy and the disabled reason',
+      (tester) async {
+    await pumpClasses(
+      tester,
+      client: _StubClient(listBody: assignedClass, usersBody: usersBody),
+    );
+
+    await tapVisible(tester, find.byKey(const Key('class-reassign-c1')));
+
+    expect(find.text('Reassign teacher'), findsWidgets);
+    expect(find.text(kOwnershipPolicyCopy), findsOneWidget);
+    expect(find.text(kReassignDisabledReason), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reassign-teacher-picker-c1')));
     await tester.pumpAndSettle();
-
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.textContaining('Delete Batch A?'), findsOneWidget);
-    expect(find.textContaining('lose access'), findsOneWidget);
-
-    final confirm = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Delete'),
+    expect(
+      find.byKey(const Key('reassign-option-t2')),
+      findsOneWidget,
+      reason: 'other teacher accounts are offered',
     );
+    expect(
+      find.byKey(const Key('reassign-option-t1')),
+      findsNothing,
+      reason: 'the current teacher is excluded from the picker',
+    );
+    expect(find.byKey(const Key('reassign-dialog-confirm')), findsOneWidget);
+  });
+
+  testWidgets('the add-student dialog renders its helper and the disabled reason',
+      (tester) async {
+    await pumpClasses(
+      tester,
+      client: _StubClient(listBody: assignedClass, usersBody: usersBody),
+    );
+
+    await tapVisible(tester, find.byKey(const Key('class-add-student-c1')));
+
+    expect(find.text(kAddStudentHelper), findsOneWidget);
+    expect(find.text(kAddDisabledReason), findsOneWidget);
+    await tester.tap(find.byKey(const Key('add-student-picker-c1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('add-option-s2')),
+      findsOneWidget,
+      reason: 'unenrolled student accounts are offered',
+    );
+    expect(
+      find.byKey(const Key('add-option-s1')),
+      findsNothing,
+      reason: 'already-enrolled students are excluded',
+    );
+    expect(find.byKey(const Key('add-student-dialog-confirm')), findsOneWidget);
+  });
+
+  testWidgets('the remove dialog names the student and class with the consequence copy',
+      (tester) async {
+    await pumpClasses(
+      tester,
+      client: _StubClient(listBody: assignedClass, usersBody: usersBody),
+    );
+
+    await tapVisible(
+      tester,
+      find.byKey(const Key('class-remove-student-c1-s1')),
+    );
+
+    expect(
+      find.text(removeStudentDialogBody('student1@example.test', 'Batch A')),
+      findsOneWidget,
+    );
+    final confirm =
+        tester.widget<FilledButton>(find.byKey(const Key('remove-student-dialog-confirm')));
+    expect(
+      confirm.style?.backgroundColor?.resolve(<WidgetState>{}),
+      kDestructiveColor,
+    );
+  });
+
+  testWidgets('the archive dialog names the class with the consequence copy',
+      (tester) async {
+    await pumpClasses(
+      tester,
+      client: _StubClient(listBody: assignedClass, usersBody: usersBody),
+    );
+
+    await tapVisible(tester, find.byKey(const Key('class-archive-c1')));
+
+    expect(find.text(archiveClassDialogBody('Batch A')), findsOneWidget);
+    final confirm =
+        tester.widget<FilledButton>(find.byKey(const Key('archive-dialog-confirm')));
     expect(
       confirm.style?.backgroundColor?.resolve(<WidgetState>{}),
       kDestructiveColor,
