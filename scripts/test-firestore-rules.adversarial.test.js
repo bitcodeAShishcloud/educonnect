@@ -75,6 +75,27 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
       await db.collection('notification_events').doc('n2').set({
         kind: 'class_scheduled', recipient_uids: ['student-2'],
       });
+      await db.collection('notification_events').doc('n-ann').set({
+        kind: 'announcement', announcementId: 't1', recipient_uids: ['student-1'],
+      });
+      await db.collection('announcements').doc('g1').set({
+        body: 'for everyone', audience: 'all', class_id: null,
+        recipient_uid: null, recipient_uids: [], recipient_count: 2,
+        created_by: 'admin-1', created_at: new Date(), request_id: null,
+      });
+      await db.collection('announcements').doc('t1').set({
+        body: 'for student-1', audience: 'user', class_id: null,
+        recipient_uid: 'student-1', recipient_uids: ['student-1'], recipient_count: 1,
+        created_by: 'admin-1', created_at: new Date(), request_id: null,
+      });
+      await db.collection('announcements').doc('t2').set({
+        body: 'for student-2', audience: 'class', class_id: 'c2',
+        recipient_uid: null, recipient_uids: ['student-2'], recipient_count: 1,
+        created_by: 'admin-1', created_at: new Date(), request_id: null,
+      });
+      await db.collection('rate_limits').doc('admin-1').set({
+        window_start_ms: Date.now(), count: 1,
+      });
       await db.collection('audit_logs').doc('a1').set({
         action: 'permission.update',
         actor_uid: 'admin-1',
@@ -184,6 +205,50 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
       })));
     await check(`${label} cannot delete exam_attempts`, () =>
       assertFails(context.collection('exam_attempts').doc('e1_student-1').delete()));
+  }
+
+  // --- announcements: recipient reads only, server-only writes (10-03) -----
+  await check('student-1 reads the global announcement', () =>
+    assertSucceeds(student.collection('announcements').doc('g1').get()));
+  await check('student-1 reads the targeted announcement naming their uid', () =>
+    assertSucceeds(student.collection('announcements').doc('t1').get()));
+  await check('student-1 cannot read the targeted announcement naming student-2', () =>
+    assertFails(student.collection('announcements').doc('t2').get()));
+  await check('student-2 cannot read the targeted announcement naming student-1', () =>
+    assertFails(other.collection('announcements').doc('t1').get()));
+  await check('student-2 reads the targeted announcement naming their uid', () =>
+    assertSucceeds(other.collection('announcements').doc('t2').get()));
+  await check('admin reads the global announcement', () =>
+    assertSucceeds(admin.collection('announcements').doc('g1').get()));
+  await check('admin cannot read a targeted announcement they are not a recipient of', () =>
+    assertFails(admin.collection('announcements').doc('t2').get()));
+  await check('teacher cannot read a targeted announcement they are not a recipient of', () =>
+    assertFails(teacher.collection('announcements').doc('t1').get()));
+  await check('unauthenticated cannot read the global announcement', () =>
+    assertFails(stranger.collection('announcements').doc('g1').get()));
+  await check('signed-in student queries announcements where audience == all', () =>
+    assertSucceeds(student.collection('announcements').where('audience', '==', 'all').get()));
+  await check('student-1 cannot query announcements by another recipient uid', () =>
+    assertFails(student.collection('announcements').where('recipient_uids', 'array-contains', 'student-2').get()));
+  await check('student-1 reads the announcement-kind notification event naming their uid', () =>
+    assertSucceeds(student.collection('notification_events').doc('n-ann').get()));
+  await check('student-2 cannot read the announcement-kind notification event naming student-1', () =>
+    assertFails(other.collection('notification_events').doc('n-ann').get()));
+  for (const [label, context] of contexts) {
+    await check(`${label} cannot create an announcement`, () =>
+      assertFails(context.collection('announcements').doc('a-new').set({ body: 'forged', audience: 'all', recipient_uids: [] })));
+    await check(`${label} cannot update an announcement`, () =>
+      assertFails(context.collection('announcements').doc('g1').update({ body: 'tampered' })));
+    await check(`${label} cannot delete an announcement`, () =>
+      assertFails(context.collection('announcements').doc('g1').delete()));
+    await check(`${label} cannot read rate_limits`, () =>
+      assertFails(context.collection('rate_limits').doc('admin-1').get()));
+    await check(`${label} cannot create rate_limits`, () =>
+      assertFails(context.collection('rate_limits').doc('rl-new').set({ count: 0 })));
+    await check(`${label} cannot update rate_limits`, () =>
+      assertFails(context.collection('rate_limits').doc('admin-1').update({ count: 0 })));
+    await check(`${label} cannot delete rate_limits`, () =>
+      assertFails(context.collection('rate_limits').doc('admin-1').delete()));
   }
 
   // The last-admin guard is only meaningful if no client can delete a user

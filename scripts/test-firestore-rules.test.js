@@ -220,3 +220,52 @@ test('audit_logs declares the composite indexes and the TTL field exemption', ()
   assert.ok(override, 'firestore.indexes.json must exempt audit_logs.expire_at from indexing');
   assert.deepEqual(override.indexes, []);
 });
+
+// --- 10-03 Task 1: recipient-scoped announcements, server-only rate_limits ---
+
+test('announcements reads are recipient-scoped and client writes are denied', () => {
+  const announcements = effectiveCollectionBlock('announcements');
+  const readCondition = announcements.match(/allow read:\s*if([\s\S]*?);/);
+  assert.ok(readCondition, 'announcements must declare a read rule');
+  assert.match(readCondition[1], /resource\.data\.audience == 'all'/);
+  assert.match(readCondition[1], /request\.auth\.uid in resource\.data\.recipient_uids/);
+  assert.match(announcements, /allow write:\s*if false\s*;/);
+  assert.doesNotMatch(announcements, /allow\s+(?:create|update|delete)\s*:/);
+  assert.doesNotMatch(announcements, /allow\s+[^:]*:\s*if\s+true\s*;/);
+});
+
+test('rate_limits is deny-all with exactly one allow line', () => {
+  const rateLimits = effectiveCollectionBlock('rate_limits');
+  assert.match(rateLimits, /allow read, write:\s*if false\s*;/);
+  const allowLines = rateLimits
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('allow '));
+  assert.deepEqual(allowLines, ['allow read, write: if false;']);
+  assert.doesNotMatch(rateLimits, /allow\s+(?:create|update|delete)\s*:/);
+});
+
+test('announcements rules keep the fail-closed default and notification_events scoping', () => {
+  assert.doesNotMatch(effectiveRules, /match \/\{document\s*=\s*\*\*\}/);
+  assert.doesNotMatch(effectiveRules, /allow\s+[^:]*:\s*if\s+true\s*;/);
+  const events = effectiveCollectionBlock('notification_events');
+  assert.match(events, /allow read:\s*if signedIn\(\) && request\.auth\.uid in resource\.data\.recipient_uids\s*;/);
+  assert.match(events, /allow write:\s*if false\s*;/);
+});
+
+test('announcements declares the composite index the desktop global listener query requires', () => {
+  const indexesPath = path.join(__dirname, '..', 'firestore.indexes.json');
+  const indexes = JSON.parse(fs.readFileSync(indexesPath, 'utf8'));
+  const found = (indexes.indexes ?? []).find(
+    (index) =>
+      index.collectionGroup === 'announcements' &&
+      index.queryScope === 'COLLECTION' &&
+      Array.isArray(index.fields) &&
+      index.fields.length === 2 &&
+      index.fields[0].fieldPath === 'audience' &&
+      index.fields[0].order === 'ASCENDING' &&
+      index.fields[1].fieldPath === 'created_at' &&
+      index.fields[1].order === 'DESCENDING'
+  );
+  assert.ok(found, 'firestore.indexes.json must declare announcements(audience ASC, created_at DESC)');
+});
