@@ -274,6 +274,16 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
     label: 'reassign cascade',
     targetId: classId,
     readPass: async (transaction, fs) => {
+      // WR-01: re-read the claim inside every drain transaction. A later
+      // reassign writes this same class document, so this read conflicts with
+      // it: a superseded drain retries, sees the new owner and aborts instead
+      // of transferring ownership to a teacher who no longer owns the class.
+      const classSnap = await transaction.get(fs.collection('classes').doc(classId));
+      const klass = classSnap.exists ? classSnap.data() ?? {} : {};
+      if (klass.teacher_id !== newTeacherId) {
+        return { meetingDocs: [], examDocs: [], truncated: false };
+      }
+
       let truncated = false;
       const meetingsSnap = await transaction.get(
         fs

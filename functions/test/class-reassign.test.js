@@ -36,10 +36,11 @@ function cloneStore(initial) {
   return store;
 }
 
-function fakeFirestore(initial = {}) {
+function fakeFirestore(initial = {}, hooks = {}) {
   const store = cloneStore(initial);
   const calls = [];
   let autoId = 0;
+  let txIndex = 0;
 
   function materialize(data) {
     const out = { ...data };
@@ -153,6 +154,10 @@ function fakeFirestore(initial = {}) {
       return { doc: (id) => docRef(name, id), ...query };
     },
     async runTransaction(updateFunction) {
+      txIndex += 1;
+      if (typeof hooks.beforeTransaction === 'function') {
+        hooks.beforeTransaction(txIndex, store);
+      }
       const pending = [];
       const tx = {
         async get(target) {
@@ -510,5 +515,45 @@ test('120 scheduled meetings and 120 live exams drain fully across bounded passe
       assert.ok(entry.summary.exams_transferred <= 50);
       assert.equal(entry.summary.exams_closed, 0);
     }
+  });
+});
+
+// --- WR-01: the drain re-validates the claim it was authorized by ------------
+
+test('a drain superseded by a later claim aborts without transferring stale ownership', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'draft' },
+        e2: { exam_id: 'e2', class_id: 'c1', teacher_id: 'oldTeacher', status: 'published' },
+      },
+    }),
+    {
+      beforeTransaction: (index, store) => {
+        // A later reassign (newTeacher -> thirdTeacher) commits its claim
+        // between our claim (transaction 1) and our first drain pass.
+        if (index === 2) store.classes.c1.teacher_id = 'thirdTeacher';
+      },
+    }
+  );
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.reassignClass(ADMIN, 'c1', 'newTeacher');
+
+    assert.equal(result.claimed, true);
+    assert.equal(result.meetings_cancelled, 0);
+    assert.equal(result.exams_transferred, 0);
+
+    // The superseded drain wrote nothing: the newer owner's claim owns the
+    // remaining work, and the old teacher's documents are never re-homed to a
+    // teacher who no longer owns the class.
+    assert.equal(fake.store.exams.e1.teacher_id, 'oldTeacher');
+    assert.equal(fake.store.exams.e2.teacher_id, 'oldTeacher');
+    assert.equal(fake.store.meetings.m1.status, 'scheduled');
+    assert.equal(auditEntries(fake, 'class.cascade').length, 0);
   });
 });
