@@ -21,9 +21,11 @@ affects: [phase 11 adversarial verification, future ANNC-04 inbox]
 actuals:
   tokens: 25983
   tasks: 3
-  commits: 6
+  # 7 task commits; the SUMMARY/STATE/ROADMAP metadata commit interleaves the
+  # last one because a test-only ensureVisible tweak followed it.
+  commits: 7
   plan_head_before: 260c521b68351c331f21a374a058ada4a4893d21
-  plan_head_after: 14c53e2cb2c9430f01e898d6760eeea4796492c6
+  plan_head_after: e5f855f
 
 tech-stack:
   added: []
