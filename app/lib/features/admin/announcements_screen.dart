@@ -4,6 +4,8 @@
 // audience target name and renders the server's estimate, history projection
 // and fixed client copy keyed by HTTP status code. The raw server message is
 // never rendered (T-10-15, T-10-16).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +33,17 @@ const String kAnnouncementEveryoneHelper =
     'the history here instead.';
 const String kAnnouncementClassHelper = 'Everyone in this class receives it.';
 
+/// Verbatim UI-SPEC send-outcome copy, keyed by HTTP status at the widget.
+const String kAnnouncementSendErrorCopy =
+    "We couldn't send that. Check your connection and try again.";
+const String kAnnouncementInvalidCopy =
+    "That announcement wasn't accepted. Check the message and audience, then "
+    'try again.';
+const String kAnnouncementAudienceGoneCopy =
+    'That audience no longer exists. Pick another one.';
+const String kAnnouncementRateLimitedCopy =
+    "You're sending too quickly. Wait a minute, then try again.";
+
 class AnnouncementsScreen extends ConsumerStatefulWidget {
   const AnnouncementsScreen({super.key});
 
@@ -52,16 +65,35 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   /// Success chip count; null when absent.
   int? _sentCount;
 
+  bool _sending = false;
+
+  /// The request_id of the current logical send, reused by Retry and cleared
+  /// on success or on any composer edit (T-10-17).
+  String? _pendingRequestId;
+
+  String? _sendError;
+  bool _sendRetryable = false;
+
+  /// UX-only 429 countdown; the server stays authoritative (A-10-11).
+  int _rateLimitSeconds = 0;
+  Timer? _rateLimitTimer;
+
   @override
   void dispose() {
+    _rateLimitTimer?.cancel();
     _message.dispose();
     super.dispose();
   }
 
-  void _edited() {
-    // Any composer edit invalidates the success chip (UI-SPEC success slot
-    // persists only until the admin edits or sends again).
-    setState(() => _sentCount = null);
+  /// Any composer edit invalidates the success chip and the pending logical
+  /// send, so the next send gets a fresh request_id.
+  void _composerChanged() {
+    setState(() {
+      _sentCount = null;
+      _pendingRequestId = null;
+      _sendError = null;
+      _sendRetryable = false;
+    });
   }
 
   AnnouncementEstimateKey? get _estimateKey {
@@ -105,10 +137,176 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   }
 
   bool _canSend(AsyncValue<int>? estimate) {
+    if (_sending || _rateLimitSeconds > 0) return false;
     if (_message.text.trim().isEmpty || _message.text.length > 500) {
       return false;
     }
     return _reasonFor(estimate) == null;
+  }
+
+  /// Resolved display name for the confirmation sentence.
+  String _audienceName() {
+    switch (_audience) {
+      case AnnouncementAudience.user:
+        final users =
+            ref.read(announcementUserChoicesProvider).value ??
+                const <AnnouncementUserChoice>[];
+        for (final user in users) {
+          if (user.uid == _userId) return user.email;
+        }
+        return _userId ?? '';
+      case AnnouncementAudience.classAudience:
+        final classes =
+            ref.read(announcementClassChoicesProvider).value ??
+                const <AnnouncementClassChoice>[];
+        for (final klass in classes) {
+          if (klass.classId == _classId) return klass.batchName;
+        }
+        return _classId ?? '';
+      case AnnouncementAudience.all:
+        return 'everyone';
+    }
+  }
+
+  /// Irreversible-send confirmation naming the audience and the server
+  /// estimate. Cancel keeps every entered value and sends nothing.
+  Future<void> _confirmAndSend(int count) async {
+    final name = _audienceName();
+    final sentence = switch (_audience) {
+      AnnouncementAudience.user =>
+        'Send to $name? They will receive it as a push notification. '
+            "A sent announcement can't be edited or recalled.",
+      AnnouncementAudience.classAudience =>
+        'Send to $name? About $count recipients will receive it as a push '
+            "notification. A sent announcement can't be edited or recalled.",
+      AnnouncementAudience.all =>
+        'Send to everyone? About $count students and teachers will receive '
+            "it as a push notification. Admins won't. A sent announcement "
+            "can't be edited or recalled.",
+    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('Send announcement?'),
+        content: Text(sentence),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('announcement-send-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Send announcement'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _send();
+  }
+
+  Future<void> _send() async {
+    final requestId = _pendingRequestId ??= newAnnouncementRequestId();
+    setState(() {
+      _sending = true;
+      _sendError = null;
+      _sendRetryable = false;
+      _sentCount = null;
+    });
+    try {
+      final outcome = await ref.read(announcementSendProvider.notifier).send(
+            audience: _audience,
+            classId: _classId,
+            uid: _userId,
+            body: _message.text.trim(),
+            requestId: requestId,
+          );
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _sentCount = outcome.recipientCount;
+        _pendingRequestId = null;
+        _message.clear();
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      _handleSendError(error);
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _sendError = kAnnouncementSendErrorCopy;
+        _sendRetryable = true;
+      });
+    }
+  }
+
+  /// Fixed client copy keyed by status code; the server message is never
+  /// rendered (T-10-15).
+  void _handleSendError(ApiException error) {
+    if (error.code == 'TOKEN_STALE') {
+      ref.invalidate(callerProvider);
+      setState(() {
+        _sending = false;
+        _sendError = kSessionStaleCopy;
+        _sendRetryable = false;
+      });
+      return;
+    }
+    switch (error.statusCode) {
+      case 400:
+        setState(() {
+          _sending = false;
+          _sendError = kAnnouncementInvalidCopy;
+          _sendRetryable = false;
+        });
+      case 403:
+        setState(() {
+          _sending = false;
+          _sendError = kPermissionDeniedAdminCopy;
+          _sendRetryable = false;
+        });
+      case 404:
+        setState(() {
+          _sending = false;
+          _sendError = kAnnouncementAudienceGoneCopy;
+          _sendRetryable = false;
+          _userId = null;
+          _classId = null;
+          _pickerEpoch++;
+        });
+      case 429:
+        setState(() {
+          _sending = false;
+          _sendError = kAnnouncementRateLimitedCopy;
+          _sendRetryable = false;
+        });
+        _startRateLimit();
+      default:
+        setState(() {
+          _sending = false;
+          _sendError = kAnnouncementSendErrorCopy;
+          _sendRetryable = true;
+        });
+    }
+  }
+
+  void _startRateLimit() {
+    _rateLimitTimer?.cancel();
+    setState(() => _rateLimitSeconds = 60);
+    _rateLimitTimer = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _rateLimitSeconds -= 1;
+        if (_rateLimitSeconds <= 0) {
+          _rateLimitSeconds = 0;
+          timer.cancel();
+        }
+      });
+    });
   }
 
   void _refresh() {
@@ -130,12 +328,13 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
         TextField(
           key: const Key('announcement-message'),
           controller: _message,
+          enabled: !_sending,
           minLines: 3,
           maxLines: 6,
           maxLength: 500,
           maxLengthEnforcement: MaxLengthEnforcement.none,
           textCapitalization: TextCapitalization.sentences,
-          onChanged: (_) => _edited(),
+          onChanged: (_) => _composerChanged(),
           decoration: const InputDecoration(
             labelText: 'Message',
             helperText: kAnnouncementMessageHelper,
@@ -201,13 +400,15 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                     child: Text(audience.label),
                   ),
               ],
-              onChanged: (AnnouncementAudience? value) {
-                if (value == null) return;
-                setState(() {
-                  _audience = value;
-                  _sentCount = null;
-                });
-              },
+              onChanged: _sending
+                  ? null
+                  : (AnnouncementAudience? value) {
+                      if (value == null) return;
+                      setState(() {
+                        _audience = value;
+                        _sentCount = null;
+                      });
+                    },
             ),
           ),
         ),
@@ -267,7 +468,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   ),
                 ),
             ],
-            onChanged: loading || failed || users.isEmpty
+            onChanged: loading || failed || users.isEmpty || _sending
                 ? null
                 : (String? value) {
                     setState(() {
@@ -340,7 +541,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   ),
                 ),
             ],
-            onChanged: loading || failed || classes.isEmpty
+            onChanged: loading || failed || classes.isEmpty || _sending
                 ? null
                 : (String? value) {
                     setState(() {
@@ -505,14 +706,67 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             const SizedBox(height: AppTheme.spaceSm),
             Text(reason, style: Theme.of(context).textTheme.labelLarge),
           ],
+          if (_sendError != null) ...<Widget>[
+            const SizedBox(height: AppTheme.spaceSm),
+            ErrorBanner(
+              key: _sendError == kAnnouncementRateLimitedCopy
+                  ? const Key('announcement-rate-limited')
+                  : null,
+              message: _sendError,
+            ),
+            if (_sendRetryable)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: const Key('announcement-send-retry'),
+                  onPressed: _send,
+                  child: const Text('Retry'),
+                ),
+              )
+            else if (_rateLimitSeconds == 0)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() => _sendError = null),
+                  child: const Text('Dismiss'),
+                ),
+              ),
+          ],
           const SizedBox(height: AppTheme.spaceMd),
           Row(
             children: <Widget>[
               FilledButton(
                 key: const Key('announcement-send'),
-                onPressed: _canSend(estimate) ? () {} : null,
-                child: const Text('Send announcement'),
+                onPressed: _canSend(estimate)
+                    ? () => _confirmAndSend(estimate?.value ?? 0)
+                    : null,
+                child: _sending
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const SizedBox(
+                            key: Key('announcement-sending-indicator'),
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.surface,
+                            ),
+                          ),
+                          const SizedBox(width: AppTheme.spaceSm),
+                          const Text('Sending…'),
+                        ],
+                      )
+                    : const Text('Send announcement'),
               ),
+              if (_rateLimitSeconds > 0) ...<Widget>[
+                const SizedBox(width: AppTheme.spaceMd),
+                Text(
+                  'Try again in ${_rateLimitSeconds}s',
+                  key: const Key('announcement-rate-limit-countdown'),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ],
             ],
           ),
         ],
