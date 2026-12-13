@@ -6,8 +6,12 @@
 // LocalPlatform (Firestore listener + local notification, D-05). No token, key
 // or credential is ever held or committed by the facade itself, and no FCM API
 // is reached on desktop (T-03-15).
-import 'package:firebase_messaging/firebase_messaging.dart';
+import 'dart:developer' as developer;
 
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'announcement_topic.dart';
 import 'foreground_toast.dart';
 import 'local_platform.dart';
 import 'push_platform.dart';
@@ -17,9 +21,15 @@ class NotificationService {
     PushPlatform? platform,
     ForegroundToast? toast,
     LocalPlatform? local,
+    Future<void> Function({required bool subscribe})? resyncTopic,
   })  : _platform = desktopFallbackSupported ? null : (platform ?? PushPlatform()),
         _local = desktopFallbackSupported ? (local ?? LocalPlatform()) : null,
-        _toast = toast ?? ForegroundToast() {
+        _toast = toast ?? ForegroundToast(),
+        _resyncTopic = resyncTopic ?? _defaultResyncTopic {
+    // Token registration/rotation re-runs topic membership for the last role
+    // decision: subscriptions do not migrate with a rotated token, and on Web
+    // the route acts on the tokens stored at that moment (CR-01).
+    _platform?.onTokenChanged = handleTokenChanged;
     // Subscribe to onMessage as soon as the facade is first used (after
     // Firebase init). Guarded so no FCM API is touched on desktop — that branch
     // is owned by LocalPlatform. `start()` is idempotent.
@@ -29,6 +39,14 @@ class NotificationService {
   final PushPlatform? _platform;
   final LocalPlatform? _local;
   final ForegroundToast _toast;
+  final Future<void> Function({required bool subscribe}) _resyncTopic;
+
+  /// Last role decision from AuthGate; drives subscribe vs unsubscribe when a
+  /// token appears or rotates. Defaults false (leave the topic) until resolved.
+  bool _announcementsEnabled = false;
+
+  static Future<void> _defaultResyncTopic({required bool subscribe}) =>
+      syncAnnouncementTopic(subscribe: subscribe);
 
   /// False on desktop: no native push capability, so no permission control is
   /// shown there. True on mobile/Web as in 03-03 (unchanged).
@@ -61,9 +79,41 @@ class NotificationService {
 
   /// Role gate for the desktop global-announcements listener (10-03,
   /// A-10-05): enabled only for student/teacher roles so an admin desktop
-  /// never receives the everyone surface. No-op off desktop.
+  /// never receives the everyone surface. No-op off desktop. The same flag
+  /// decides subscribe vs unsubscribe when a token appears or rotates.
   void setAnnouncementsEnabled(bool enabled) {
+    _announcementsEnabled = enabled;
     _local?.setAnnouncementsEnabled(enabled);
+  }
+
+  /// Re-run everyone-topic membership after a token is registered or rotated
+  /// (CR-01). The role decision is the last [setAnnouncementsEnabled] value;
+  /// on Web the server re-checks the caller's role and manages only the
+  /// caller's stored tokens, so an admin request is an unsubscribe.
+  Future<void> handleTokenChanged() async {
+    if (!pushSupportedOnPlatform) return;
+    try {
+      await _resyncTopic(subscribe: _announcementsEnabled);
+    } on Object catch (error, stackTrace) {
+      // Graceful degradation (A-10-09): delivery falls back to event-based
+      // routing (class/user) or the desktop listener (all). Auth never breaks.
+      developer.log(
+        'announcement topic sync failed',
+        name: 'educonnect.announcements',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// Role-change sync. On Web it is skipped until this device holds a token:
+  /// the subscribe route can only act on stored tokens, and registration /
+  /// rotation re-runs the sync itself. Native targets act immediately (their
+  /// role gate lives in [_announcementsEnabled]).
+  Future<void> syncTopicMembership({bool? web}) async {
+    if (!pushSupportedOnPlatform) return;
+    if ((web ?? kIsWeb) && !await (_platform?.hasToken() ?? false)) return;
+    await handleTokenChanged();
   }
 
   /// Remove the exact presenting token for [uid] on mobile/Web; never clear the

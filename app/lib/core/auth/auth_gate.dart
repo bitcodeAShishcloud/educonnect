@@ -11,8 +11,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/api/api_providers.dart';
-import '../../core/notifications/announcement_topic.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/routing/app_router.dart';
 import '../../features/auth/sign_in_screen.dart';
@@ -75,17 +73,16 @@ class AuthGate extends ConsumerWidget {
     // it (and the server route refuses an admin subscribe regardless). The
     // same callback gates the desktop global-announcements listener, so an
     // admin desktop never receives the everyone surface; a null role
-    // (signed out or still resolving) closes both. Failures are swallowed
-    // inside the helper (A-10-09) and never break sign-in.
+    // (signed out or still resolving) closes both. On Web the sync is skipped
+    // until a token exists and re-runs after registration/rotation (CR-01);
+    // failures are swallowed inside the helper (A-10-09) and never break
+    // sign-in.
     ref.listen<AsyncValue<String?>>(roleProvider, (previous, next) {
       final role = next.value;
       notificationService
           .setAnnouncementsEnabled(role == 'student' || role == 'teacher');
       if (ref.read(authStateProvider).value != null) {
-        unawaited(syncAnnouncementTopic(
-          subscribe: role == 'student' || role == 'teacher',
-          api: ref.read(apiClientProvider),
-        ));
+        unawaited(notificationService.syncTopicMembership());
       }
     });
 

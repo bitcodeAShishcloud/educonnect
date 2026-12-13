@@ -11,6 +11,7 @@
 // Firestore-listener/local-notification branch. VAPID is consumed exclusively
 // through --dart-define (String.fromEnvironment); no key literal is committed.
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -32,12 +33,57 @@ bool get pushSupportedOnPlatform {
 }
 
 class PushPlatform {
-  PushPlatform({FirebaseMessaging? messaging, FirebaseFirestore? firestore})
-      : _messaging = messaging,
+  PushPlatform({
+    FirebaseMessaging? messaging,
+    FirebaseFirestore? firestore,
+    this.onTokenChanged,
+  })  : _messaging = messaging,
         _firestore = firestore;
 
   final FirebaseMessaging? _messaging;
   final FirebaseFirestore? _firestore;
+
+  /// Invoked after a token is obtained (registration) or rotated, so topic
+  /// membership can be re-established for the token that actually exists.
+  /// Topic subscriptions do not migrate with a rotated token (10-RESEARCH
+  /// Pitfall 1), and on Web the subscribe route can only manage tokens already
+  /// stored for the caller. Wired by NotificationService; never throws into
+  /// the token path (membership is a delivery optimization, A-10-09).
+  Future<void> Function()? onTokenChanged;
+
+  Future<void> _notifyTokenChanged() async {
+    final callback = onTokenChanged;
+    if (callback == null) return;
+    try {
+      await callback();
+    } on Object catch (error, stackTrace) {
+      developer.log(
+        'announcement topic resync failed',
+        name: 'educonnect.announcements',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// Whether this device already holds an FCM token. Used to keep the Web
+  /// role-change sync from posting before there is anything to subscribe: on
+  /// Web the route manages the caller's stored tokens only, and a token
+  /// obtained later triggers its own resync (see [onTokenChanged]).
+  Future<bool> hasToken() async {
+    if (!pushSupportedOnPlatform) return false;
+    try {
+      final token = kIsWeb
+          ? await _fcm.getToken(
+              vapidKey: const String.fromEnvironment('VAPID_PUBLIC_KEY'),
+            )
+          : await _fcm.getToken();
+      return token != null && token.isNotEmpty;
+    } on Object {
+      // Denied permission or a missing VAPID key simply means "no token yet".
+      return false;
+    }
+  }
 
   FirebaseMessaging get _fcm => _messaging ?? FirebaseMessaging.instance;
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
@@ -75,13 +121,21 @@ class PushPlatform {
       if (token == null || token.isEmpty) return null;
 
       // Dedupe against the remembered token before any write: a repeated
-      // registration is a no-op rather than a second array entry.
-      if (_registeredToken == token && _registeredUid == uid) return token;
+      // registration is a no-op rather than a second array entry. Membership
+      // is still re-synced: a previous topic sync may have failed, and the
+      // call is idempotent.
+      if (_registeredToken == token && _registeredUid == uid) {
+        await _notifyTokenChanged();
+        return token;
+      }
 
       await _writeToken(uid, token);
       _registeredToken = token;
       _registeredUid = uid;
       _ensureRefreshSubscription();
+      // The token now exists (and is stored), so the Web subscribe route has
+      // something to act on; native targets join the topic directly.
+      await _notifyTokenChanged();
       return token;
     } on Object {
       // Permission denial or a missing/invalid VAPID key must never break
@@ -128,6 +182,10 @@ class PushPlatform {
       await _writeToken(uid, newToken);
       if (oldToken != null) await _removeExactToken(uid, oldToken);
       _registeredToken = newToken;
+      // Topic membership follows the token that is actually current: the old
+      // subscription does not migrate, and on Web the server must re-read the
+      // stored array to subscribe the new token.
+      await _notifyTokenChanged();
     } on Object {
       // Keep the old remembered token so a retry can still clean it up.
     }
