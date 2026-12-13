@@ -133,11 +133,14 @@ async function pushClassArchived(notifiers, classId, teacherId) {
 // `{ cancelled, counts }`; `onPassCommitted` runs the pass's pushes only after
 // that pass commits. Counters collected inside a retried callback are
 // overwritten per attempt, never appended. Returns the summed numeric counts
-// across every pass of this one operation.
+// across every pass of this one operation plus `complete`: false means the
+// drain stopped on the safety bound or on a pass that made no progress, so
+// documents may still be pending and the caller must not report success.
 async function runBoundedDrain({ firestore, readPass, applyPass, onPassCommitted, label, targetId }) {
   const totals = {};
   let truncated = false;
   let passes = 0;
+  let complete = true;
 
   for (;;) {
     let passCancelled = [];
@@ -171,6 +174,7 @@ async function runBoundedDrain({ firestore, readPass, applyPass, onPassCommitted
         truncated,
         ...totals,
       });
+      complete = false;
       break;
     }
     if (progress === 0) {
@@ -180,11 +184,57 @@ async function runBoundedDrain({ firestore, readPass, applyPass, onPassCommitted
         truncated,
         ...totals,
       });
+      complete = false;
       break;
     }
   }
 
-  return totals;
+  return { totals, complete };
+}
+
+// A cascade that commits its claim but cannot finish the drain would otherwise
+// be unrecoverable: every retry returns claimed:false and strands the work.
+// The marker records which cascade still has pending documents so a repeat
+// call resumes it (the per-document guards keep the resumed drain idempotent).
+// It is written only when a drain fails or stops incomplete and cleared only
+// when a drain completes, so a healthy in-flight cascade never advertises
+// itself and a concurrent repeat cannot steal its work.
+function pendingMarker(klass) {
+  const pending = klass && klass.cascade_pending;
+  if (!pending || typeof pending !== 'object') return null;
+  if (pending.kind !== 'reassign' && pending.kind !== 'archive') return null;
+  if (pending.kind === 'reassign' && typeof pending.from_teacher_id !== 'string') return null;
+  return pending;
+}
+
+function sameMarker(a, b) {
+  if (!a || !b) return false;
+  return a.kind === b.kind && (a.from_teacher_id ?? null) === (b.from_teacher_id ?? null);
+}
+
+// Record the incomplete marker. An existing marker (of any kind) is left
+// alone: a healthy in-flight cascade or a newer one owns that recovery slot.
+async function markCascadePending(firestore, classId, marker) {
+  await firestore.runTransaction(async (transaction) => {
+    const ref = firestore.collection('classes').doc(classId);
+    const snap = await transaction.get(ref);
+    if (!snap.exists) return;
+    const current = pendingMarker(snap.data() ?? {});
+    if (current) return;
+    transaction.update(ref, { cascade_pending: marker });
+  });
+}
+
+// Clear only OUR marker: a newer cascade's marker must survive.
+async function clearCascadePending(firestore, classId, marker) {
+  await firestore.runTransaction(async (transaction) => {
+    const ref = firestore.collection('classes').doc(classId);
+    const snap = await transaction.get(ref);
+    if (!snap.exists) return;
+    const current = pendingMarker(snap.data() ?? {});
+    if (!sameMarker(current, marker)) return;
+    transaction.update(ref, { cascade_pending: null });
+  });
 }
 
 // Reassign a class to a new teacher (CLAS-01, A-09-01/A-09-02/A-09-04):
@@ -209,6 +259,8 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
   // so a Firestore callback retry cannot double-drain or double-push.
   let claimed = false;
   let oldTeacherId = null;
+  let resumeFrom = null;
+  let pendingAtClaim = null;
 
   await firestore.runTransaction(async (transaction) => {
     const classRef = firestore.collection('classes').doc(classId);
@@ -234,10 +286,17 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
     }
 
     claimed = false;
+    resumeFrom = null;
     oldTeacherId = klass.teacher_id ?? null;
+    pendingAtClaim = pendingMarker(klass);
     // A-09-01: reassigning to the current teacher is an idempotent no-op —
-    // zero writes, zero audit rows, zero pushes, and no drain.
+    // zero writes, zero audit rows, zero pushes, and no drain. The one
+    // exception is an unfinished earlier cascade: its marker makes this
+    // repeat call resume the same drain (WR-02) instead of stranding it.
     if (klass.teacher_id === newTeacherId) {
+      if (pendingAtClaim && pendingAtClaim.kind === 'reassign') {
+        resumeFrom = pendingAtClaim.from_teacher_id;
+      }
       return;
     }
 
@@ -259,124 +318,157 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
     claimed = true;
   });
 
-  if (!claimed) {
+  const drainFrom = claimed ? oldTeacherId : resumeFrom;
+  if (drainFrom === null || drainFrom === newTeacherId) {
+    // Nothing to drain: a plain same-teacher no-op, or a marker that no
+    // longer describes real work (self-owned). Drop a stale marker.
+    if (drainFrom === newTeacherId) {
+      await clearCascadePending(firestore, classId, {
+        kind: 'reassign',
+        from_teacher_id: drainFrom,
+      });
+    }
     return {
       class_id: classId,
       teacher_id: newTeacherId,
-      claimed: false,
+      claimed,
+      complete: true,
       meetings_cancelled: 0,
       exams_transferred: 0,
     };
   }
 
-  const totals = await runBoundedDrain({
-    firestore,
-    label: 'reassign cascade',
-    targetId: classId,
-    readPass: async (transaction, fs) => {
-      // WR-01: re-read the claim inside every drain transaction. A later
-      // reassign writes this same class document, so this read conflicts with
-      // it: a superseded drain retries, sees the new owner and aborts instead
-      // of transferring ownership to a teacher who no longer owns the class.
-      const classSnap = await transaction.get(fs.collection('classes').doc(classId));
-      const klass = classSnap.exists ? classSnap.data() ?? {} : {};
-      if (klass.teacher_id !== newTeacherId) {
-        return { meetingDocs: [], examDocs: [], truncated: false };
-      }
+  const marker = { kind: 'reassign', from_teacher_id: drainFrom };
+  let drain;
+  try {
+    drain = await runBoundedDrain({
+      firestore,
+      label: 'reassign cascade',
+      targetId: classId,
+      readPass: async (transaction, fs) => {
+        // WR-01: re-read the claim inside every drain transaction. A later
+        // reassign writes this same class document, so this read conflicts
+        // with it: a superseded drain retries, sees the new owner and aborts
+        // instead of transferring ownership to a teacher who no longer owns
+        // the class.
+        const classSnap = await transaction.get(fs.collection('classes').doc(classId));
+        const klass = classSnap.exists ? classSnap.data() ?? {} : {};
+        if (klass.teacher_id !== newTeacherId) {
+          return { meetingDocs: [], examDocs: [], truncated: false };
+        }
 
-      let truncated = false;
-      const meetingsSnap = await transaction.get(
-        fs
-          .collection('meetings')
-          .where('class_id', '==', classId)
-          .where('status', '==', 'scheduled')
-          .limit(CASCADE_LIMIT + 1)
-      );
-      const meetingDocs = meetingsSnap.docs ?? [];
-      truncated = truncated || meetingDocs.length > CASCADE_LIMIT;
-
-      // Scoped to the OLD teacher as well as live status: a transfer keeps
-      // status draft/published, so an unscoped status filter would re-read
-      // the just-transferred exams on every follow-up pass and never drain.
-      const examsSnap = await transaction.get(
-        fs
-          .collection('exams')
-          .where('class_id', '==', classId)
-          .where('teacher_id', '==', oldTeacherId)
-          .where('status', 'in', ['draft', 'published'])
-          .limit(CASCADE_LIMIT + 1)
-      );
-      const examDocs = examsSnap.docs ?? [];
-      truncated = truncated || examDocs.length > CASCADE_LIMIT;
-
-      return {
-        meetingDocs: meetingDocs.slice(0, CASCADE_LIMIT),
-        examDocs: examDocs.slice(0, CASCADE_LIMIT),
-        truncated,
-      };
-    },
-    applyPass: (transaction, fs, read) => {
-      const cancelled = [];
-      const counts = { meetings_cancelled: 0, exams_closed: 0, exams_transferred: 0 };
-
-      for (const doc of read.meetingDocs) {
-        const data = doc.data() ?? {};
-        // Explicit guard beside the status filter: a meeting no longer
-        // scheduled (e.g. concurrently cancelled) contributes nothing.
-        if (data.status !== 'scheduled') continue;
-        transaction.update(fs.collection('meetings').doc(doc.id), {
-          status: 'cancelled',
-          cancelled_at: FieldValue.serverTimestamp(),
-        });
-        counts.meetings_cancelled += 1;
-        cancelled.push({ classId, meetingId: data.meeting_id ?? doc.id });
-      }
-
-      for (const doc of read.examDocs) {
-        const data = doc.data() ?? {};
-        if (data.status !== 'draft' && data.status !== 'published') continue;
-        if (data.teacher_id !== oldTeacherId) continue;
-        // Transfer scope (A-09-02): live exams only. Closed exams keep the
-        // old teacher_id as history and are never read here.
-        transaction.update(fs.collection('exams').doc(doc.id), {
-          teacher_id: newTeacherId,
-        });
-        counts.exams_transferred += 1;
-      }
-
-      if (counts.meetings_cancelled > 0 || counts.exams_transferred > 0) {
-        recordWithin(
-          transaction,
-          fs,
-          buildEntry({
-            actor,
-            action: AUDIT_ACTIONS.CLASS_CASCADE,
-            targetType: 'class',
-            targetId: classId,
-            summary: counts,
-            outcome: 'success',
-          })
+        let truncated = false;
+        const meetingsSnap = await transaction.get(
+          fs
+            .collection('meetings')
+            .where('class_id', '==', classId)
+            .where('status', '==', 'scheduled')
+            .limit(CASCADE_LIMIT + 1)
         );
-      }
+        const meetingDocs = meetingsSnap.docs ?? [];
+        truncated = truncated || meetingDocs.length > CASCADE_LIMIT;
 
-      return { cancelled, counts };
-    },
-    onPassCommitted: async (cancelled) => {
-      await pushMeetingCancelled(notifiers, cancelled);
-    },
-  });
+        // Scoped to the drained teacher as well as live status: a transfer
+        // keeps status draft/published, so an unscoped status filter would
+        // re-read the just-transferred exams on every follow-up pass and never
+        // drain.
+        const examsSnap = await transaction.get(
+          fs
+            .collection('exams')
+            .where('class_id', '==', classId)
+            .where('teacher_id', '==', drainFrom)
+            .where('status', 'in', ['draft', 'published'])
+            .limit(CASCADE_LIMIT + 1)
+        );
+        const examDocs = examsSnap.docs ?? [];
+        truncated = truncated || examDocs.length > CASCADE_LIMIT;
 
-  // After the drain, exactly once each: notifyClass would reach students
-  // only, so the teachers are addressed individually (Pitfall 7).
-  await pushTeacherReassigned(notifiers, oldTeacherId, classId);
-  await pushTeacherReassigned(notifiers, newTeacherId, classId);
+        return {
+          meetingDocs: meetingDocs.slice(0, CASCADE_LIMIT),
+          examDocs: examDocs.slice(0, CASCADE_LIMIT),
+          truncated,
+        };
+      },
+      applyPass: (transaction, fs, read) => {
+        const cancelled = [];
+        const counts = { meetings_cancelled: 0, exams_closed: 0, exams_transferred: 0 };
+
+        for (const doc of read.meetingDocs) {
+          const data = doc.data() ?? {};
+          // Explicit guard beside the status filter: a meeting no longer
+          // scheduled (e.g. concurrently cancelled) contributes nothing.
+          if (data.status !== 'scheduled') continue;
+          transaction.update(fs.collection('meetings').doc(doc.id), {
+            status: 'cancelled',
+            cancelled_at: FieldValue.serverTimestamp(),
+          });
+          counts.meetings_cancelled += 1;
+          cancelled.push({ classId, meetingId: data.meeting_id ?? doc.id });
+        }
+
+        for (const doc of read.examDocs) {
+          const data = doc.data() ?? {};
+          if (data.status !== 'draft' && data.status !== 'published') continue;
+          if (data.teacher_id !== drainFrom) continue;
+          // Transfer scope (A-09-02): live exams only. Closed exams keep the
+          // old teacher_id as history and are never read here.
+          transaction.update(fs.collection('exams').doc(doc.id), {
+            teacher_id: newTeacherId,
+          });
+          counts.exams_transferred += 1;
+        }
+
+        if (counts.meetings_cancelled > 0 || counts.exams_transferred > 0) {
+          recordWithin(
+            transaction,
+            fs,
+            buildEntry({
+              actor,
+              action: AUDIT_ACTIONS.CLASS_CASCADE,
+              targetType: 'class',
+              targetId: classId,
+              summary: counts,
+              outcome: 'success',
+            })
+          );
+        }
+
+        return { cancelled, counts };
+      },
+      onPassCommitted: async (cancelled) => {
+        await pushMeetingCancelled(notifiers, cancelled);
+      },
+    });
+  } catch (err) {
+    // A transient pass failure must not strand the committed claim: record
+    // the marker so a repeat call resumes, then surface the error.
+    await markCascadePending(firestore, classId, marker).catch(() => {});
+    throw err;
+  }
+
+  if (drain.complete) {
+    if (sameMarker(pendingAtClaim, marker)) {
+      await clearCascadePending(firestore, classId, marker);
+    }
+  } else {
+    await markCascadePending(firestore, classId, marker);
+  }
+
+  // After the drain, exactly once each: notifyClass reaches students only, so
+  // the teachers are addressed individually (Pitfall 7). A resumed repeat
+  // never re-pushes (the original claim already did).
+  if (claimed) {
+    await pushTeacherReassigned(notifiers, oldTeacherId, classId);
+    await pushTeacherReassigned(notifiers, newTeacherId, classId);
+  }
 
   return {
     class_id: classId,
     teacher_id: newTeacherId,
-    claimed: true,
-    meetings_cancelled: totals.meetings_cancelled ?? 0,
-    exams_transferred: totals.exams_transferred ?? 0,
+    claimed,
+    complete: drain.complete,
+    meetings_cancelled: drain.totals.meetings_cancelled ?? 0,
+    exams_transferred: drain.totals.exams_transferred ?? 0,
   };
 }
 
@@ -402,6 +494,8 @@ async function archiveClass(actor, classId, notifierOverride) {
   // a Firestore callback retry cannot double-claim or double-push.
   let claimed = false;
   let teacherId = null;
+  let resume = false;
+  let pendingAtClaim = null;
 
   await firestore.runTransaction(async (transaction) => {
     const classRef = firestore.collection('classes').doc(classId);
@@ -411,11 +505,16 @@ async function archiveClass(actor, classId, notifierOverride) {
     }
     const klass = classSnap.data() ?? {};
     claimed = false;
+    resume = false;
     teacherId = klass.teacher_id ?? null;
+    pendingAtClaim = pendingMarker(klass);
     // Repeat archive (sequential or concurrent): idempotent 200 no-op. The
     // transaction read is the single decision point, so exactly one caller
-    // ever wins the claim and writes the audit entry.
+    // ever wins the claim and writes the audit entry. An unfinished earlier
+    // cascade leaves a marker, and only then does the repeat resume the drain
+    // (WR-02) instead of stranding the remaining documents.
     if (klass.archived_at !== undefined && klass.archived_at !== null) {
+      resume = Boolean(pendingAtClaim && pendingAtClaim.kind === 'archive');
       return;
     }
 
@@ -440,17 +539,28 @@ async function archiveClass(actor, classId, notifierOverride) {
     claimed = true;
   });
 
-  if (!claimed) {
+  if (!claimed && !resume) {
     return {
       class_id: classId,
       archived: true,
       claimed: false,
+      complete: true,
       meetings_cancelled: 0,
       exams_closed: 0,
     };
   }
 
-  const totals = await runBoundedDrain({
+  // Winner-only and before the drain: the archive marker is already
+  // committed, so a later drain failure must not suppress the notification.
+  // A resumed repeat never re-pushes it.
+  if (claimed) {
+    await pushClassArchived(notifiers, classId, teacherId);
+  }
+
+  const marker = { kind: 'archive' };
+  let drain;
+  try {
+    drain = await runBoundedDrain({
     firestore,
     label: 'archive cascade',
     targetId: classId,
@@ -531,16 +641,29 @@ async function archiveClass(actor, classId, notifierOverride) {
     onPassCommitted: async (cancelled) => {
       await pushMeetingCancelled(notifiers, cancelled);
     },
-  });
+    });
+  } catch (err) {
+    // A transient pass failure must not strand the committed archive: record
+    // the marker so a repeat archive resumes, then surface the error.
+    await markCascadePending(firestore, classId, marker).catch(() => {});
+    throw err;
+  }
 
-  await pushClassArchived(notifiers, classId, teacherId);
+  if (drain.complete) {
+    if (sameMarker(pendingAtClaim, marker)) {
+      await clearCascadePending(firestore, classId, marker);
+    }
+  } else {
+    await markCascadePending(firestore, classId, marker);
+  }
 
   return {
     class_id: classId,
     archived: true,
-    claimed: true,
-    meetings_cancelled: totals.meetings_cancelled ?? 0,
-    exams_closed: totals.exams_closed ?? 0,
+    claimed,
+    complete: drain.complete,
+    meetings_cancelled: drain.totals.meetings_cancelled ?? 0,
+    exams_closed: drain.totals.exams_closed ?? 0,
   };
 }
 

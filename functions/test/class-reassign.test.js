@@ -446,6 +446,7 @@ test('reassigning to the current teacher is a claimed-false no-op: no audit, no 
       class_id: 'c1',
       teacher_id: 'oldTeacher',
       claimed: false,
+      complete: true,
       meetings_cancelled: 0,
       exams_transferred: 0,
     });
@@ -555,5 +556,64 @@ test('a drain superseded by a later claim aborts without transferring stale owne
     assert.equal(fake.store.exams.e2.teacher_id, 'oldTeacher');
     assert.equal(fake.store.meetings.m1.status, 'scheduled');
     assert.equal(auditEntries(fake, 'class.cascade').length, 0);
+  });
+});
+
+// --- WR-02: a partial drain is resumable and never reports success -----------
+
+test('a failed reassign drain leaves a resumable marker; a repeat call drains it without re-pushing', async () => {
+  let failures = 1;
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'draft' },
+        e2: { exam_id: 'e2', class_id: 'c1', teacher_id: 'oldTeacher', status: 'published' },
+      },
+    }),
+    {
+      beforeTransaction: (index) => {
+        // Transaction 1 is the claim; fail the first drain pass once.
+        if (index === 2 && failures > 0) {
+          failures -= 1;
+          throw new Error('transient firestore failure');
+        }
+      },
+    }
+  );
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () => classService.reassignClass(ADMIN, 'c1', 'newTeacher'),
+      /transient firestore failure/
+    );
+
+    // The claim committed and the marker records the unfinished drain.
+    assert.equal(fake.store.classes.c1.teacher_id, 'newTeacher');
+    assert.deepEqual(fake.store.classes.c1.cascade_pending, {
+      kind: 'reassign',
+      from_teacher_id: 'oldTeacher',
+    });
+    assert.equal(fake.store.exams.e1.teacher_id, 'oldTeacher');
+    const pushesAfterFailure = notifyCalls.length;
+
+    // Reassigning to the current teacher is normally a no-op, but the marker
+    // makes this repeat resume the drain.
+    const retried = await classService.reassignClass(ADMIN, 'c1', 'newTeacher');
+    assert.equal(retried.claimed, false);
+    assert.equal(retried.complete, true);
+    assert.equal(retried.meetings_cancelled, 1);
+    assert.equal(retried.exams_transferred, 2);
+    assert.equal(fake.store.exams.e1.teacher_id, 'newTeacher');
+    assert.equal(fake.store.exams.e2.teacher_id, 'newTeacher');
+    assert.equal(fake.store.meetings.m1.status, 'cancelled');
+    assert.equal(fake.store.classes.c1.cascade_pending, null, 'marker cleared on completion');
+    // Only the meeting-cancelled push of the resumed pass is new; the claim
+    // notifications are never repeated.
+    assert.equal(notifyCalls.length, pushesAfterFailure + 1);
+    assert.equal(notifyCalls.at(-1).payload.kind, 'meeting-cancelled');
   });
 });

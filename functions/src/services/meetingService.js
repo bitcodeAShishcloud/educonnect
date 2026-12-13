@@ -235,6 +235,13 @@ async function getJoinInfo(uid, meetingId, role) {
     throw new ApiError('MEETING_CANCELLED', 409, 'this live class was cancelled');
   }
 
+  // Phase 9 (09-REVIEW WR-02): an archived class is read-only, and its
+  // cascade may still be draining. Membership alone must never keep a
+  // meeting joinable after the archive claim commits.
+  if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+    throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
+  }
+
   return {
     meeting_id: meeting.meeting_id,
     class_id: meeting.class_id,

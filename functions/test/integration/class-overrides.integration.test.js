@@ -363,6 +363,7 @@ test('archive: POST archive claims the class, cancels its scheduled meeting, clo
   assert.equal(archiveBody.class_id, classId);
   assert.equal(archiveBody.archived, true);
   assert.equal(archiveBody.claimed, true);
+  assert.equal(archiveBody.complete, true);
   assert.equal(archiveBody.meetings_cancelled, 1);
   assert.equal(archiveBody.exams_closed, 1);
 
@@ -482,6 +483,36 @@ test('archived class: mutations refused 409 CLASS_ARCHIVED, repeat archive 200, 
   assert.equal(archiveRes.status, 200);
   assert.equal((await archiveRes.json()).claimed, true);
 
+  // Documents an incomplete drain could still leave behind: an ongoing
+  // meeting (never force-ended) and a published exam (seeded through the
+  // Admin SDK after the archive). Membership alone must not keep them usable.
+  const ongoingMeetingId = `${classId}-ongoing`;
+  const leftoverExamId = `${classId}-leftover`;
+  await Promise.all([
+    getFirestore().collection('meetings').doc(ongoingMeetingId).set({
+      meeting_id: ongoingMeetingId,
+      class_id: classId,
+      teacher_id: teacher.uid,
+      title: 'Ongoing class',
+      scheduled_time: Timestamp.fromMillis(Date.now() - 60 * 1000),
+      jitsi_room_name: `room-${ongoingMeetingId}`,
+      status: 'ongoing',
+    }),
+    getFirestore().collection('exams').doc(leftoverExamId).set({
+      exam_id: leftoverExamId,
+      class_id: classId,
+      teacher_id: teacher.uid,
+      title: 'Leftover Exam',
+      start_time: Timestamp.fromMillis(Date.now() - 60 * 1000),
+      duration_minutes: 30,
+      total_marks: 1,
+      status: 'published',
+      questions: [
+        { id: 'q1', question_text: 'Q1', options: ['a', 'b'], correct_option_index: 0, marks: 1 },
+      ],
+    }),
+  ]);
+
   const counts = async () => {
     const db = getFirestore();
     const [meetings, exams, archiveAudit] = await Promise.all([
@@ -500,7 +531,7 @@ test('archived class: mutations refused 409 CLASS_ARCHIVED, repeat archive 200, 
     };
   };
   const before = await counts();
-  assert.deepEqual(before, { meetings: 1, exams: 2, archiveAudit: 1 });
+  assert.deepEqual(before, { meetings: 2, exams: 3, archiveAudit: 1 });
 
   const assert409 = async (res, label) => {
     assert.equal(res.status, 409, label);
@@ -603,6 +634,31 @@ test('archived class: mutations refused 409 CLASS_ARCHIVED, repeat archive 200, 
   );
   assert.equal(joinRes.status, 409);
   assert.equal((await joinRes.json()).error.code, 'MEETING_CANCELLED');
+
+  // A still-ongoing meeting in the archived class is not joinable by a member:
+  // the archive marker alone withdraws the room, even before/without a drain.
+  const ongoingJoin = await apiRequest(
+    'GET',
+    `/meetings/${ongoingMeetingId}/join`,
+    student.idToken
+  );
+  assert.equal(ongoingJoin.status, 409, 'ongoing meeting join refused after archive');
+  assert.equal((await ongoingJoin.json()).error.code, 'CLASS_ARCHIVED');
+
+  // A published exam that survived the drain cannot be started: the archived
+  // gate refuses before any attempt is recorded.
+  const leftoverFetch = await apiRequest(
+    'GET',
+    `/student/exams/${leftoverExamId}`,
+    student.idToken
+  );
+  assert.equal(leftoverFetch.status, 409, 'published exam start refused after archive');
+  assert.equal((await leftoverFetch.json()).error.code, 'CLASS_ARCHIVED');
+  const leftoverAttempt = await getFirestore()
+    .collection('exam_attempts')
+    .doc(`${leftoverExamId}_${student.uid}`)
+    .get();
+  assert.equal(leftoverAttempt.exists, false, 'no attempt is recorded for an archived class');
 
   // The attempt holder still finishes: the closed exam does not block submit.
   const submitRes = await apiRequest('POST', '/exams/submit', student.idToken, {

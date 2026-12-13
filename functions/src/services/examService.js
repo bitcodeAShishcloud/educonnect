@@ -282,9 +282,13 @@ async function saveDraft(uid, examId, answers) {
       throw new ApiError('NOT_FOUND', 404, 'exam not found');
     }
     const classSnap = await db.collection('classes').doc(exam.class_id).get();
-    const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+    const classDoc = classSnap.exists ? classSnap.data() ?? {} : {};
+    const studentIds = classDoc.student_ids ?? [];
     if (!studentIds.includes(uid)) {
       throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+    }
+    if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+      throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
     }
   }
 
@@ -328,9 +332,17 @@ async function getExamForStudent(uid, examId) {
   }
 
   const classSnap = await db.collection('classes').doc(exam.class_id).get();
-  const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+  const classDoc = classSnap.exists ? classSnap.data() ?? {} : {};
+  const studentIds = classDoc.student_ids ?? [];
   if (!studentIds.includes(uid)) {
     throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+  }
+
+  // Phase 9 (09-REVIEW WR-02): the archive claim may commit before its
+  // cascade finishes, so an archived class must not hand out a new attempt.
+  // A recorded live attempt returned above and still resumes.
+  if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+    throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
   }
 
   if (now < toMillis(exam.start_time)) {
@@ -406,9 +418,16 @@ async function submitExam(uid, examId, answers, autoSubmittedHint) {
         throw new ApiError('NOT_FOUND', 404, 'exam not found');
       }
       const classSnap = await transaction.get(db.collection('classes').doc(exam.class_id));
-      const studentIds = classSnap.exists ? classSnap.data()?.student_ids ?? [] : [];
+      const classDoc = classSnap.exists ? classSnap.data() ?? {} : {};
+      const studentIds = classDoc.student_ids ?? [];
       if (!studentIds.includes(uid)) {
         throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
+      }
+      // Phase 9 (09-REVIEW WR-02): no new submission after the archive claim,
+      // even while its cascade is still draining. A live attempt skipped the
+      // gates above and still submits.
+      if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
+        throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
       }
 
       const startMillis = toMillis(exam.start_time);

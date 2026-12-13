@@ -43,11 +43,12 @@ function cloneStore(initial) {
   return store;
 }
 
-function fakeFirestore(initial = {}) {
+function fakeFirestore(initial = {}, hooks = {}) {
   const store = cloneStore(initial);
   const calls = [];
   let autoId = 0;
   let txQueue = Promise.resolve();
+  let txIndex = 0;
 
   function materialize(data) {
     const out = { ...data };
@@ -158,6 +159,10 @@ function fakeFirestore(initial = {}) {
     },
     runTransaction(updateFunction) {
       const run = async () => {
+        txIndex += 1;
+        if (typeof hooks.beforeTransaction === 'function') {
+          hooks.beforeTransaction(txIndex, store);
+        }
         const pending = [];
         const tx = {
           async get(target) {
@@ -310,6 +315,7 @@ test('archiveClass claims the class, cancels scheduled meetings, closes publishe
       class_id: 'c1',
       archived: true,
       claimed: true,
+      complete: true,
       meetings_cancelled: 1,
       exams_closed: 1,
     });
@@ -408,6 +414,7 @@ test('a repeat archive is a claimed-false no-op with no audit row and no push', 
       class_id: 'c1',
       archived: true,
       claimed: false,
+      complete: true,
       meetings_cancelled: 0,
       exams_closed: 0,
     });
@@ -483,7 +490,7 @@ test('firestore.indexes.json declares class_id+status composites for meetings an
   );
   assert.match(
     classSource,
-    /\.where\('class_id',\s*'==',\s*classId\)\s*\.where\('teacher_id',\s*'==',\s*oldTeacherId\)\s*\.where\('status',\s*'in',\s*\['draft',\s*'published'\]\)/
+    /\.where\('class_id',\s*'==',\s*classId\)\s*\.where\('teacher_id',\s*'==',\s*drainFrom\)\s*\.where\('status',\s*'in',\s*\['draft',\s*'published'\]\)/
   );
 });
 
@@ -767,5 +774,135 @@ test('two concurrent archives produce exactly one claim, one audit row and one n
     const third = await classService.archiveClass(ADMIN, 'c1');
     assert.equal(third.claimed, false);
     assert.equal(JSON.stringify(fake.store), before, 'a sequential repeat changes nothing');
+  });
+});
+
+// --- WR-02: a partial cascade is resumable and never reports success ---------
+
+test('a failed archive drain leaves a resumable marker; a repeat archive drains it without re-notifying', async () => {
+  let failures = 1;
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 't1', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+      },
+    }),
+    {
+      beforeTransaction: (index) => {
+        // Transaction 1 is the claim; fail the first drain pass once.
+        if (index === 2 && failures > 0) {
+          failures -= 1;
+          throw new Error('transient firestore failure');
+        }
+      },
+    }
+  );
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    await assert.rejects(
+      () => classService.archiveClass(ADMIN, 'c1'),
+      /transient firestore failure/
+    );
+
+    // The claim committed and the marker records the unfinished drain.
+    assert.ok(fake.store.classes.c1.archived_at instanceof Timestamp);
+    assert.deepEqual(fake.store.classes.c1.cascade_pending, { kind: 'archive' });
+    // The archive notification went out with the claim, before the failure.
+    assert.equal(
+      notifyCalls.filter((c) => c.payload.kind === 'class-archived').length,
+      2,
+      'student fan-out plus teacher push, sent once'
+    );
+    const pushesAfterFailure = notifyCalls.length;
+
+    // A repeat archive resumes the marker's drain instead of no-opping.
+    const retried = await classService.archiveClass(ADMIN, 'c1');
+    assert.equal(retried.claimed, false);
+    assert.equal(retried.complete, true);
+    assert.equal(retried.meetings_cancelled, 1);
+    assert.equal(retried.exams_closed, 1);
+    assert.equal(fake.store.meetings.m1.status, 'cancelled');
+    assert.equal(fake.store.exams.e1.status, 'closed');
+    assert.equal(fake.store.classes.c1.cascade_pending, null, 'marker cleared on completion');
+    // Only the meeting-cancelled push of the resumed pass is new.
+    assert.equal(notifyCalls.length, pushesAfterFailure + 1);
+    assert.equal(notifyCalls.at(-1).payload.kind, 'meeting-cancelled');
+  });
+});
+
+test('an archived class refuses meeting joins and exam starts for members while a live attempt still finishes', async () => {
+  const start = Timestamp.fromMillis(Date.now() - 60 * 1000);
+  const fake = fakeFirestore(
+    archivedStore({
+      meetings: {
+        ongoing: {
+          meeting_id: 'ongoing',
+          class_id: 'c1',
+          teacher_id: 't1',
+          jitsi_room_name: 'secret-ongoing',
+          status: 'ongoing',
+        },
+      },
+      exams: {
+        live: {
+          exam_id: 'live',
+          class_id: 'c1',
+          teacher_id: 't1',
+          status: 'published',
+          start_time: start,
+          duration_minutes: 30,
+          total_marks: 5,
+          questions: [
+            {
+              id: 'q1',
+              question_text: 'Q1',
+              options: ['a', 'b'],
+              correct_option_index: 0,
+              marks: 5,
+            },
+          ],
+        },
+      },
+      exam_attempts: {
+        live_s1: {
+          attempt_id: 'live_s1',
+          exam_id: 'live',
+          student_id: 's1',
+          class_id: 'c1',
+          deadline: Timestamp.fromMillis(Date.now() + 10 * 60 * 1000),
+        },
+      },
+    })
+  );
+  const notifyCalls = [];
+
+  await withArchivedServices(fake, notifyCalls, async () => {
+    // Membership survives the archive, but the room secret never does.
+    await assert.rejects(
+      () => meetingService.getJoinInfo('s1', 'ongoing', 'student'),
+      expectApiError('CLASS_ARCHIVED', 409)
+    );
+
+    // A recorded attempt keeps the attempt-first path...
+    const projection = await examService.getExamForStudent('s1', 'live');
+    assert.equal(projection.examId, 'live');
+    const submitted = await examService.submitExam('s1', 'live', { q1: 0 });
+    assert.equal(submitted.marks_obtained, 5);
+
+    // ...while a member with no attempt can neither start, autosave nor submit.
+    for (const call of [
+      () => examService.getExamForStudent('s2', 'live'),
+      () => examService.saveDraft('s2', 'live', { q1: 0 }),
+      () => examService.submitExam('s2', 'live', { q1: 0 }),
+    ]) {
+      await assert.rejects(call, expectApiError('CLASS_ARCHIVED', 409));
+    }
+    assert.equal(fake.store.exam_attempts.live_s2, undefined, 'no attempt is written');
+    assert.equal(fake.store.exam_drafts.live_s2, undefined, 'no draft is written');
+    assert.equal(fake.store.submissions.live_s2, undefined, 'no submission is written');
   });
 });
