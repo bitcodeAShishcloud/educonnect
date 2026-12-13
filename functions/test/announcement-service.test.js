@@ -598,3 +598,204 @@ test('key validation refuses client authority fields and malformed targets', asy
     assert.equal(fake.store.rate_limits, undefined);
   });
 });
+
+// --- Task 3: server-resolved estimate and paged admin history -------------
+
+const { Timestamp } = require('firebase-admin/firestore');
+
+test('estimate all counts students and teachers without reading user documents', async () => {
+  const fake = fakeFirestore({
+    users: {
+      s1: { uid: 's1', role: 'student' },
+      s2: { uid: 's2', role: 'student' },
+      t1: { uid: 't1', role: 'teacher' },
+      a1: { uid: 'a1', role: 'admin' },
+      a2: { uid: 'a2', role: 'admin' },
+    },
+  });
+  await withProviders(fake, async () => {
+    const { estimateRecipients } = require('../src/services/announcementService');
+    assert.deepEqual(await estimateRecipients('all', {}), { recipient_count: 3 });
+    const counts = fake.calls.filter((call) => call.kind === 'count-get');
+    assert.equal(counts.length, 1);
+    assert.deepEqual(counts[0].filters, [
+      { field: 'role', op: 'in', value: ['student', 'teacher'] },
+    ]);
+    assert.equal(
+      fake.calls.filter((call) => call.kind === 'doc-get' && call.name === 'users').length,
+      0,
+      'the everyone estimate must never read user documents'
+    );
+  });
+});
+
+test('estimate user and class resolve membership; missing or archived targets are 404', async () => {
+  const fake = fakeFirestore({
+    users: {
+      u1: { uid: 'u1', role: 'student' },
+      s1: { uid: 's1', role: 'student' },
+      s2: { uid: 's2', role: 'student' },
+    },
+    classes: {
+      c1: { class_id: 'c1', batch_name: 'Batch A', teacher_id: 's1', student_ids: ['s1', 's2'] },
+      c2: {
+        class_id: 'c2',
+        batch_name: 'Old',
+        teacher_id: 's1',
+        student_ids: ['s2'],
+        archived_at: '2026-01-01T00:00:00Z',
+      },
+    },
+  });
+  await withProviders(fake, async () => {
+    const { estimateRecipients } = require('../src/services/announcementService');
+    assert.deepEqual(await estimateRecipients('user', { uid: 'u1' }), { recipient_count: 1 });
+    await assert.rejects(
+      () => estimateRecipients('user', { uid: 'ghost' }),
+      (err) => err.code === 'AUDIENCE_NOT_FOUND' && err.status === 404
+    );
+    assert.deepEqual(await estimateRecipients('class', { classId: 'c1' }), {
+      recipient_count: 2,
+    });
+    await assert.rejects(
+      () => estimateRecipients('class', { classId: 'missing' }),
+      (err) => err.code === 'AUDIENCE_NOT_FOUND'
+    );
+    await assert.rejects(
+      () => estimateRecipients('class', { classId: 'c2' }),
+      (err) => err.code === 'AUDIENCE_NOT_FOUND'
+    );
+  });
+});
+
+test('estimate validates the audience shape', async () => {
+  const fake = fakeFirestore();
+  await withProviders(fake, async () => {
+    const { estimateRecipients } = require('../src/services/announcementService');
+    const cases = [
+      [undefined, {}, 'INVALID_AUDIENCE'],
+      ['teachers', {}, 'INVALID_AUDIENCE'],
+      ['class', {}, 'INVALID_CLASS_ID'],
+      ['user', {}, 'INVALID_USER_ID'],
+    ];
+    for (const [audience, options, code] of cases) {
+      await assert.rejects(
+        () => estimateRecipients(audience, options),
+        (err) => err.code === code && err.status === 422
+      );
+    }
+  });
+});
+
+function seedAnnouncement(id, millis, extra = {}) {
+  return [
+    id,
+    {
+      body: `msg ${id}`,
+      audience: 'all',
+      class_id: null,
+      recipient_uid: null,
+      recipient_uids: [],
+      recipient_count: 0,
+      created_by: 'admin-1',
+      created_at: Timestamp.fromMillis(millis),
+      request_id: null,
+      ...extra,
+    },
+  ];
+}
+
+test('history pages newest-first with an opaque cursor and no repeats', async () => {
+  const fake = fakeFirestore({
+    users: { 'admin-1': { email: 'admin@example.test' } },
+    announcements: Object.fromEntries(
+      [1, 2, 3, 4, 5].map((i) => seedAnnouncement(`a${i}`, i * 1000))
+    ),
+  });
+  await withProviders(fake, async () => {
+    const { listAnnouncements } = require('../src/services/announcementService');
+    const first = await listAnnouncements({ limit: 2 });
+    assert.deepEqual(first.announcements.map((entry) => entry.id), ['a5', 'a4']);
+    assert.equal(first.has_more, true);
+    assert.equal(typeof first.next_cursor, 'string');
+    assert.ok(first.next_cursor.length > 0);
+
+    const second = await listAnnouncements({ limit: 2, cursor: first.next_cursor });
+    assert.deepEqual(second.announcements.map((entry) => entry.id), ['a3', 'a2']);
+    assert.equal(second.has_more, true);
+
+    const third = await listAnnouncements({ limit: 2, cursor: second.next_cursor });
+    assert.deepEqual(third.announcements.map((entry) => entry.id), ['a1']);
+    assert.equal(third.has_more, false);
+    assert.equal(third.next_cursor, null);
+
+    const seen = new Set();
+    for (const entry of [...first.announcements, ...second.announcements, ...third.announcements]) {
+      assert.ok(!seen.has(entry.id), `duplicate entry ${entry.id}`);
+      seen.add(entry.id);
+    }
+    assert.equal(seen.size, 5);
+  });
+});
+
+test('the history projection resolves labels and exposes exactly ten fields', async () => {
+  const fake = fakeFirestore({
+    users: {
+      'admin-1': { email: 'admin@example.test' },
+      u1: { email: 'u1@example.test' },
+    },
+    classes: { c1: { batch_name: 'Batch A' } },
+    announcements: Object.fromEntries([
+      seedAnnouncement('n1', 4000, { audience: 'user', recipient_uid: 'u1' }),
+      seedAnnouncement('n2', 3000, { audience: 'class', class_id: 'c1' }),
+      seedAnnouncement('n3', 2000, { audience: 'all' }),
+      seedAnnouncement('n4', 1000, { audience: 'user', recipient_uid: 'gone' }),
+    ]),
+  });
+  await withProviders(fake, async () => {
+    const { listAnnouncements } = require('../src/services/announcementService');
+    const page = await listAnnouncements({ limit: 10 });
+    const expectedKeys = [
+      'audience',
+      'audience_label',
+      'body',
+      'class_id',
+      'created_at',
+      'created_by',
+      'created_by_email',
+      'id',
+      'recipient_count',
+      'recipient_uid',
+    ];
+    for (const entry of page.announcements) {
+      assert.deepEqual(Object.keys(entry).sort(), expectedKeys);
+    }
+    const byId = Object.fromEntries(page.announcements.map((entry) => [entry.id, entry]));
+    assert.equal(byId.n1.audience_label, 'u1@example.test');
+    assert.equal(byId.n2.audience_label, 'Batch A');
+    assert.equal(byId.n3.audience_label, 'Everyone');
+    assert.equal(byId.n4.audience_label, null);
+    assert.equal(byId.n1.created_by_email, 'admin@example.test');
+    assert.equal(typeof byId.n1.created_at, 'string');
+    assert.ok(!Number.isNaN(Date.parse(byId.n1.created_at)));
+  });
+});
+
+test('history refuses out-of-range limits and malformed cursors', async () => {
+  const fake = fakeFirestore();
+  await withProviders(fake, async () => {
+    const { listAnnouncements } = require('../src/services/announcementService');
+    for (const limit of [0, 101, '0', 'many']) {
+      await assert.rejects(
+        () => listAnnouncements({ limit }),
+        (err) => err.code === 'INVALID_QUERY' && err.status === 422
+      );
+    }
+    for (const cursor of ['not-a-cursor', Buffer.from('nope', 'utf8').toString('base64url')]) {
+      await assert.rejects(
+        () => listAnnouncements({ cursor }),
+        (err) => err.code === 'INVALID_CURSOR' && err.status === 422
+      );
+    }
+  });
+});
