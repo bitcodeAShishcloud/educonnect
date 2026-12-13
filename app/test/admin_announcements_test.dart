@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
-import 'package:educonnect/features/admin/announcements_providers.dart';
 import 'package:educonnect/features/admin/announcements_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
@@ -170,18 +169,37 @@ Future<_StubClient> pumpAnnouncements(
 FilledButton _sendButton(WidgetTester tester) =>
     tester.widget<FilledButton>(find.byKey(const Key('announcement-send')));
 
-Future<void> _chooseAudience(WidgetTester tester, String label) async {
+Future<void> _chooseAudience(
+  WidgetTester tester,
+  String label, {
+  bool settle = true,
+}) async {
   await tester.tap(find.byKey(const Key('announcement-audience')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    // A loading indicator animates forever; advance the route transition only.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
 }
 
-Future<void> _chooseUser(WidgetTester tester, String email) async {
+Future<void> _chooseUser(
+  WidgetTester tester,
+  String email, {
+  bool settle = true,
+}) async {
   await tester.tap(find.byKey(const Key('announcement-user-picker')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(email).last);
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
 }
 
 void main() {
@@ -201,8 +219,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         stub.requests
-            .where((r) =>
-                r.method == 'GET' && r.path.endsWith('/admin/announcements'))
+            .where(
+                (r) => r.method == 'GET' && r.path.endsWith('/admin/users'))
             .length,
         greaterThanOrEqualTo(2),
       );
@@ -384,8 +402,7 @@ void main() {
         tester,
         client: _StubClient(classesGate: gate),
       );
-      await _chooseAudience(tester, 'One class');
-      await tester.pump();
+      await _chooseAudience(tester, 'One class', settle: false);
 
       final picker = tester.widget<DropdownButtonFormField<String>>(
         find.byKey(const Key('announcement-class-picker')),
@@ -443,8 +460,11 @@ void main() {
         tester,
         client: _StubClient(estimateGate: gate),
       );
-      await _chooseUser(tester, 'ada@example.test');
-      await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello',
+      );
+      await _chooseUser(tester, 'ada@example.test', settle: false);
 
       expect(find.text('Estimating recipients…'), findsOneWidget);
       expect(
@@ -470,6 +490,10 @@ void main() {
           estimateBody: kServerErrorJson,
           estimateStatus: 500,
         ),
+      );
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello',
       );
       await _chooseUser(tester, 'ada@example.test');
 
@@ -509,6 +533,10 @@ void main() {
       await pumpAnnouncements(
         tester,
         client: _StubClient(estimateBody: '{"recipient_count":0}'),
+      );
+      await tester.enterText(
+        find.byKey(const Key('announcement-message')),
+        'Hello',
       );
       await _chooseUser(tester, 'ada@example.test');
 
