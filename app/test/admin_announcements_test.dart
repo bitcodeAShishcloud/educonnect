@@ -1213,6 +1213,8 @@ void main() {
         find.byKey(const Key('announcement-history-entry-a1')),
         findsNothing,
       );
+      await tester.ensureVisible(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Retry'));
       await tester.pumpAndSettle();
       expect(
