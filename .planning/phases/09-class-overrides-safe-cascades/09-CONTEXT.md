@@ -24,6 +24,13 @@ Admin class management powers on the shipped foundation: reassign a class's teac
 - [Cascade idempotency] Q: "How is repeat delete safe?" → Selected: "Claim-style transaction: first caller claims the class archive, follow-up passes drain bounded batches; exactly one audit entry and one notification set" (reversible: service internals).
 - [Closed class] Q: "What happens when an archived class is touched?" → Selected: "Archived classes are read-only for members; meeting/exam creation is refused server-side" (reversible: guards).
 
+### Research Open Questions (resolved)
+- [Transfer scope] Q: "Which exams transfer on reassign?" → Selected: "Draft and published exams transfer to the new teacher; `closed` exams stay with the old teacher as history." **Reversibility:** costly — ownership fields on many docs; user-approved.
+- [Archived drafts] Q: "Archived class ke draft exams ka kya?" → Selected: "Leave them `draft` (they never become visible); only published exams close on archive" (reversible: one status rule).
+- [Route shapes] Q: "Archive vs delete routes?" → Selected: "Replace the DELETE route with archive/idempotent claim semantics; existing clients tolerate the idempotent repeat" (reversible: route layer).
+- [Student validation] Q: "Validate added students?" → Selected: "Added UIDs must exist with role student; unknown or wrong-role UIDs are refused before any write" (reversible: one check).
+- [class.delete audit] Q: "Keep emitting class.delete?" → Selected: "Retire its emission in favor of the archive action; keep the enum constant for history" (reversible: one code path).
+
 ### the agent's Discretion
 
 Internal file layout, batching, and test organization within the above constraints.
