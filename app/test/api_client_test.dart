@@ -192,4 +192,25 @@ void main() {
     expect(calls, 2);
     expect(find.text(kAdminDashboardErrorCopy), findsOneWidget);
   });
+
+  // WR-04: the provider watched the base URL but discarded it, so an override
+  // could never reach the shared client.
+  test('apiClientProvider forwards an apiBaseUrlProvider override', () {
+    final container = ProviderContainer(
+      overrides: [
+        apiBaseUrlProvider.overrideWithValue('http://override.local:9999'),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(
+      container.read(apiClientProvider).baseUrl,
+      'http://override.local:9999',
+    );
+  });
+
+  test('apiClientProvider keeps the build-time default without an override', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(container.read(apiClientProvider).baseUrl, 'http://localhost:5001');
+  });
 }

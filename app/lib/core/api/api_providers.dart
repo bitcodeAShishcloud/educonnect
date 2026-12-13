@@ -20,24 +20,27 @@ final Provider<String> apiBaseUrlProvider = Provider<String>((ref) {
 /// The shared default HTTP client: the same dart-defined base URL and the
 /// same current-user token closure the provider below uses, factored out so
 /// non-Riverpod call sites (the announcement topic sync on sign-out) build
-/// the identical client. The token closure re-reads the CURRENT signed-in
-/// user on every request — no token or role is cached.
-ApiClient buildDefaultApiClient() {
+/// the identical client. [baseUrl] lets provider callers pass an overridden
+/// base; without it the build-time --dart-define is read. The token closure
+/// re-reads the CURRENT signed-in user on every request — no token or role is
+/// cached.
+ApiClient buildDefaultApiClient({String? baseUrl}) {
   return ApiClient(
-    baseUrl: const String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: 'http://localhost:5001',
-    ),
+    baseUrl: baseUrl ??
+        const String.fromEnvironment(
+          'API_BASE_URL',
+          defaultValue: 'http://localhost:5001',
+        ),
     getIdToken: () async => FirebaseAuth.instance.currentUser?.getIdToken(),
   );
 }
 
 /// The single HTTP client.
 final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
-  // Watching the base-url provider keeps override/rebuild semantics; the
-  // factory reads the same environment constant it resolves.
-  ref.watch(apiBaseUrlProvider);
-  return buildDefaultApiClient();
+  // The watched value is forwarded, so an override of apiBaseUrlProvider
+  // (tests, alternate environments) actually redirects this client instead of
+  // silently falling back to the compile-time URL (WR-04).
+  return buildDefaultApiClient(baseUrl: ref.watch(apiBaseUrlProvider));
 });
 
 /// Immutable, typed counts from GET /api/admin/dashboard (A-05). Only the three
