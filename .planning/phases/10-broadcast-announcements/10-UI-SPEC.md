@@ -1,7 +1,8 @@
 ---
 phase: "10"
 slug: "broadcast-announcements"
-status: draft
+status: approved
+reviewed_at: 2026-12-13T10:10:00Z
 shadcn_initialized: false
 preset: none
 created: "2026-12-13"
@@ -45,7 +46,7 @@ Declared values (Flutter logical pixels / dp; on Web 1dp ≈ 1 CSS px at 100% zo
 | 2xl | 48px | Major section breaks |
 | 3xl | 64px | Page-level spacing |
 
-Exceptions: Material 3 minimum interactive target is **48×48dp** for every tappable element — the message field, audience dropdown, user/class pickers, "Send announcement", "Send"/"Cancel" dialog actions, "Load more", "Retry", "Dismiss", the refresh icon button, and the Overview tool tile — even when the visible glyph or text is smaller. This is a minimum hit region, not a spacing token. No other exception exists in this phase.
+Exceptions: Material 3 minimum interactive target is **48×48dp** for every tappable element — the message field, audience dropdown, user/class pickers, "Send announcement", "Send announcement"/"Cancel" dialog actions, "Load more", "Retry", "Dismiss", the refresh icon button, and the Overview tool tile — even when the visible glyph or text is smaller. This is a minimum hit region, not a spacing token. No other exception exists in this phase.
 
 ---
 
@@ -75,7 +76,7 @@ Reused unchanged from `06-UI-SPEC.md`:
 | Accent (10%) | #0D47A1 | Specific action/active elements only — see reserved list below |
 | Destructive | #B3261E | Error banners, inline validation, and the over-limit counter only |
 
-**Accent reserved for:** the "Send announcement" composer button fill and the dialog "Send" confirm fill; the focused message-field border and text cursor; 40dp loading indicators; the 16dp inline estimate/sending indicators; the "Announcements" `AdminToolTile` icon (existing tile pattern); and the existing selected navigation indicator/icon. Accent is **not** used for body text, headings, the estimate number, the success check icon, audience chips, dividers, or decorative fills.
+**Accent reserved for:** the "Send announcement" composer button fill and the dialog "Send announcement" confirm fill; the focused message-field border and text cursor; 40dp loading indicators; the 16dp inline estimate/sending indicators; the "Announcements" `AdminToolTile` icon (existing tile pattern); and the existing selected navigation indicator/icon. Accent is **not** used for body text, headings, the estimate number, the success check icon, audience chips, dividers, or decorative fills.
 
 **Destructive reserved for:** `ErrorBanner` border and text (existing widget, including the 429 banner); inline validation copy under the message field; and the character counter when it exceeds 500. **No destructive-filled button exists in this phase** — nothing is deleted or destroyed; sending is irreversible but is the primary action, so its confirm is accent-filled (same rule as Phase 9's reassignment).
 
@@ -98,7 +99,7 @@ Reused unchanged from `06-UI-SPEC.md`:
 | Surface | CTA label |
 |---------|-----------|
 | Composer | "Send announcement" (disabled until valid; see Disabled-action reasons) |
-| Send confirmation dialog | "Send" |
+| Send confirmation dialog | "Send announcement" |
 | History | "Load more" (neutral text button, not accent) |
 | Error banners | "Retry" / "Dismiss" (neutral text buttons) |
 
@@ -251,7 +252,7 @@ Applicable state considerations resolved: 40 covered, 1 backstop, 0 unresolved.
 8. **Actions row** — `FilledButton` key `announcement-send`, label "Send announcement" (or "Sending…" in flight), 48dp, accent fill, disabled per the reasons table; when rate-limited, a trailing Label 14/600 countdown (key `announcement-rate-limit-countdown`) reads "Try again in {n}s" and Send stays disabled for 60 seconds.
 9. **Success confirmation** (when present) — white chip (key `announcement-sent-confirmation`) with a neutral `Icons.check_circle_outline` + "Announcement sent to {N} recipients." Label 14/600; it persists until the admin edits the composer or sends again.
 
-**Send confirmation dialog.** `AlertDialog` titled "Send announcement?", body verbatim per the Copywriting Contract with the audience and estimate resolved (wraps fully; the title is fixed). Actions: "Cancel" (neutral text) and "Send" (key `announcement-send-confirm`, accent-filled). Cancel sends nothing and retains every entered value.
+**Send confirmation dialog.** `AlertDialog` titled "Send announcement?", body verbatim per the Copywriting Contract with the audience and estimate resolved (wraps fully; the title is fixed). Actions: "Cancel" (neutral text) and "Send announcement" (key `announcement-send-confirm`, accent-filled). Cancel sends nothing and retains every entered value.
 
 **History section.** Heading 20/600 "History" followed by the caption "Showing {n} announcements" (Label 14/600) when entries exist. Each entry is a white `Card` (key `announcement-history-entry-{id}`, 16px padding) containing: the full plain-text message (Body 16/400, wraps, no clamp); a metadata wrap of the audience chip (icon + Label 14/600 on #E8F0FE), "N recipients", "Sent by {admin email}" and the device-local timestamp. The list is newest-first, paginated with a "Load more" `TextButton` (key `announcement-history-load-more`) replaced by a 16dp indicator while loading; a load-more failure shows an `ErrorBanner` + "Retry" without dropping loaded entries. Empty, loading, error and 403 states render exactly as documented above.
 
