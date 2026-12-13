@@ -12,7 +12,7 @@
 // announcement into a 500 (Pattern 1, Pitfall 6).
 
 const { getFirestore } = require('../config/firebase');
-const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { FieldPath, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { ApiError } = require('../middleware');
 const { buildEntry, runAuditedTransaction } = require('./auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
@@ -448,7 +448,12 @@ async function listAnnouncements({ limit, cursor } = {}) {
   let query = firestore.collection('announcements').orderBy('created_at', 'desc');
   if (cursor !== undefined && cursor !== null) {
     const { millis, docId } = decodeAnnouncementCursor(cursor);
-    query = query.startAfter(Timestamp.fromMillis(millis), docId);
+    // startAfter carries two cursor values (created_at, document id), so the
+    // document-id tie-breaker must be an explicit orderBy: the implicit one is
+    // not part of cursor validation and the SDK rejects the pair otherwise.
+    query = query
+      .orderBy(FieldPath.documentId(), 'desc')
+      .startAfter(Timestamp.fromMillis(millis), docId);
   }
 
   // Read one extra row: its presence is has_more, its absence is the last page.

@@ -98,7 +98,9 @@ function fakeFirestore(seed = {}) {
         return query;
       },
       orderBy(field, direction) {
-        state.orderBy = { field, direction };
+        // Cursor pages carry an explicit document-id tie-breaker; the fake
+        // models the primary ordering only (its startAfter already ties on id).
+        if (String(field) !== '__name__') state.orderBy = { field, direction };
         return query;
       },
       startAfter(value, docId) {
