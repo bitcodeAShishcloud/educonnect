@@ -411,7 +411,9 @@ const MUTATIONS = [
   },
   {
     name: 'DELETE /admin/classes/:classId',
-    action: AUDIT_ACTIONS.CLASS_DELETE,
+    // The hard delete is retired: DELETE is the archive alias and emits the
+    // single class.archive claim entry ([Route shapes], [class.delete audit]).
+    action: AUDIT_ACTIONS.CLASS_ARCHIVE,
     run: (base) => request(base, 'DELETE', '/admin/classes/c1', 'admin-token'),
     rejection: (base) => request(base, 'DELETE', '/admin/classes/ghost', 'admin-token'),
   },

@@ -17,6 +17,7 @@ const AUDIT_ACTIONS = Object.freeze({
   CLASS_REASSIGN: 'class.reassign',
   CLASS_CASCADE: 'class.cascade',
   CLASS_STUDENTS: 'class.students',
+  CLASS_ARCHIVE: 'class.archive',
   PRODUCT_ASSIGN: 'product.assign',
   MEETING_CREATE: 'meeting.create',
   MEETING_STATUS: 'meeting.status',

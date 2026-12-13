@@ -100,6 +100,33 @@ async function pushTeacherReassigned(notifiers, uid, classId) {
   }
 }
 
+// Post-commit only, winner only. Students are reached through the class
+// fan-out; the teacher is a single recipient (notifyClass never reaches the
+// teacher), so the archive notifies both audiences exactly once. Payloads stay
+// {kind, classId}: no batch name, no membership, no result data.
+async function pushClassArchived(notifiers, classId, teacherId) {
+  if (typeof notifiers.notifyClass === 'function') {
+    try {
+      await notifiers.notifyClass(classId, { kind: 'class-archived', classId });
+    } catch (err) {
+      console.error('[class-archive] class-archived student push failed', {
+        classId,
+        error: err && err.message ? err.message : String(err),
+      });
+    }
+  }
+  if (typeof notifiers.notifyUser === 'function' && typeof teacherId === 'string') {
+    try {
+      await notifiers.notifyUser(teacherId, { kind: 'class-archived', classId });
+    } catch (err) {
+      console.error('[class-archive] class-archived teacher push failed', {
+        classId,
+        error: err && err.message ? err.message : String(err),
+      });
+    }
+  }
+}
+
 // Shared bounded drain used by every class cascade in this phase. `readPass`
 // performs ALL reads of one pass transaction and reports `truncated` (the
 // LIMIT+1 probe); `applyPass` writes the guarded transitions and returns
@@ -343,8 +370,173 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
   };
 }
 
+// Archive a class (CLAS-03, [Class delete], [Cascade idempotency]): the claim
+// transaction flips the additive `archived_at`/`archived_by` marker and
+// co-writes the single `class.archive` entry; only the claim winner drains the
+// bounded cascade that cancels scheduled meetings and closes published exams.
+// Drafts stay draft, closed exams and ongoing/ended meetings are untouched,
+// and nothing is ever deleted: submissions, drafts, attempts and results stay
+// readable and attributable because teacher_id/student_ids are never cleared.
+async function archiveClass(actor, classId, notifierOverride) {
+  if (!actor || typeof actor.uid !== 'string' || actor.uid.length === 0) {
+    throw new Error('archiveClass requires the caller context');
+  }
+  if (typeof classId !== 'string' || classId.length === 0) {
+    throw new ApiError('NOT_FOUND', 404, 'class not found');
+  }
+
+  const firestore = db();
+  const notifiers = resolveNotifiers(notifierOverride);
+
+  // Outer state is overwritten on every transaction attempt (never appended):
+  // a Firestore callback retry cannot double-claim or double-push.
+  let claimed = false;
+  let teacherId = null;
+
+  await firestore.runTransaction(async (transaction) => {
+    const classRef = firestore.collection('classes').doc(classId);
+    const classSnap = await transaction.get(classRef);
+    if (!classSnap.exists) {
+      throw new ApiError('NOT_FOUND', 404, 'class not found');
+    }
+    const klass = classSnap.data() ?? {};
+    claimed = false;
+    teacherId = klass.teacher_id ?? null;
+    // Repeat archive (sequential or concurrent): idempotent 200 no-op. The
+    // transaction read is the single decision point, so exactly one caller
+    // ever wins the claim and writes the audit entry.
+    if (klass.archived_at !== undefined && klass.archived_at !== null) {
+      return;
+    }
+
+    // Additive marker only: ownership and membership are preserved so members
+    // keep read access and every stored result stays attributable.
+    transaction.update(classRef, {
+      archived_at: FieldValue.serverTimestamp(),
+      archived_by: actor.uid,
+    });
+    recordWithin(
+      transaction,
+      firestore,
+      buildEntry({
+        actor,
+        action: AUDIT_ACTIONS.CLASS_ARCHIVE,
+        targetType: 'class',
+        targetId: classId,
+        summary: { class_id: classId },
+        outcome: 'success',
+      })
+    );
+    claimed = true;
+  });
+
+  if (!claimed) {
+    return {
+      class_id: classId,
+      archived: true,
+      claimed: false,
+      meetings_cancelled: 0,
+      exams_closed: 0,
+    };
+  }
+
+  const totals = await runBoundedDrain({
+    firestore,
+    label: 'archive cascade',
+    targetId: classId,
+    readPass: async (transaction, fs) => {
+      let truncated = false;
+      const meetingsSnap = await transaction.get(
+        fs
+          .collection('meetings')
+          .where('class_id', '==', classId)
+          .where('status', '==', 'scheduled')
+          .limit(CASCADE_LIMIT + 1)
+      );
+      const meetingDocs = meetingsSnap.docs ?? [];
+      truncated = truncated || meetingDocs.length > CASCADE_LIMIT;
+
+      // Only published exams close; drafts stay draft and invisible
+      // ([Archived drafts]), closed exams are history and never re-read.
+      const examsSnap = await transaction.get(
+        fs
+          .collection('exams')
+          .where('class_id', '==', classId)
+          .where('status', '==', 'published')
+          .limit(CASCADE_LIMIT + 1)
+      );
+      const examDocs = examsSnap.docs ?? [];
+      truncated = truncated || examDocs.length > CASCADE_LIMIT;
+
+      return {
+        meetingDocs: meetingDocs.slice(0, CASCADE_LIMIT),
+        examDocs: examDocs.slice(0, CASCADE_LIMIT),
+        truncated,
+      };
+    },
+    applyPass: (transaction, fs, read) => {
+      const cancelled = [];
+      const counts = { meetings_cancelled: 0, exams_closed: 0, exams_transferred: 0 };
+
+      for (const doc of read.meetingDocs) {
+        const data = doc.data() ?? {};
+        // Explicit guard beside the status filter: a meeting no longer
+        // scheduled (e.g. concurrently cancelled) contributes nothing.
+        if (data.status !== 'scheduled') continue;
+        transaction.update(fs.collection('meetings').doc(doc.id), {
+          status: 'cancelled',
+          cancelled_at: FieldValue.serverTimestamp(),
+        });
+        counts.meetings_cancelled += 1;
+        cancelled.push({ classId, meetingId: data.meeting_id ?? doc.id });
+      }
+
+      for (const doc of read.examDocs) {
+        const data = doc.data() ?? {};
+        if (data.status !== 'published') continue;
+        transaction.update(fs.collection('exams').doc(doc.id), {
+          status: 'closed',
+          closed_at: FieldValue.serverTimestamp(),
+        });
+        counts.exams_closed += 1;
+      }
+
+      if (counts.meetings_cancelled > 0 || counts.exams_closed > 0) {
+        recordWithin(
+          transaction,
+          fs,
+          buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.CLASS_CASCADE,
+            targetType: 'class',
+            targetId: classId,
+            summary: counts,
+            outcome: 'success',
+          })
+        );
+      }
+
+      return { cancelled, counts };
+    },
+    onPassCommitted: async (cancelled) => {
+      await pushMeetingCancelled(notifiers, cancelled);
+    },
+  });
+
+  await pushClassArchived(notifiers, classId, teacherId);
+
+  return {
+    class_id: classId,
+    archived: true,
+    claimed: true,
+    meetings_cancelled: totals.meetings_cancelled ?? 0,
+    exams_closed: totals.exams_closed ?? 0,
+  };
+}
+
 module.exports = {
   reassignClass,
+  archiveClass,
   __setNotifierProvider,
   __resetNotifierProvider,
   CASCADE_LIMIT,

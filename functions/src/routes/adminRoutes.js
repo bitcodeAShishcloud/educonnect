@@ -37,7 +37,7 @@ const {
 } = require('../services/firestoreService');
 const { notifyUser } = require('../services/notificationService');
 const { setPermissions } = require('../services/permissionService');
-const { reassignClass } = require('../services/classService');
+const { reassignClass, archiveClass } = require('../services/classService');
 const {
   listAudit,
   buildEntry,
@@ -445,28 +445,28 @@ function createAdminRouter() {
     }
   });
 
-  // DELETE /api/admin/classes/:classId — removes access for the class members.
+  // POST /api/admin/classes/:classId/archive — the archive claim (09-02,
+  // CLAS-03). The claim transaction is the single decision point: a repeat or
+  // concurrent call is an idempotent 200 no-op, and only the winner drains the
+  // cascade and sends notifications. Results are never deleted.
+  router.post('/classes/:classId/archive', async (req, res, next) => {
+    try {
+      const result = await archiveClass(callerOf(req), req.params.classId);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // DELETE /api/admin/classes/:classId is a legacy alias for the archive
+  // claim: it never deletes the class document ([Route shapes]). The response
+  // carries the archive shape (no `deleted` flag) so existing clients tolerate
+  // the idempotent repeat; class.delete emission is retired (the enum constant
+  // stays for history).
   router.delete('/classes/:classId', async (req, res, next) => {
     try {
-      if (!(await getClass(req.params.classId))) {
-        throw new ApiError('NOT_FOUND', 404, 'class not found');
-      }
-      const actor = callerOf(req);
-      await runAuditedTransaction(async (transaction) => {
-        transaction.delete(db().collection('classes').doc(req.params.classId));
-        return {
-          result: null,
-          audit: buildEntry({
-            actor,
-            action: AUDIT_ACTIONS.CLASS_DELETE,
-            targetType: 'class',
-            targetId: req.params.classId,
-            summary: { class_id: req.params.classId },
-            outcome: 'success',
-          }),
-        };
-      });
-      res.status(200).json({ class_id: req.params.classId, deleted: true });
+      const result = await archiveClass(callerOf(req), req.params.classId);
+      res.status(200).json(result);
     } catch (err) {
       next(err);
     }

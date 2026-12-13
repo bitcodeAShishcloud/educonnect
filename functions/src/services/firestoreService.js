@@ -151,9 +151,8 @@ async function getClass(classId) {
   return getDocument('classes', classId);
 }
 
-async function deleteClass(classId) {
-  return deleteDocument('classes', classId);
-}
+// No bare deleteClass: classes are archived (classService.archiveClass), never
+// hard-deleted, so results stay preserved ([Class delete], 09-02).
 
 // Membership edits are explicit add/remove DELTAS computed against the fresh
 // transaction read (09-01, CLAS-02) — never a client-sent final array, so two
@@ -291,7 +290,6 @@ module.exports = {
   createClassDocument,
   listClasses,
   getClass,
-  deleteClass,
   patchClassInTransaction,
   __setFirestoreProvider,
   __resetFirestoreProvider,
