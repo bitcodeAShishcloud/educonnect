@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 9
 current_phase_name: Class Overrides & Safe Cascades
 status: executing
-stopped_at: Completed 09-02-PLAN.md
-last_updated: "2026-12-13T04:52:00.000Z"
+stopped_at: Completed 09-03-PLAN.md
+last_updated: "2026-12-13T05:26:03.000Z"
 last_activity: 2026-12-13
-last_activity_desc: Completed 09-02 class archive plan
-state_head: 902897f39356d0b54d19f9285126ebeddf6116dc
+last_activity_desc: Completed 09-03 Flutter override surfaces plan
+state_head: 7478241ca3dc66f01ca2d1af559d399dff327329
 progress:
   total_phases: 6
   completed_phases: 3
   total_plans: 15
-  completed_plans: 14
+  completed_plans: 15
   percent: 50
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 9 (Class Overrides & Safe Cascades) — EXECUTING
-Plan: 3 of 3
-Status: Ready to execute
-Last activity: 2026-12-13 — Completed 09-02 class archive plan
+Plan: 3 of 3 (all executed)
+Status: Ready for verification
+Last activity: 2026-12-13 — Completed 09-03 Flutter override surfaces plan
 
 Progress: [█████░░░░░] 50%
 
@@ -57,6 +57,7 @@ Progress: [█████░░░░░] 50%
 | Phase 8 P04 | 10min | 3 tasks | 10 files |
 | Phase 09 P01 | 5min | 3 tasks | 10 files |
 | Phase 09 P02 | 20min | 3 tasks | 14 files |
+| Phase 09 P03 | 23min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -103,6 +104,8 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 09]: [Phase 9]: Archive is a claim-once soft transition: additive archived_at/archived_by, teacher_id/student_ids never cleared, nothing deleted; only the claim winner drains (cancels scheduled meetings, closes published exams) and notifies students plus the teacher
 - [Phase 09]: [Phase 9]: DELETE /classes/:classId is a legacy archive alias with no deleted flag; class.delete stays in the audit enum but is no longer emitted
 - [Phase 09]: [Phase 9]: Archived classes refuse meeting/exam creation and publish inside their transactions with 409 CLASS_ARCHIVED; publish re-reads the class in-transaction while its already-published no-op returns before that read
+- [Phase 09]: [Phase 9]: The Dart audit mirror follows the Node file order (reassign, cascade, students, archive); any non-null archived_at marks a class archived with defensive timestamp parsing
+- [Phase 09]: [Phase 9]: Override dialogs render fixed status-keyed copy only (403 access, 404 target-gone in dialogs, generic action copy with Retry); cards re-render only from the reloaded server list under a screen-wide in-flight lock
 
 ### Pending Todos
 
@@ -132,10 +135,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T04:52:00.000Z
-Stopped at: Completed 09-02-PLAN.md
+Last session: 2026-12-13T05:26:03.000Z
+Stopped at: Completed 09-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
 
-- Phase 8 plans are all executed; verify the phase (/gsd-verify-work 8) before starting Phase 9
+- Phase 9 plans are all executed; verify the phase (/gsd-verify-work 9) before starting Phase 10

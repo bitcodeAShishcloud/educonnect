@@ -23,9 +23,9 @@ Requirements for milestone v1.1. Each maps to roadmap phases.
 
 ### Class Overrides
 
-- [ ] **CLAS-01**: Admin can reassign a class's teacher
-- [ ] **CLAS-02**: Admin can add or remove students from a class
-- [ ] **CLAS-03**: Admin can archive/delete a class; its meetings are cancelled, its exams closed, and existing submissions and results are preserved
+- [x] **CLAS-01**: Admin can reassign a class's teacher
+- [x] **CLAS-02**: Admin can add or remove students from a class
+- [x] **CLAS-03**: Admin can archive/delete a class; its meetings are cancelled, its exams closed, and existing submissions and results are preserved
 
 ### Cancel / Unpublish
 
@@ -92,9 +92,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | CANC-01 | Phase 8 | Complete |
 | CANC-02 | Phase 8 | Complete |
 | CANC-03 | Phase 8 | Complete |
-| CLAS-01 | Phase 9 | Pending |
-| CLAS-02 | Phase 9 | Pending |
-| CLAS-03 | Phase 9 | Pending |
+| CLAS-01 | Phase 9 | Complete |
+| CLAS-02 | Phase 9 | Complete |
+| CLAS-03 | Phase 9 | Complete |
 | ANNC-01 | Phase 10 | Pending |
 | ANNC-02 | Phase 10 | Pending |
 | ANNC-03 | Phase 10 | Pending |

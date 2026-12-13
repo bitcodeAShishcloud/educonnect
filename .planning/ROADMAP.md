@@ -78,10 +78,10 @@
   2. Admin can add or remove students from a class without corrupting an in-progress attempt.
   3. Admin can delete/archive a class: its meetings are cancelled, its exams closed, and existing submissions and results stay readable.
   4. Repeating the delete cascade is idempotent: exactly one audit entry and one notification, and no orphaned meetings, exams or submissions.
-**Plans**: 2/3 plans executed
+**Plans**: 3/3 plans executed
 - [x] 09-01-PLAN.md
 - [x] 09-02-PLAN.md
-- [ ] 09-03-PLAN.md
+- [x] 09-03-PLAN.md
 **UI hint**: yes
 
 ### Phase 10: Broadcast Announcements
