@@ -11,6 +11,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api/api_providers.dart';
+import '../../core/notifications/announcement_topic.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/routing/app_router.dart';
 import '../../features/auth/sign_in_screen.dart';
@@ -66,6 +68,25 @@ class AuthGate extends ConsumerWidget {
       // EnableNotificationsButton. Desktop needs no prompt, so its Firestore
       // listener starts here via the permission-free seam (WR-01, A7/T-03-09).
       unawaited(notificationService.startDesktopListener(user.uid));
+    });
+
+    // Everyone-topic membership follows the resolved role (10-03, A-10-05):
+    // students and teachers join the 'announcements-all' topic, admins leave
+    // it (and the server route refuses an admin subscribe regardless). The
+    // same callback gates the desktop global-announcements listener, so an
+    // admin desktop never receives the everyone surface; a null role
+    // (signed out or still resolving) closes both. Failures are swallowed
+    // inside the helper (A-10-09) and never break sign-in.
+    ref.listen<AsyncValue<String?>>(roleProvider, (previous, next) {
+      final role = next.value;
+      notificationService
+          .setAnnouncementsEnabled(role == 'student' || role == 'teacher');
+      if (ref.read(authStateProvider).value != null) {
+        unawaited(syncAnnouncementTopic(
+          subscribe: role == 'student' || role == 'teacher',
+          api: ref.read(apiClientProvider),
+        ));
+      }
     });
 
     switch (_statusOf(auth)) {

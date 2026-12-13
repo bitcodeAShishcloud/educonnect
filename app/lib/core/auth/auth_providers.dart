@@ -4,6 +4,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../notifications/announcement_topic.dart';
+
 /// Verbatim allow-list from functions/src/middleware.js:10.
 /// No fourth role value is introduced on the client.
 const Set<String> allowedRoles = <String>{'admin', 'teacher', 'student'};
@@ -21,7 +23,14 @@ final StreamProvider<User?> authStateProvider = StreamProvider<User?>((ref) {
 /// `notificationService.unregister(previousUid)`, which removes exactly the
 /// remembered FCM token. The shell therefore must go through this seam rather
 /// than clearing local state itself — the token removal is auth-event-driven.
-Future<void> signOut() => FirebaseAuth.instance.signOut();
+Future<void> signOut() async {
+  // Leave the everyone topic while the session (and its ID token) is still
+  // valid — on Web the unsubscribe rides the authenticated subscribe route,
+  // so it must precede FirebaseAuth sign-out (10-03, Pitfall 1). The helper
+  // never throws, so sign-out always proceeds.
+  await syncAnnouncementTopic(subscribe: false);
+  await FirebaseAuth.instance.signOut();
+}
 
 /// Last successfully decoded role, retained across provider invalidations so a
 /// transient token-read failure cannot strand a signed-in user with no role.
