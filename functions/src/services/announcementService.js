@@ -12,7 +12,7 @@
 // announcement into a 500 (Pattern 1, Pitfall 6).
 
 const { getFirestore } = require('../config/firebase');
-const { FieldValue } = require('firebase-admin/firestore');
+const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { ApiError } = require('../middleware');
 const { buildEntry, runAuditedTransaction } = require('./auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
@@ -20,6 +20,8 @@ const {
   ANNOUNCEMENT_AUDIENCES,
   ANNOUNCEMENT_BODY_MAX,
   ANNOUNCEMENT_EVENT_KIND,
+  ANNOUNCEMENT_MAX_LIMIT,
+  ANNOUNCEMENT_PAGE_SIZE,
   ANNOUNCEMENT_RATE_LIMIT,
   ANNOUNCEMENT_REQUEST_ID_MAX,
   ANNOUNCEMENTS_TOPIC,
@@ -306,12 +308,152 @@ async function sendAnnouncement(caller, input) {
   return result;
 }
 
-function estimateRecipients(_audience, _options) {
-  throw new ApiError('NOT_IMPLEMENTED', 500, 'estimateRecipients is planned in task 3');
+// --- reads: server-resolved estimate and paged history --------------------
+
+// The estimate is advisory: the send recomputes the audience inside its
+// transaction. `all` is one aggregation count (never a user listing); class
+// and user reuse the same resolver as the send without a transaction.
+async function estimateRecipients(audience, { classId = null, uid = null } = {}) {
+  if (!ANNOUNCEMENT_AUDIENCES.includes(audience)) {
+    throw new ApiError('INVALID_AUDIENCE', 422, 'audience must be all, class or user');
+  }
+  if (audience === 'class' && (typeof classId !== 'string' || classId.length === 0)) {
+    throw new ApiError('INVALID_CLASS_ID', 422, 'class_id is required for a class announcement');
+  }
+  if (audience === 'user' && (typeof uid !== 'string' || uid.length === 0)) {
+    throw new ApiError('INVALID_USER_ID', 422, 'uid is required for a user announcement');
+  }
+  if (audience === 'all') {
+    // count() takes the filters into account and streams no documents
+    // (Pitfall 4): admins are excluded by the role filter.
+    const snap = await firestoreProvider()
+      .collection('users')
+      .where('role', 'in', ['student', 'teacher'])
+      .count()
+      .get();
+    return { recipient_count: snap.data().count };
+  }
+  const resolved = await resolveAudience(audience, { classId, uid });
+  return { recipient_count: resolved.recipientCount };
 }
 
-function listAnnouncements(_options) {
-  throw new ApiError('NOT_IMPLEMENTED', 500, 'listAnnouncements is planned in task 3');
+function normalizePageLimit(limit) {
+  if (limit === undefined || limit === null) return ANNOUNCEMENT_PAGE_SIZE;
+  const value = typeof limit === 'string' && /^\d+$/.test(limit) ? Number(limit) : limit;
+  if (!Number.isInteger(value) || value < 1 || value > ANNOUNCEMENT_MAX_LIMIT) {
+    throw new ApiError(
+      'INVALID_QUERY',
+      422,
+      `limit must be an integer between 1 and ${ANNOUNCEMENT_MAX_LIMIT}`
+    );
+  }
+  return value;
+}
+
+// Same opaque codec as the audit projection: base64url of
+// `<created_at millis>:<document id>` so a tie on created_at stays
+// unambiguous through startAfter(ts, docId).
+function encodeAnnouncementCursor(doc, createdAt) {
+  const millis =
+    createdAt && typeof createdAt.toMillis === 'function'
+      ? createdAt.toMillis()
+      : Number(createdAt);
+  return Buffer.from(`${millis}:${doc.id}`, 'utf8').toString('base64url');
+}
+
+function decodeAnnouncementCursor(cursor) {
+  if (typeof cursor !== 'string' || cursor.length === 0 || cursor.length > 512) {
+    throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
+  }
+  const raw = Buffer.from(cursor, 'base64url').toString('utf8');
+  const match = /^(\d{1,15}):(.+)$/.exec(raw);
+  if (!match) {
+    throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
+  }
+  return { millis: Number(match[1]), docId: match[2] };
+}
+
+function toIsoString(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') return value;
+  if (typeof value.toDate === 'function') return value.toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  return null;
+}
+
+// Resolve display labels for the page only, reading each referenced user or
+// class document once (Map cache). The projection is exactly the ten fields
+// the admin history renders: no recipient_uids, no request_id, no tokens.
+async function projectAnnouncementPage(firestore, docs) {
+  const userCache = new Map();
+  const classCache = new Map();
+  const readUser = async (uid) => {
+    if (typeof uid !== 'string' || uid.length === 0) return null;
+    if (!userCache.has(uid)) {
+      const snap = await firestore.collection('users').doc(uid).get();
+      userCache.set(uid, snap.exists ? snap.data() ?? {} : null);
+    }
+    return userCache.get(uid);
+  };
+  const readClass = async (classId) => {
+    if (typeof classId !== 'string' || classId.length === 0) return null;
+    if (!classCache.has(classId)) {
+      const snap = await firestore.collection('classes').doc(classId).get();
+      classCache.set(classId, snap.exists ? snap.data() ?? {} : null);
+    }
+    return classCache.get(classId);
+  };
+
+  const entries = [];
+  for (const doc of docs) {
+    const data = doc.data() ?? {};
+    const creator = await readUser(data.created_by);
+    let audienceLabel = null;
+    if (data.audience === 'all') {
+      audienceLabel = 'Everyone';
+    } else if (data.audience === 'class') {
+      audienceLabel = (await readClass(data.class_id))?.batch_name ?? null;
+    } else if (data.audience === 'user') {
+      audienceLabel = (await readUser(data.recipient_uid))?.email ?? null;
+    }
+    entries.push({
+      id: doc.id,
+      body: data.body ?? null,
+      audience: data.audience ?? null,
+      class_id: data.class_id ?? null,
+      recipient_uid: data.recipient_uid ?? null,
+      recipient_count: data.recipient_count ?? null,
+      created_by: data.created_by ?? null,
+      created_by_email: creator?.email ?? null,
+      audience_label: audienceLabel,
+      created_at: toIsoString(data.created_at),
+    });
+  }
+  return entries;
+}
+
+async function listAnnouncements({ limit, cursor } = {}) {
+  const pageSize = normalizePageLimit(limit);
+  const firestore = firestoreProvider();
+  let query = firestore.collection('announcements').orderBy('created_at', 'desc');
+  if (cursor !== undefined && cursor !== null) {
+    const { millis, docId } = decodeAnnouncementCursor(cursor);
+    query = query.startAfter(Timestamp.fromMillis(millis), docId);
+  }
+
+  // Read one extra row: its presence is has_more, its absence is the last page.
+  const snap = await query.limit(pageSize + 1).get();
+  const docs = snap.docs ?? [];
+  const page = docs.slice(0, pageSize);
+  const hasMore = docs.length > pageSize;
+  const last = page[page.length - 1];
+
+  return {
+    announcements: await projectAnnouncementPage(firestore, page),
+    has_more: hasMore,
+    next_cursor:
+      hasMore && last ? encodeAnnouncementCursor(last, last.data().created_at) : null,
+  };
 }
 
 module.exports = {

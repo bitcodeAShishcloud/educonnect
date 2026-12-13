@@ -52,7 +52,7 @@ const {
   closeExam,
   unpublishExam,
 } = require('../services/examService');
-const { sendAnnouncement } = require('../services/announcementService');
+const { sendAnnouncement, estimateRecipients, listAnnouncements } = require('../services/announcementService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable. Teacher changes go exclusively through
@@ -551,6 +551,34 @@ function createAdminRouter() {
     try {
       const result = await sendAnnouncement(callerOf(req), req.body ?? {});
       res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/announcements/estimate?audience=&class_id=&uid= — the
+  // server-resolved recipient count shown before sending. Registered before
+  // the history route; the client never supplies a count.
+  router.get('/announcements/estimate', async (req, res, next) => {
+    try {
+      res.status(200).json(
+        await estimateRecipients(req.query.audience, {
+          classId: req.query.class_id,
+          uid: req.query.uid,
+        })
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/announcements?limit=&cursor= — newest-first admin history
+  // with server-resolved display labels and an opaque cursor.
+  router.get('/announcements', async (req, res, next) => {
+    try {
+      res.status(200).json(
+        await listAnnouncements({ limit: req.query.limit, cursor: req.query.cursor })
+      );
     } catch (err) {
       next(err);
     }
