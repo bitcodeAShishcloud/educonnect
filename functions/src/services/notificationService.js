@@ -53,6 +53,33 @@ function isDeadTokenError(error) {
   return DEAD_TOKEN_CODES.includes(code);
 }
 
+// `fcm_tokens` is client-writable and firestore.rules only constrains the
+// affected KEY (an owner may set it to any value), so every server read
+// validates the stored shape. A malformed value contributes no tokens instead
+// of throwing a spread error that would abort a whole fan-out (WR-01).
+function storedTokens(data) {
+  const stored = data?.fcm_tokens;
+  if (stored === undefined || stored === null) {
+    return [];
+  }
+  if (!Array.isArray(stored)) {
+    console.warn('[notifications] ignoring non-array fcm_tokens', {
+      type: typeof stored,
+    });
+    return [];
+  }
+  const tokens = stored.filter(
+    (token) => typeof token === 'string' && token.length > 0
+  );
+  if (tokens.length !== stored.length) {
+    console.warn('[notifications] ignoring malformed fcm_tokens entries', {
+      stored: stored.length,
+      valid: tokens.length,
+    });
+  }
+  return tokens;
+}
+
 // Prune by exact token, never by clearing the array. The array-contains
 // lookup finds the owning user document(s); arrayRemove removes only the one
 // dead token so healthy devices on the same account keep receiving pushes
@@ -266,6 +293,16 @@ async function notify(tokens, payload, send, recipientUids) {
         deadTokens.push(token);
       }
     });
+    // A chunk that reached no device resolved the same way as a delivered
+    // one; make that visible instead of counting it as a success (WR-01).
+    if (
+      responses.length > 0 &&
+      responses.every((result) => !result || result.success !== true)
+    ) {
+      console.warn('[notifications] multicast chunk delivered to no tokens', {
+        tokens: chunk.length,
+      });
+    }
   }
 
   const pruned = await pruneDeadTokens(deadTokens);
@@ -303,7 +340,7 @@ async function notifyClass(classId, payload, send) {
     // tokens and the desktop event recipient list; no client value reaches
     // either path (D-07, T-03-12).
     recipientUids.push(uid);
-    tokens.push(...(userSnap.data()?.fcm_tokens ?? []));
+    tokens.push(...storedTokens(userSnap.data()));
   }
 
   return notify(tokens, payload, send, recipientUids);
@@ -325,7 +362,10 @@ async function notifyUids(uids, payload, send) {
   ];
   const db = firestoreProvider();
   const pruned = [];
+  let slices = 0;
+  let failedSlices = 0;
   for (let i = 0; i < unique.length; i += MAX_EVENT_RECIPIENTS) {
+    slices += 1;
     const slice = unique.slice(i, i + MAX_EVENT_RECIPIENTS);
     const tokens = [];
     const recipients = [];
@@ -335,9 +375,25 @@ async function notifyUids(uids, payload, send) {
         continue;
       }
       recipients.push(uid);
-      tokens.push(...(snap.data()?.fcm_tokens ?? []));
+      tokens.push(...storedTokens(snap.data()));
     }
-    pruned.push(...(await notify(tokens, payload, send, recipients)));
+    // One slice's transport failure must not abort the remaining slices: a
+    // later slice can still deliver to its recipients (WR-01).
+    try {
+      pruned.push(...(await notify(tokens, payload, send, recipients)));
+    } catch (err) {
+      failedSlices += 1;
+      console.error('[notifications] recipient slice delivery failed', {
+        slice: slices,
+        recipients: recipients.length,
+        error: err && err.message ? err.message : String(err),
+      });
+    }
+  }
+  // Every slice failed: report it so the caller does not treat the send as a
+  // plain success. Partial failures stay non-fatal (they were logged above).
+  if (slices > 0 && failedSlices === slices) {
+    throw new Error(`delivery failed for all ${slices} recipient slices`);
   }
   return pruned;
 }
@@ -401,7 +457,7 @@ async function notifyUser(uid, payload, send) {
   if (!snap.exists) {
     return [];
   }
-  const tokens = snap.data()?.fcm_tokens ?? [];
+  const tokens = storedTokens(snap.data());
   return notify(tokens, payload, send, [uid]);
 }
 

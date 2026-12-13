@@ -391,6 +391,9 @@ test('a notifier failure is logged and the committed send still responds 200', a
         const json = await res.json();
         assert.equal(announcementDocs(fake).length, 1);
         assert.equal(json.announcement_id, announcementDocs(fake)[0][0]);
+        // The committed announcement is never an HTTP error, but the total
+        // delivery failure is reported in the body (WR-01).
+        assert.equal(json.delivery_failed, true);
       });
     }, { notifier: failing });
   } finally {

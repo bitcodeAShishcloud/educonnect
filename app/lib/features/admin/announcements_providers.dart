@@ -379,19 +379,23 @@ final AsyncNotifierProvider<AnnouncementHistoryNotifier,
 // --- send ------------------------------------------------------------------
 
 /// The server's answer to one send (a duplicate request_id returns the
-/// existing announcement with the same fields).
+/// existing announcement with the same fields). [deliveryFailed] is true when
+/// the announcement committed but the whole fan-out failed, so the screen
+/// must not show a success state.
 class AnnouncementSendOutcome {
   const AnnouncementSendOutcome({
     required this.announcementId,
     required this.audience,
     required this.recipientCount,
     required this.duplicate,
+    this.deliveryFailed = false,
   });
 
   final String announcementId;
   final String audience;
   final int recipientCount;
   final bool duplicate;
+  final bool deliveryFailed;
 
   factory AnnouncementSendOutcome.fromJson(Map<String, dynamic> json) {
     final rawCount = json['recipient_count'];
@@ -402,6 +406,7 @@ class AnnouncementSendOutcome {
       audience: json['audience'] is String ? json['audience'] as String : '',
       recipientCount: rawCount is num ? rawCount.toInt() : 0,
       duplicate: json['duplicate'] == true,
+      deliveryFailed: json['delivery_failed'] == true,
     );
   }
 }

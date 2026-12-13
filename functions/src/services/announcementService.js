@@ -303,11 +303,15 @@ async function sendAnnouncement(caller, input) {
   });
 
   // Post-commit only, and never for a duplicate (it produced no new state and
-  // must not push again). A delivery failure is logged, never rethrown.
+  // must not push again). A delivery failure is logged, never rethrown, but it
+  // is reported as delivery_failed so the caller cannot present a total
+  // fan-out failure as a plain success (WR-01).
+  let deliveryFailed = false;
   if (result.duplicate !== true) {
     try {
       await deliverAnnouncement(result.audience, result.announcement_id, delivery);
     } catch (err) {
+      deliveryFailed = true;
       console.error('[announcements] delivery failed', {
         announcementId: result.announcement_id,
         error: err && err.message ? err.message : String(err),
@@ -315,7 +319,7 @@ async function sendAnnouncement(caller, input) {
     }
   }
 
-  return result;
+  return { ...result, delivery_failed: deliveryFailed };
 }
 
 // --- reads: server-resolved estimate and paged history --------------------

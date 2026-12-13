@@ -474,3 +474,160 @@ test('a class with no students still reaches its teacher and missing or archived
     assert.equal(messaging.multicastSends.length + messaging.topicSends.length, before.sends);
   });
 });
+
+// --- WR-01: malformed tokens and total delivery failure --------------------
+
+test('a malformed client-written fcm_tokens value never aborts a class fan-out', async () => {
+  const fake = fakeFirestore({
+    users: {
+      bad: { uid: 'bad', role: 'student', fcm_tokens: 42 },
+      weird: { uid: 'weird', role: 'student', fcm_tokens: ['tok-ok', 7, ''] },
+      good: { uid: 'good', role: 'student', fcm_tokens: ['tok-good'] },
+    },
+    classes: {
+      c1: { class_id: 'c1', teacher_id: '', student_ids: ['bad', 'weird', 'good'] },
+    },
+  });
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    await withProviders(fake, async ({ messaging }) => {
+      const result = await announcementService.sendAnnouncement(adminCaller(), {
+        audience: 'class',
+        class_id: 'c1',
+        body: 'Still delivers',
+      });
+      assert.equal(result.recipient_count, 3);
+      assert.equal(result.delivery_failed, false);
+
+      // The two valid tokens are sent; the malformed user contributes none but
+      // the fan-out completes for everyone else.
+      assert.equal(messaging.multicastSends.length, 1);
+      assert.deepEqual(messaging.multicastSends[0].tokens.slice().sort(), [
+        'tok-good',
+        'tok-ok',
+      ]);
+      const [, event] = eventDocs(fake)[0];
+      assert.deepEqual(event.recipient_uids.slice().sort(), ['bad', 'good', 'weird']);
+    });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.ok(warnings.length >= 1, 'a malformed value is logged, not silently dropped');
+});
+
+test('a user send tolerates a malformed fcm_tokens value', async () => {
+  const fake = fakeFirestore({
+    users: { u1: { uid: 'u1', role: 'student', fcm_tokens: { not: 'an array' } } },
+  });
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    await withProviders(fake, async ({ messaging }) => {
+      const result = await announcementService.sendAnnouncement(adminCaller(), {
+        audience: 'user',
+        uid: 'u1',
+        body: 'Just you',
+      });
+      assert.equal(result.delivery_failed, false);
+      assert.equal(messaging.multicastSends.length, 0);
+      assert.equal(eventDocs(fake).length, 1);
+    });
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('a fan-out whose every slice fails is reported as delivery_failed, not plain success', async () => {
+  const fake = fakeFirestore({
+    users: {
+      s1: { uid: 's1', role: 'student', fcm_tokens: ['tok-s1'] },
+      s2: { uid: 's2', role: 'student', fcm_tokens: ['tok-s2'] },
+    },
+    classes: { c1: { class_id: 'c1', teacher_id: '', student_ids: ['s1', 's2'] } },
+  });
+  const failing = {
+    async send() {
+      throw new Error('unused');
+    },
+    async sendEachForMulticast() {
+      throw new Error('fcm down');
+    },
+  };
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args);
+  try {
+    await withProviders(
+      fake,
+      async () => {
+        const result = await announcementService.sendAnnouncement(adminCaller(), {
+          audience: 'class',
+          class_id: 'c1',
+          body: 'Nobody gets this',
+        });
+        // The announcement is committed, but the response says delivery
+        // failed: the route cannot present a plain 200 success body.
+        assert.equal(result.delivery_failed, true);
+        assert.equal(announcementDocs(fake).length, 1);
+        assert.equal(auditDocs(fake).length, 1);
+      },
+      { messaging: failing }
+    );
+  } finally {
+    console.error = originalError;
+  }
+  assert.ok(logs.length >= 1);
+});
+
+test('one failed slice does not stop the later slices of the same class', async () => {
+  const users = {};
+  const studentIds = [];
+  for (let i = 0; i < 1200; i += 1) {
+    const uid = `bulk-${i}`;
+    users[uid] = { uid, role: 'student', fcm_tokens: [`tok-${i}`] };
+    studentIds.push(uid);
+  }
+  const fake = fakeFirestore({
+    users,
+    classes: { bulk: { class_id: 'bulk', teacher_id: '', student_ids: studentIds } },
+  });
+  const attempts = [];
+  const flaky = {
+    async send() {
+      throw new Error('unused');
+    },
+    async sendEachForMulticast(message) {
+      attempts.push(message.tokens.length);
+      if (attempts.length === 1) throw new Error('first slice down');
+      return {
+        successCount: message.tokens.length,
+        failureCount: 0,
+        responses: message.tokens.map(() => ({ success: true })),
+      };
+    },
+  };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await withProviders(
+      fake,
+      async () => {
+        const result = await announcementService.sendAnnouncement(adminCaller(), {
+          audience: 'class',
+          class_id: 'bulk',
+          body: 'Mostly delivered',
+        });
+        // Not every slice failed, so this is not a total failure...
+        assert.equal(result.delivery_failed, false);
+        assert.deepEqual(attempts, [500, 500, 200]);
+        // ...and the two surviving slices still wrote their desktop events.
+        assert.equal(eventDocs(fake).length, 2);
+      },
+      { messaging: flaky }
+    );
+  } finally {
+    console.error = originalError;
+  }
+});

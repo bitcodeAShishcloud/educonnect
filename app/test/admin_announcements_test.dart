@@ -764,6 +764,32 @@ void main() {
     });
 
     testWidgets(
+        'a committed send whose whole delivery failed shows the warning, '
+        'never the success chip', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(
+          sendBody: '{"announcement_id":"a1","audience":"user",'
+              '"recipient_count":3,"duplicate":false,"delivery_failed":true}',
+        ),
+      );
+      await composeUser(tester);
+      await openAndConfirm(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('announcement-sent-confirmation')),
+        findsNothing,
+      );
+      expect(find.text(kAnnouncementDeliveryFailedCopy), findsOneWidget);
+      expect(
+        find.byKey(const Key('announcement-send-retry')),
+        findsNothing,
+        reason: 'the announcement is committed; a retry only replays it',
+      );
+    });
+
+    testWidgets(
         'a class send posts the class target and no uid, and the dialog '
         'names the batch with the estimate', (tester) async {
       final stub = await pumpAnnouncements(tester);

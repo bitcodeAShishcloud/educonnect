@@ -546,7 +546,10 @@ function createAdminRouter() {
   // POST /api/admin/announcements — the admin broadcast send (Phase 10,
   // ANNC-01/03). The audience, recipient list and count are resolved on the
   // server inside the audited transaction; the body only names a target and
-  // carries the text. Delivery happens after commit and never fails the send.
+  // carries the text. Delivery happens after commit and never fails the send:
+  // the response stays 200 (a committed announcement is never an error) but
+  // carries delivery_failed when nothing could be delivered, so the client
+  // never renders a success state it cannot back.
   router.post('/announcements', async (req, res, next) => {
     try {
       const result = await sendAnnouncement(callerOf(req), req.body ?? {});

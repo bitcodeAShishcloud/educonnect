@@ -36,6 +36,11 @@ const String kAnnouncementClassHelper = 'Everyone in this class receives it.';
 /// Verbatim UI-SPEC send-outcome copy, keyed by HTTP status at the widget.
 const String kAnnouncementSendErrorCopy =
     "We couldn't send that. Check your connection and try again.";
+// The announcement is committed but the whole fan-out failed: never render the
+// success chip in that case (WR-01).
+const String kAnnouncementDeliveryFailedCopy =
+    "The announcement was saved, but we couldn't deliver it. Recipients may "
+    'not be notified.';
 const String kAnnouncementInvalidCopy =
     "That announcement wasn't accepted. Check the message and audience, then "
     'try again.';
@@ -227,9 +232,16 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _sentCount = outcome.recipientCount;
         _pendingRequestId = null;
         _message.clear();
+        if (outcome.deliveryFailed) {
+          // Committed but undelivered: the request id is done (a retry would
+          // only replay the stored duplicate), and success must not be shown.
+          _sendError = kAnnouncementDeliveryFailedCopy;
+          _sendRetryable = false;
+        } else {
+          _sentCount = outcome.recipientCount;
+        }
       });
     } on ApiException catch (error) {
       if (!mounted) return;
