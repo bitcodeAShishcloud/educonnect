@@ -215,6 +215,9 @@ test('PATCH /admin/classes/:id merges in runTransaction and keeps a concurrent m
         created_at: 'server-time',
       },
     },
+    users: {
+      s3: { uid: 's3', role: 'student', email: 's3@example.test' },
+    },
   });
   fake.setRetryHook(() => {
     // A second writer commits s2 between the two callback attempts.
@@ -224,7 +227,7 @@ test('PATCH /admin/classes/:id merges in runTransaction and keeps a concurrent m
   await withProvider(fake, async () => {
     await withServer(async (base) => {
       const res = await request(base, 'PATCH', '/admin/classes/c1', 'admin-token', {
-        student_ids: ['s3'],
+        add_student_ids: ['s3'],
       });
       assert.equal(res.status, 200);
       assert.deepEqual(

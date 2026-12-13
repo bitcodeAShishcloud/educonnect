@@ -198,3 +198,105 @@ test('reassign: old teacher refused on join/create/results, new teacher publishe
   assert.equal(publishRes.status, 200, 'new teacher publishes the transferred draft');
   assert.equal((await publishRes.json()).status, 'published');
 });
+
+// --- Task 3: removed student's recorded attempt still finishes ---------------
+
+test('removed attempt holder autosaves and submits with server marks; removed non-holder is refused and creates no attempt', async () => {
+  const admin = await createUserWithRole('admin', 'admin');
+  const teacher = await createUserWithRole('teacher', 'teacher', {
+    scheduleClasses: true,
+    createExams: true,
+  });
+  const holder = await createUserWithRole('student', 'student');
+  const nonHolder = await createUserWithRole('student', 'student');
+
+  const classId = `class-remove-${SUFFIX}`;
+  const examId = `exam-remove-${SUFFIX}`;
+  const createdClass = await apiRequest('POST', '/admin/classes', admin.idToken, {
+    class_id: classId,
+    batch_name: 'Removal Batch',
+    teacher_id: teacher.uid,
+    student_ids: [holder.uid, nonHolder.uid],
+  });
+  assert.equal(createdClass.status, 200);
+
+  await getFirestore().collection('exams').doc(examId).set({
+    exam_id: examId,
+    class_id: classId,
+    teacher_id: teacher.uid,
+    title: 'Continuity Exam',
+    start_time: Timestamp.fromMillis(Date.now() - 60 * 1000),
+    duration_minutes: 30,
+    total_marks: 8,
+    status: 'published',
+    questions: [
+      { id: 'q1', question_text: 'Q1', options: ['a', 'b', 'c'], correct_option_index: 2, marks: 5 },
+      { id: 'q2', question_text: 'Q2', options: ['a', 'b', 'c'], correct_option_index: 0, marks: 3 },
+    ],
+  });
+
+  // The holder starts: the first in-window fetch writes the attempt record.
+  const fetchRes = await apiRequest('GET', `/student/exams/${examId}`, holder.idToken);
+  assert.equal(fetchRes.status, 200, 'enrolled student fetches the published exam');
+  const attemptSnap = await getFirestore()
+    .collection('exam_attempts')
+    .doc(`${examId}_${holder.uid}`)
+    .get();
+  assert.equal(attemptSnap.exists, true, 'attempt recorded on first fetch');
+
+  // Admin removes the holder mid-attempt.
+  const removeHolder = await apiRequest('PATCH', `/admin/classes/${classId}`, admin.idToken, {
+    remove_student_ids: [holder.uid],
+  });
+  assert.equal(removeHolder.status, 200);
+  const afterRemove = await removeHolder.json();
+  assert.deepEqual(afterRemove.student_ids, [nonHolder.uid]);
+
+  // Attempt-first authorization: autosave and submit still succeed.
+  const draftRes = await apiRequest('POST', '/exams/draft', holder.idToken, {
+    examId,
+    answers: { q1: 2 },
+  });
+  assert.equal(draftRes.status, 200, 'removed holder can autosave inside the attempt');
+
+  const submitRes = await apiRequest('POST', '/exams/submit', holder.idToken, {
+    examId,
+    answers: { q1: 2, q2: 1 },
+  });
+  assert.equal(submitRes.status, 200, 'removed holder can submit inside the attempt');
+  const submitBody = await submitRes.json();
+  assert.equal(typeof submitBody.marks_obtained, 'number');
+  assert.equal(submitBody.marks_obtained, 5, 'server-computed marks (q1 correct, q2 wrong)');
+
+  // No new access for a removed student without an attempt.
+  const removeNonHolder = await apiRequest('PATCH', `/admin/classes/${classId}`, admin.idToken, {
+    remove_student_ids: [nonHolder.uid],
+  });
+  assert.equal(removeNonHolder.status, 200);
+
+  const deniedFetch = await apiRequest('GET', `/student/exams/${examId}`, nonHolder.idToken);
+  assert.equal(deniedFetch.status, 403, 'removed non-holder fetch refused');
+  const nonHolderAttempt = await getFirestore()
+    .collection('exam_attempts')
+    .doc(`${examId}_${nonHolder.uid}`)
+    .get();
+  assert.equal(nonHolderAttempt.exists, false, 'no attempt created for the removed non-holder');
+
+  // The generic PATCH can no longer flip teacher or replace student_ids.
+  for (const patch of [{ teacher_id: 'x' }, { student_ids: [] }]) {
+    const res = await apiRequest('PATCH', `/admin/classes/${classId}`, admin.idToken, patch);
+    assert.equal(res.status, 422, `PATCH ${JSON.stringify(patch)} must be 422`);
+    assert.equal((await res.json()).error.code, 'INVALID_FIELD');
+  }
+
+  // Exactly the delta removals were audited with actual counts.
+  const auditSnap = await getFirestore()
+    .collection('audit_logs')
+    .where('action', '==', 'class.students')
+    .where('target_id', '==', classId)
+    .get();
+  assert.equal(auditSnap.docs.length, 2, 'one class.students entry per removal edit');
+  for (const doc of auditSnap.docs) {
+    assert.deepEqual(doc.data().summary, { students_added: 0, students_removed: 1 });
+  }
+});
