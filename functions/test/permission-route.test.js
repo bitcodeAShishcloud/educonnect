@@ -339,7 +339,10 @@ test('PATCH returns 404 for a missing target and 422 INVALID_TEACHER_ID for a no
 
 test('PATCH writes exactly one audit entry even when the transaction callback retries', async () => {
   const fake = seeded();
-  fake.setRetryHook(() => {});
+  let hookFires = 0;
+  fake.setRetryHook(() => {
+    hookFires += 1;
+  });
 
   await withProvider(fake, () =>
     withServer(async (base) => {
@@ -347,6 +350,7 @@ test('PATCH writes exactly one audit entry even when the transaction callback re
         createExams: true,
       });
       assert.equal(res.status, 200);
+      assert.equal(hookFires, 1, 'attempt 0 must be discarded and the callback re-run once');
 
       const rows = Object.values(fake.store.audit_logs ?? {});
       assert.equal(rows.length, 1, 'a retried transaction must commit exactly one audit row');

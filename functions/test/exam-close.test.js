@@ -425,13 +425,19 @@ test('close with a mismatched teacher is 409 TARGET_MISMATCH and changes nothing
 
 test('a forced transaction retry still commits exactly one close audit entry', async () => {
   const fake = fakeFirestore(seeded());
+  let hookFires = 0;
   fake.setRetryHook(() => {
+    hookFires += 1;
     fake.store.exams['exam-1'].title = 'Renamed concurrently';
   });
   useInjectedDeps(fake);
 
   await examService.closeExam('exam-1', ADMIN_CTX);
+  assert.equal(hookFires, 1, 'attempt 0 must be discarded and the callback re-run once');
   assert.equal(fake.store.exams['exam-1'].status, 'closed');
+  // Observable only if attempt 0 was discarded and the callback re-ran
+  // against the concurrently mutated store.
+  assert.equal(fake.store.exams['exam-1'].title, 'Renamed concurrently');
   assert.equal(auditEntries(fake).length, 1);
 });
 
