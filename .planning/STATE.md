@@ -5,16 +5,16 @@ milestone_name: Admin Control Center (In Progress)
 current_phase: 11
 current_phase_name: Hardening & Adversarial Verification
 status: executing
-stopped_at: Completed 11-01-PLAN.md
-last_updated: "2026-12-14T03:50:02.755Z"
+stopped_at: Completed 11-02-PLAN.md
+last_updated: "2026-12-14T03:55:47.340Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 11 execution started
-state_head: 6777a7c0fd75aaf1f07fc986d8854d9616ce8346
+state_head: fe0972e60749d85d8ad47e47d35db43c2c7908fc
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 22
-  completed_plans: 20
+  completed_plans: 21
   percent: 83
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 ## Current Position
 
 Phase: 11 (Hardening & Adversarial Verification) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-14 — Phase 11 execution started
 
@@ -63,6 +63,7 @@ Progress: [████████░░] 83%
 | Phase 10 P03 | 15min | 3 tasks | 15 files |
 | Phase 10 P04 | 30min | 3 tasks | 5 files |
 | Phase 11 P01 | 9min | 3 tasks | 8 files |
+| Phase 11 P02 | 4min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -128,6 +129,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 10]: Phase 10-04: history pages merge by id and keep loaded entries on failure; an external picker clear bumps a KeyedSubtree epoch because DropdownButtonFormField keeps its own state
 - [Phase 11]: 11-01: IN-01 audit cursor adds explicit descending document-id orderBy before pair startAfter (mirror of announcements); both cursor decoders cap millis at 253402300799999 -> typed 422
 - [Phase 11]: 11-01: EXAM_HAS_ATTEMPTS fires only while published (unpublishExam status check precedes attempts); after close unpublish is 409 INVALID_STATUS
+- [Phase 11]: 11-02: publish/archive/reassign forced-retry proofs pass with no production change — shipped claim-winner pattern already exactly-once; emulator repeat-calls assess sequential idempotency only, true contention remains operator UAT (A-11-05)
 
 ### Pending Todos
 
@@ -157,8 +159,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-14T03:50:02.139Z
-Stopped at: Completed 11-01-PLAN.md
+Last session: 2026-12-14T03:55:46.723Z
+Stopped at: Completed 11-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
