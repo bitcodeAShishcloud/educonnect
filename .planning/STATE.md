@@ -24,7 +24,7 @@ current_phase: 11
 See: .planning/PROJECT.md (updated 2026-12-11)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Phase 11 — Hardening & Adversarial Verification
+**Current focus:** Milestone v1.1 complete — awaiting next milestone definition
 
 ## Current Position
 
@@ -35,7 +35,7 @@ Last activity: 2026-12-14 — Milestone v1.1 completed and archived
 
 ## Performance Metrics
 
-**Velocity:** v1.0 shipped 26 plans across 5 phases (archived). v1.1 has no completed plans yet.
+**Velocity:** v1.0 shipped 26 plans across 5 phases (archived). v1.1 shipped 22 plans across 6 phases (archived 2026-12-14).
 **Per-Plan Metrics:**
 
 | Plan | Duration | Tasks | Files |
