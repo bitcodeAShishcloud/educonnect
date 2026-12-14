@@ -49,6 +49,7 @@ function fakeFirestore(initial = {}, hooks = {}) {
   let autoId = 0;
   let txQueue = Promise.resolve();
   let txIndex = 0;
+  let retryHook = null;
 
   function materialize(data) {
     const out = { ...data };
@@ -153,6 +154,9 @@ function fakeFirestore(initial = {}, hooks = {}) {
   return {
     calls,
     store,
+    setRetryHook(fn) {
+      retryHook = fn;
+    },
     collection(name) {
       const query = queryOn(name);
       return { doc: (id) => docRef(name, id), ...query };
@@ -163,28 +167,43 @@ function fakeFirestore(initial = {}, hooks = {}) {
         if (typeof hooks.beforeTransaction === 'function') {
           hooks.beforeTransaction(txIndex, store);
         }
-        const pending = [];
-        const tx = {
-          async get(target) {
-            if (target && target._isQuery) {
-              return runQuery(target._name, target._state);
-            }
-            return snapshot(target._name, target._id);
-          },
-          set(ref, data) {
-            pending.push(() => commitSet(ref._name, ref._id, data));
-          },
-          update(ref, data) {
-            pending.push(() => commitUpdate(ref._name, ref._id, data));
-          },
-          delete(ref) {
-            pending.push(() => {
-              if (store[ref._name]) delete store[ref._name][ref._id];
-            });
-          },
-        };
-        const result = await updateFunction(tx);
-        for (const commit of pending) commit();
+        // Emulate Firestore's callback retry (permission-revoke-cascade
+        // semantics): attempt 0's buffered writes are discarded when the
+        // hook is armed, and the callback re-runs against the unchanged
+        // store; only the final attempt commits. hooks.beforeTransaction
+        // runs only before the first attempt of this transaction.
+        let result;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const pending = [];
+          const tx = {
+            async get(target) {
+              if (target && target._isQuery) {
+                return runQuery(target._name, target._state);
+              }
+              return snapshot(target._name, target._id);
+            },
+            set(ref, data) {
+              pending.push(() => commitSet(ref._name, ref._id, data));
+            },
+            update(ref, data) {
+              pending.push(() => commitUpdate(ref._name, ref._id, data));
+            },
+            delete(ref) {
+              pending.push(() => {
+                if (store[ref._name]) delete store[ref._name][ref._id];
+              });
+            },
+          };
+          result = await updateFunction(tx);
+          if (attempt === 0 && retryHook) {
+            const hook = retryHook;
+            retryHook = null;
+            hook();
+            continue;
+          }
+          for (const commit of pending) commit();
+          break;
+        }
         return result;
       };
       const next = txQueue.then(run, run);
@@ -904,5 +923,66 @@ test('an archived class refuses meeting joins and exam starts for members while 
     assert.equal(fake.store.exam_attempts.live_s2, undefined, 'no attempt is written');
     assert.equal(fake.store.exam_drafts.live_s2, undefined, 'no draft is written');
     assert.equal(fake.store.submissions.live_s2, undefined, 'no submission is written');
+  });
+});
+
+// --- 11-02: forced transaction retry on the archive claim -------------------
+
+test('a forced transaction retry on the archive claim still commits exactly one audit row and the single-run notification set', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: { meeting_id: 'm1', class_id: 'c1', teacher_id: 't1', status: 'scheduled' },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 't1', status: 'published' },
+      },
+    })
+  );
+  let hookFires = 0;
+  fake.setRetryHook(() => {
+    hookFires += 1;
+  });
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.archiveClass(ADMIN, 'c1');
+
+    assert.equal(hookFires, 1, 'attempt 0 must be discarded and the claim callback re-run once');
+    assert.deepEqual(result, {
+      class_id: 'c1',
+      archived: true,
+      claimed: true,
+      complete: true,
+      meetings_cancelled: 1,
+      exams_closed: 1,
+    });
+    assert.ok(fake.store.classes.c1.archived_at instanceof Timestamp);
+    assert.equal(fake.store.classes.c1.archived_by, 'admin-1');
+    assert.equal(fake.store.meetings.m1.status, 'cancelled');
+    assert.equal(fake.store.exams.e1.status, 'closed');
+
+    const archives = auditEntries(fake, 'class.archive');
+    assert.equal(archives.length, 1, 'a retried archive claim must not write a second audit row');
+    assert.equal(archives[0].target_id, 'c1');
+    const cascades = auditEntries(fake, 'class.cascade');
+    assert.equal(
+      cascades.reduce((sum, entry) => sum + entry.summary.meetings_cancelled, 0),
+      1
+    );
+    assert.equal(cascades.reduce((sum, entry) => sum + entry.summary.exams_closed, 0), 1);
+
+    // Single-run multiset: one meeting-cancelled class push, one
+    // class-archived class push, one class-archived teacher push.
+    const classPushes = notifyCalls.filter((call) => call.fn === 'notifyClass');
+    const userPushes = notifyCalls.filter((call) => call.fn === 'notifyUser');
+    assert.equal(classPushes.length, 2);
+    assert.deepEqual(
+      classPushes.map((c) => c.payload.kind).sort(),
+      ['class-archived', 'meeting-cancelled']
+    );
+    assert.equal(userPushes.length, 1);
+    assert.equal(userPushes[0].uid, 't1');
+    assert.equal(userPushes[0].payload.kind, 'class-archived');
   });
 });

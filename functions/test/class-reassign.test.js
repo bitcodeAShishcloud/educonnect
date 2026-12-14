@@ -41,6 +41,7 @@ function fakeFirestore(initial = {}, hooks = {}) {
   const calls = [];
   let autoId = 0;
   let txIndex = 0;
+  let retryHook = null;
 
   function materialize(data) {
     const out = { ...data };
@@ -149,6 +150,9 @@ function fakeFirestore(initial = {}, hooks = {}) {
   return {
     calls,
     store,
+    setRetryHook(fn) {
+      retryHook = fn;
+    },
     collection(name) {
       const query = queryOn(name);
       return { doc: (id) => docRef(name, id), ...query };
@@ -158,28 +162,43 @@ function fakeFirestore(initial = {}, hooks = {}) {
       if (typeof hooks.beforeTransaction === 'function') {
         hooks.beforeTransaction(txIndex, store);
       }
-      const pending = [];
-      const tx = {
-        async get(target) {
-          if (target && target._isQuery) {
-            return runQuery(target._name, target._state);
-          }
-          return snapshot(target._name, target._id);
-        },
-        set(ref, data) {
-          pending.push(() => commitSet(ref._name, ref._id, data));
-        },
-        update(ref, data) {
-          pending.push(() => commitUpdate(ref._name, ref._id, data));
-        },
-        delete(ref) {
-          pending.push(() => {
-            if (store[ref._name]) delete store[ref._name][ref._id];
-          });
-        },
-      };
-      const result = await updateFunction(tx);
-      for (const commit of pending) commit();
+      // Emulate Firestore's callback retry (permission-revoke-cascade
+      // semantics): attempt 0's buffered writes are discarded when the
+      // hook is armed, and the callback re-runs against the unchanged
+      // store; only the final attempt commits. hooks.beforeTransaction
+      // runs only before the first attempt of this transaction.
+      let result;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const pending = [];
+        const tx = {
+          async get(target) {
+            if (target && target._isQuery) {
+              return runQuery(target._name, target._state);
+            }
+            return snapshot(target._name, target._id);
+          },
+          set(ref, data) {
+            pending.push(() => commitSet(ref._name, ref._id, data));
+          },
+          update(ref, data) {
+            pending.push(() => commitUpdate(ref._name, ref._id, data));
+          },
+          delete(ref) {
+            pending.push(() => {
+              if (store[ref._name]) delete store[ref._name][ref._id];
+            });
+          },
+        };
+        result = await updateFunction(tx);
+        if (attempt === 0 && retryHook) {
+          const hook = retryHook;
+          retryHook = null;
+          hook();
+          continue;
+        }
+        for (const commit of pending) commit();
+        break;
+      }
       return result;
     },
   };
@@ -615,5 +634,68 @@ test('a failed reassign drain leaves a resumable marker; a repeat call drains it
     // notifications are never repeated.
     assert.equal(notifyCalls.length, pushesAfterFailure + 1);
     assert.equal(notifyCalls.at(-1).payload.kind, 'meeting-cancelled');
+  });
+});
+
+// --- 11-02: forced transaction retry on the reassign claim ------------------
+
+test('a forced transaction retry on the reassign claim still commits exactly one audit row and one push per teacher', async () => {
+  const fake = fakeFirestore(
+    seedStore({
+      meetings: {
+        m1: {
+          meeting_id: 'm1',
+          class_id: 'c1',
+          teacher_id: 'oldTeacher',
+          jitsi_room_name: 'secret-room-1',
+          status: 'scheduled',
+        },
+      },
+      exams: {
+        e1: { exam_id: 'e1', class_id: 'c1', teacher_id: 'oldTeacher', status: 'draft' },
+        e2: { exam_id: 'e2', class_id: 'c1', teacher_id: 'oldTeacher', status: 'published' },
+      },
+    })
+  );
+  let hookFires = 0;
+  fake.setRetryHook(() => {
+    hookFires += 1;
+  });
+  const notifyCalls = [];
+
+  await withService(fake, notifyCalls, async () => {
+    const result = await classService.reassignClass(ADMIN, 'c1', 'newTeacher');
+
+    assert.equal(hookFires, 1, 'attempt 0 must be discarded and the claim callback re-run once');
+    assert.equal(result.class_id, 'c1');
+    assert.equal(result.teacher_id, 'newTeacher');
+    assert.equal(result.meetings_cancelled, 1);
+    assert.equal(result.exams_transferred, 2);
+    assert.equal(fake.store.classes.c1.teacher_id, 'newTeacher');
+    assert.equal(fake.store.meetings.m1.status, 'cancelled');
+    assert.equal(fake.store.exams.e1.teacher_id, 'newTeacher');
+    assert.equal(fake.store.exams.e2.teacher_id, 'newTeacher');
+
+    const reassigns = auditEntries(fake, 'class.reassign');
+    assert.equal(reassigns.length, 1, 'a retried reassign claim must not write a second audit row');
+    assert.equal(reassigns[0].target_id, 'c1');
+    assert.deepEqual(reassigns[0].summary, {
+      from_teacher_id: 'oldTeacher',
+      to_teacher_id: 'newTeacher',
+    });
+
+    // Single-run multiset: one meeting-cancelled class push and exactly one
+    // teacher-reassigned user push per teacher, no duplicated class push.
+    const classPushes = notifyCalls.filter((c) => c.fn === 'notifyClass');
+    const userPushes = notifyCalls.filter((c) => c.fn === 'notifyUser');
+    assert.equal(classPushes.length, 1);
+    assert.equal(classPushes[0].payload.kind, 'meeting-cancelled');
+    assert.equal(classPushes[0].payload.meetingId, 'm1');
+    assert.equal(userPushes.length, 2);
+    assert.deepEqual(userPushes.map((c) => c.uid).sort(), ['newTeacher', 'oldTeacher']);
+    for (const push of userPushes) {
+      assert.equal(push.payload.kind, 'teacher-reassigned');
+      assert.equal(push.payload.classId, 'c1');
+    }
   });
 });
