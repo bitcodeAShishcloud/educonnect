@@ -4,17 +4,17 @@ milestone: v1.1
 milestone_name: Admin Control Center (In Progress)
 current_phase: 11
 current_phase_name: Hardening & Adversarial Verification
-status: executing
-stopped_at: Completed 11-02-PLAN.md
-last_updated: "2026-12-14T03:55:47.340Z"
+status: verifying
+stopped_at: Completed 11-03-PLAN.md
+last_updated: "2026-12-14T12:29:57.896Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 11 execution started
-state_head: fe0972e60749d85d8ad47e47d35db43c2c7908fc
+state_head: 27f5fb752179246648f866fcb30e13875278c615
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 22
-  completed_plans: 21
+  completed_plans: 22
   percent: 83
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-11)
 
 Phase: 11 (Hardening & Adversarial Verification) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-14 — Phase 11 execution started
 
 Progress: [████████░░] 83%
@@ -64,6 +64,7 @@ Progress: [████████░░] 83%
 | Phase 10 P04 | 30min | 3 tasks | 5 files |
 | Phase 11 P01 | 9min | 3 tasks | 8 files |
 | Phase 11 P02 | 4min | 3 tasks | 4 files |
+| Phase 11 P03 | 512min | 3 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -130,6 +131,7 @@ Decisions are logged in PROJECT.md Key Decisions table. Carry-forward context re
 - [Phase 11]: 11-01: IN-01 audit cursor adds explicit descending document-id orderBy before pair startAfter (mirror of announcements); both cursor decoders cap millis at 253402300799999 -> typed 422
 - [Phase 11]: 11-01: EXAM_HAS_ATTEMPTS fires only while published (unpublishExam status check precedes attempts); after close unpublish is 409 INVALID_STATUS
 - [Phase 11]: 11-02: publish/archive/reassign forced-retry proofs pass with no production change — shipped claim-winner pattern already exactly-once; emulator repeat-calls assess sequential idempotency only, true contention remains operator UAT (A-11-05)
+- [Phase 11]: 11-03: quota estimate lives in BUILD.md §10 (BILLING.md keeps the caveat, cross-linked unsoftened; BILLING.md unmodified); worked-example totals verified arithmetically (832 reads/day, 35 writes/day on stated busy-day inputs); TEST-RESULTS.md replaced in place with observed Phase 11 counts (Functions unit 278, rules harness 88 checks, 19 integration files/88 tests one fresh session each, Flutter 309) — gated targets incl. true contention (A-11-05) remain operator UAT
 
 ### Pending Todos
 
@@ -159,8 +161,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-14T03:55:46.723Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-12-14T12:29:57.226Z
+Stopped at: Completed 11-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps

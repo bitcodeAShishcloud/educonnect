@@ -117,7 +117,7 @@
   3. Audit entries cannot be altered or deleted by any client, announcement audiences are isolated, and removing the last admin is rejected.
   4. A forced transaction retry produces exactly one push notification and one audit row.
   5. The free-tier quota estimate for audit writes, permission reads and broadcasts is documented, and all Functions, rules and Flutter suites pass.
-**Plans:** 2/3 plans executed
+**Plans:** 3/3 plans executed
 **Wave 1**
 - [x] 11-01-PLAN.md — Adversarial HTTP/rules scenarios for SC-1..SC-3 plus IN-01/IN-03 cursor fixes
 
@@ -125,7 +125,7 @@
 - [x] 11-02-PLAN.md — Forced-retry gap-fill (publish, archive, reassign) plus emulator repeat-call exactly-once proofs for SC-4
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 11-03-PLAN.md — Free-tier quota estimate in docs/BUILD.md plus full-suite run recorded in docs/TEST-RESULTS.md for SC-5
+- [x] 11-03-PLAN.md — Free-tier quota estimate in docs/BUILD.md plus full-suite run recorded in docs/TEST-RESULTS.md for SC-5
 **UI hint**: yes
 
 ## Progress
@@ -140,7 +140,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 8. Exam Continuity & Cancel/Unpublish | 4/4 | Complete    | 2026-12-13 |
 | 9. Class Overrides & Safe Cascades | 3/3 | Complete    | 2026-12-13 |
 | 10. Broadcast Announcements | 4/4 | Complete    | 2026-12-14 |
-| 11. Hardening & Adversarial Verification | 2/3 | In Progress | - |
+| 11. Hardening & Adversarial Verification | 3/3 | In Progress | - |
 
 ## Notes
 
