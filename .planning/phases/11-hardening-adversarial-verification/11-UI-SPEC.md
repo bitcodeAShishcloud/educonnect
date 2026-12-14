@@ -1,7 +1,8 @@
 ---
 phase: "11"
 slug: "hardening-adversarial-verification"
-status: draft
+status: approved
+reviewed_at: 2026-12-14T09:00:00Z
 shadcn_initialized: false
 preset: none
 created: "2026-12-14"
