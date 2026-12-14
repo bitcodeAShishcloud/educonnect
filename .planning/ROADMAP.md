@@ -131,7 +131,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 7. Admin-on-Behalf Actions | 4/4 | Complete    | 2026-12-12 |
 | 8. Exam Continuity & Cancel/Unpublish | 4/4 | Complete    | 2026-12-13 |
 | 9. Class Overrides & Safe Cascades | 3/3 | Complete    | 2026-12-13 |
-| 10. Broadcast Announcements | 3/4 | In Progress | - |
+| 10. Broadcast Announcements | 4/4 | Complete    | 2026-12-14 |
 | 11. Hardening & Adversarial Verification | 0/TBD | Not started | - |
 
 ## Notes
