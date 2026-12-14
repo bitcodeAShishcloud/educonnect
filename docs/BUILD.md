@@ -245,6 +245,63 @@ Counts are per invocation at steady state, excluding security-rule `get()` looku
 | Operation | Firestore reads | Firestore writes | FCM sends | Notes |
 |-----------|-----------------|------------------|-----------|-------|
 | Privileged request (fresh caller read) | 1 | 0 | 0 | One `users/{caller}` read per privileged request (`authorizePrivileged` re-reads the caller profile; no cache) |
+| On-behalf target read (extra) | +1 | 0 | 0 | Admin acting for a teacher adds one `users/{target}` read |
+| Teachers list (permission read) | 10 at example scale (1 query) | 0 | 0 | One `role == teacher` query returns one document per teacher (PERM-04) |
+| Permission grant/revoke (steady state) | 2 | 2 | 0 | Caller + target-in-transaction reads; user update + `permission.update` audit. Cascade probes (meetings ≤51, exams ≤51, attempts ≤1/exam) and a `permission.cascade` write fire only on true→false transitions, plus one fan-out per cancelled meeting |
+| On-behalf meeting schedule/end/cancel | 3 | 2 | Fan-out below | Caller + target + class/meeting-in-transaction reads; meeting write + audit (admin only); `notifyClass` fan-out after commit |
+| Exam create/publish/close/unpublish | 3–4 | 2 | Publish: fan-out below; else 0 | Caller + target + exam-in-transaction (+ class for create/publish; + attempts probe ≤1 for unpublish); exam write + audit (admin); publish fan-out only |
+| Class reassign cascade | Claim reads + drain probes | 2 + transitions | Fan-out per cancelled meeting | Claim reads class + new-teacher user; drain passes probe ≤51 meetings + ≤51 exams per pass; claim + audit + `class.cascade` per productive pass; +1 `notifyUser` per teacher (old/new) |
+| Class archive cascade | Claim read + drain probes | 2 + transitions | Fan-out per cancelled meeting | Claim reads the class; drains as reassign; claim + audit + `class.cascade` per productive pass; winner-only `notifyClass`/`notifyUser` |
+| Announcement — one user | 3 | 3 | Multicast (≤500 chunks) | Transaction reads user + rate-limit (+ key document if `request_id` supplied) and delivery adds 1 user read; writes announcement + rate-limit + audit (+ `request_ids` if supplied); ≤5 sends/min/admin |
+| Announcement — one class | ~22 at example scale | 4 | Multicast (≤500 chunks) | Class + rate-limit reads; delivery re-reads 1 user document per recipient (20 students + teacher at example scale); ⌈recipients/500⌉ event slices; ≤5 sends/min/admin |
+| Announcement — everyone | 1 aggregation | 3 | 1 topic send | One `count()` over students + teachers (admins excluded — count 99 at example scale); announcement + audit + rate-limit writes, **0 event writes**; one topic send to `announcements-all`; ≤5 sends/min/admin |
+| Announcement estimate | 1 read or 1 aggregation | 0 | 0 | User/class resolve via 1 read; everyone via 1 `count()`; advisory only, writes nothing |
+| Audit browse page | 26 | 0 | 0 | `limit + 1` reads (default 25 → 26); denormalized labels, no joins |
+| Announcement history page | ~27 | 0 | 0 | `limit + 1` plus ≤1 cached label read per distinct creator/recipient/class on the page |
+| Dashboard | 3 aggregations | 0 | 0 | Three `count()` aggregations |
+| Class notification fan-out (generic) | 1 + N | 1 per slice | Multicast (≤500 chunks) | `notifyClass` reads the class once, then re-reads every recipient user document (the N+1 recipient-read cost); one event document per ≤500-recipient slice |
+
+### Worked example — 100 users / 10 teachers / 1 admin
+
+Scale: 100 users total (89 students, 10 teachers, 1 admin), so an everyone announcement resolves count 99 (students + teachers only; admins excluded) with zero per-user reads and zero event writes. Volumes below are **assumed inputs for one busy example day** (A-11-09), not measurements — every total shows its multiplication. The fresh caller read is counted once in the first line; later lines are operation-specific reads on top of it. A class announcement to 20 students plus the teacher is the RESEARCH example at roughly 22 reads and 4 writes.
+
+Assumed volumes (example day): 200 privileged requests; 10 teachers-list views; 1 permission grant/revoke (no cascade firing); 5 on-behalf actions (2 meeting creates, 1 meeting cancel, 1 exam create, 1 exam publish); 1 exam close/unpublish; 1 class reassign and 1 class archive with no drain transitions; 2 one-user announcements; 1 class announcement (21 recipients); 1 everyone announcement; 5 announcement estimates; 10 audit pages; 5 history pages; 10 dashboard loads; 4 class fan-out events (2 meeting-create + 1 meeting-cancel + 1 exam-publish).
+
+| Line | Arithmetic (per-operation count × assumed volume = total) | Total |
+|------|------------------------------------------------------------|-------|
+| Fresh caller reads | 1 read × 200 privileged requests = 200 reads/day | 200 reads/day |
+| Teachers list | 10 documents × 10 views = 100 reads/day | 100 reads/day |
+| On-behalf target reads | 1 read × 5 on-behalf actions = 5 reads/day | 5 reads/day |
+| Permission grant/revoke | 1 target read × 1 = 1 read/day; 2 writes × 1 = 2 writes/day | 1 read/day, 2 writes/day |
+| Meeting create (operation-specific) | 1 class read × 2 = 2 reads/day; 2 writes × 2 = 4 writes/day | 2 reads/day, 4 writes/day |
+| Meeting cancel (operation-specific) | 1 meeting read × 1 = 1 read/day; 2 writes × 1 = 2 writes/day | 1 read/day, 2 writes/day |
+| Exam create (operation-specific) | 1 class read × 1 = 1 read/day; 2 writes × 1 = 2 writes/day | 1 read/day, 2 writes/day |
+| Exam publish (operation-specific) | 2 reads (exam + class) × 1 = 2 reads/day; 2 writes × 1 = 2 writes/day | 2 reads/day, 2 writes/day |
+| Exam close/unpublish | 1 exam read × 1 = 1 read/day; 2 writes × 1 = 2 writes/day | 1 read/day, 2 writes/day |
+| Class reassign (no drain transitions) | 2 claim reads × 1 = 2 reads/day; 2 writes × 1 = 2 writes/day | 2 reads/day, 2 writes/day |
+| Class archive (no drain transitions) | 1 claim read × 1 = 1 read/day; 2 writes × 1 = 2 writes/day | 1 read/day, 2 writes/day |
+| Announcement — one user | 3 reads × 2 = 6 reads/day; 3 writes × 2 = 6 writes/day | 6 reads/day, 6 writes/day |
+| Announcement — one class | ~22 reads × 1 = ~22 reads/day; 4 writes × 1 = 4 writes/day | ~22 reads/day, 4 writes/day |
+| Announcement — everyone | 1 aggregation × 1 = 1 aggregation/day; 3 writes × 1 = 3 writes/day; 0 event writes; 1 topic send × 1 = 1 send/day | 1 aggregation/day, 3 writes/day, 1 topic send/day |
+| Announcement estimate | 1 read/aggregation × 5 = 5 reads-or-aggregations/day; 0 writes | 5/day, 0 writes/day |
+| Audit browse | 26 reads × 10 pages = 260 reads/day | 260 reads/day |
+| Announcement history | ~27 reads × 5 pages = ~135 reads/day | ~135 reads/day |
+| Dashboard | 3 aggregations × 10 loads = 30 aggregations/day | 30 aggregations/day |
+| Class fan-out events | 22 reads (1 class + 21 recipients) × 4 events = 88 reads/day; 1 event write × 4 = 4 writes/day | 88 reads/day, 4 writes/day |
+
+Example-day sums from the lines above (arithmetic on the stated inputs): reads ≈ 200 + 100 + 5 + 1 + 2 + 1 + 1 + 2 + 1 + 2 + 1 + 6 + 22 + 5 + 260 + 135 + 88 = **≈832 reads/day** (plus 31 `count()` aggregations from the everyone/estimate/dashboard lines), and writes = 2 + 4 + 2 + 2 + 2 + 2 + 2 + 2 + 6 + 4 + 3 + 4 = **35 writes/day**. Mapped against the documented free quota: ≈832 reads/day vs Firestore **50K reads/day** (~1.7%); 35 writes/day vs **20K writes/day** (~0.2%); 0 deletes/day on these paths vs **20K deletes/day**; stored data at this scale is far under **1 GiB**. Admin-plane invocations ≈200/day × 30 days = **≈6,000 invocations/month** vs Functions **2M invocations/month** (~0.3%), with GB-seconds (**400K GB-seconds/month**), CPU-seconds (**200K CPU-seconds/month**) and egress (**5 GB/month**) scaling with that same small invocation count at 256 MiB. Auth users ≈100 vs **50K MAU**; FCM sends are **free** (no-cost). This estimate covers the admin control plane operations in the table; student exam-taking invocations add to the same quotas but are outside this section's per-operation table.
+
+Suite results for this release are recorded in [`docs/TEST-RESULTS.md`](TEST-RESULTS.md); this section makes no verification claim of its own.
+
+### What runs out first
+
+The binding constraint at this scale is **Firestore daily reads** — desktop listeners billing a read per delivered update, the N+1 fan-out recipient reads, and audit/history paging reads (260 + 135 + 88 of the ≈832 example-day reads) — not Functions invocations, which have large headroom (6,000/month vs 2M/month above). Announcements are additionally bounded at 5 sends/minute/admin (`{max: 5, windowMs: 60000}`), but meeting/exam fan-outs are not under that cap. Operator actions when reads grow: paginate every list (already `limit + 1` everywhere), cache label resolutions, bound fan-out slices (≤500 recipients per event), scope listeners narrowly, and watch for any future security-rule `get()` lookups (this ruleset performs none).
+
+### Guardrails recap
+
+Deployed guardrails in `functions/index.js`: `region: 'us-central1'`, `maxInstances: 5`, `memory: '256MiB'`, `timeoutSeconds: 60`. Recap: `maxInstances` 5 on the single `api` function, 256 MiB memory, region-pinned, budget alerts at $0/$1 (notify-only — a $0 budget alert is NOT a spend cap), emulator-first development, and disabling billing as the only true stop. See [`docs/BILLING.md`](BILLING.md) for the full caveat — no cap is instantaneous or hard, and this estimate is never a guarantee that spend cannot occur.
+
+[^quota-agg]: `count()` aggregations (everyone estimate/send, dashboard) are treated as one aggregation query each in this table, not as a precise billed-reads figure (A-11-10); at 100-user scale the difference cannot change the conclusion.
 
 ---
 
