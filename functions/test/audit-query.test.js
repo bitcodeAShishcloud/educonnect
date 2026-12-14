@@ -57,14 +57,15 @@ function fakeFirestore(initial = {}) {
   return {
     queries,
     collection(name) {
-      const state = { name, filters: [], order: null, limit: Infinity, after: null };
+      const state = { name, filters: [], orderings: [], limit: Infinity, after: null };
+      const fieldName = (field) => (typeof field === 'string' ? field : String(field));
       const query = {
         where(field, op, value) {
           state.filters.push({ field, op, value });
           return query;
         },
         orderBy(field, direction) {
-          state.order = { field, direction };
+          state.orderings.push({ field: fieldName(field), direction });
           return query;
         },
         startAfter(ts, docId) {
@@ -76,10 +77,12 @@ function fakeFirestore(initial = {}) {
           return query;
         },
         async get() {
+          const first = state.orderings[0];
           queries.push({
             name,
             filters: state.filters.map((filter) => ({ ...filter })),
-            order: state.order ? { ...state.order } : null,
+            order: first ? { ...first } : null,
+            orderings: state.orderings.map((ordering) => ({ ...ordering })),
             limit: state.limit,
             after: state.after,
           });
@@ -97,22 +100,42 @@ function fakeFirestore(initial = {}) {
               throw new Error(`unsupported op ${filter.op}`);
             });
           }
-          if (state.order) {
+          if (state.orderings.length > 0) {
+            const valueFor = (doc, field) =>
+              field === '__name__' ? doc.id : normalize(doc.data()[field]);
             docs.sort((a, b) => {
-              const am = normalize(a.data()[state.order.field]);
-              const bm = normalize(b.data()[state.order.field]);
-              if (am !== bm) return state.order.direction === 'desc' ? bm - am : am - bm;
-              return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+              for (const ordering of state.orderings) {
+                const av = valueFor(a, ordering.field);
+                const bv = valueFor(b, ordering.field);
+                if (av !== bv) {
+                  const cmp =
+                    typeof av === 'number' && typeof bv === 'number'
+                      ? av - bv
+                      : av < bv
+                        ? -1
+                        : 1;
+                  return ordering.direction === 'desc' ? -cmp : cmp;
+                }
+              }
+              // Implicit __name__ tie-break follows the last ordering's
+              // direction (the emulator returns descending ids for a single
+              // descending orderBy; page 1 here has no explicit docId order).
+              const lastDir = state.orderings[state.orderings.length - 1].direction;
+              if (a.id === b.id) return 0;
+              const asc = a.id < b.id ? -1 : 1;
+              return lastDir === 'desc' ? -asc : asc;
             });
           }
           if (state.after) {
             const boundary = normalize(state.after.ts);
+            const firstField = state.orderings[0] ? state.orderings[0].field : 'created_at';
+            const tie = state.orderings.find((ordering) => ordering.field === '__name__');
+            const tieDesc = !tie || tie.direction === 'desc';
             docs = docs.filter((doc) => {
-              const millis = normalize(doc.data()[state.order.field]);
-              return (
-                millis < boundary ||
-                (millis === boundary && doc.id > state.after.docId)
-              );
+              const millis = normalize(doc.data()[firstField]);
+              if (millis < boundary) return true;
+              if (millis > boundary) return false;
+              return tieDesc ? doc.id < state.after.docId : doc.id > state.after.docId;
             });
           }
           return { docs: docs.slice(0, state.limit) };
@@ -262,16 +285,33 @@ test('from/to become inclusive created_at bounds and a reversed range is INVALID
 
 // --- cursor ---------------------------------------------------------------
 
+const OVERSIZED_CURSOR = Buffer.from('999999999999999:doc-x', 'utf8').toString('base64url');
+const AT_MAX_CURSOR = Buffer.from('253402300799999:doc-b', 'utf8').toString('base64url');
+
 test('a malformed cursor is INVALID_CURSOR and a valid one starts after its timestamp and id', async () => {
   const fake = fakeFirestore({ audit_logs: {} });
   await withProvider(fake, async () => {
-    for (const cursor of ['not-a-cursor', Buffer.from('no-separator').toString('base64url'), '']) {
+    for (const cursor of [
+      'not-a-cursor',
+      Buffer.from('no-separator').toString('base64url'),
+      '',
+      OVERSIZED_CURSOR,
+    ]) {
       await assertApiError(() => listAudit({ cursor }), 'INVALID_CURSOR');
     }
+    // Exactly at the Timestamp maximum remains accepted (decoder level).
+    await listAudit({ cursor: AT_MAX_CURSOR });
+
     const cursor = Buffer.from('2000:doc-b', 'utf8').toString('base64url');
     await listAudit({ cursor });
-    assert.equal(fake.queries[0].after.ts.toMillis(), 2000);
-    assert.equal(fake.queries[0].after.docId, 'doc-b');
+    const recorded = fake.queries[fake.queries.length - 1];
+    assert.equal(recorded.after.ts.toMillis(), 2000);
+    assert.equal(recorded.after.docId, 'doc-b');
+    // IN-01: two cursor values require the explicit document-id orderBy.
+    assert.deepEqual(recorded.orderings, [
+      { field: 'created_at', direction: 'desc' },
+      { field: '__name__', direction: 'desc' },
+    ]);
   });
 });
 
@@ -292,7 +332,8 @@ test('cursor pagination returns tied-timestamp entries exactly once across pages
       if (!result.has_more) break;
       cursor = result.next_cursor;
     }
-    assert.deepEqual(seen, ['b', 'c', 'a']);
+    // IN-01 descending document-id tie-break: c, b (both 2000), then a (1000).
+    assert.deepEqual(seen, ['c', 'b', 'a']);
     assert.deepEqual([...new Set(seen)], seen, 'no entry may appear twice');
   });
 });

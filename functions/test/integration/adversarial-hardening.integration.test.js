@@ -399,3 +399,75 @@ test('an outsider gets 403 and a member gets 409 MEETING_CANCELLED on a cancelle
   assert.equal('join_url' in memberBody, false);
   if (roomName) assert.equal(JSON.stringify(memberBody).includes(roomName), false);
 });
+
+// --- AUDT-02: IN-01 page-2 ordering + IN-03 oversized cursor ---------------
+
+test('admin audit pages past page 1 with a stable descending document-id tie-break', async () => {
+  const admin = await createUserWithRole('audit-admin', 'admin');
+  await seedProfile({ ...admin, role: 'admin' });
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const target = `audit-probe-${suffix}`;
+  const base = 1700000000000;
+  const seeds = [
+    [`${target}-a`, base + 1000],
+    [`${target}-b`, base + 3000],
+    [`${target}-c`, base + 3000],
+    [`${target}-d`, base + 2000],
+  ];
+  const db = getFirestore();
+  for (const [id, millis] of seeds) {
+    await db.collection('audit_logs').doc(id).set({
+      actor_uid: admin.uid,
+      actor_role: 'admin',
+      actor_label: admin.email,
+      action: 'permission.update',
+      target_type: 'user',
+      target_id: target,
+      on_behalf_of: null,
+      summary: { changed: { scheduleClasses: { from: false, to: true } } },
+      outcome: 'success',
+      created_at: Timestamp.fromMillis(millis),
+      expire_at: Timestamp.fromMillis(millis + 180 * 24 * 60 * 60 * 1000),
+    });
+  }
+
+  const page1Res = await apiRequest('GET', `/admin/audit?target=${target}&limit=2`, admin.idToken);
+  assert.equal(page1Res.status, 200);
+  const page1 = await page1Res.json();
+  assert.deepEqual(page1.entries.map((e) => e.id), [`${target}-c`, `${target}-b`]);
+  assert.equal(page1.has_more, true);
+  assert.equal(typeof page1.next_cursor, 'string');
+
+  const page2Res = await apiRequest(
+    'GET',
+    `/admin/audit?target=${target}&limit=2&cursor=${encodeURIComponent(page1.next_cursor)}`,
+    admin.idToken
+  );
+  assert.equal(page2Res.status, 200, 'page 2 must not trigger the SDK cursor-arity rejection');
+  const page2 = await page2Res.json();
+  assert.deepEqual(page2.entries.map((e) => e.id), [`${target}-d`, `${target}-a`]);
+  assert.equal(page2.has_more, false);
+  assert.equal(page2.next_cursor, null);
+});
+
+test('oversized crafted cursors return 422 INVALID_CURSOR on both admin list endpoints', async () => {
+  const admin = await createUserWithRole('cursor-admin', 'admin');
+  await seedProfile({ ...admin, role: 'admin' });
+  const cursor = Buffer.from('999999999999999:some-doc', 'utf8').toString('base64url');
+
+  const auditRes = await apiRequest(
+    'GET',
+    `/admin/audit?cursor=${encodeURIComponent(cursor)}`,
+    admin.idToken
+  );
+  assert.equal(auditRes.status, 422);
+  assert.equal(await errorCode(auditRes), 'INVALID_CURSOR');
+
+  const annRes = await apiRequest(
+    'GET',
+    `/admin/announcements?cursor=${encodeURIComponent(cursor)}`,
+    admin.idToken
+  );
+  assert.equal(annRes.status, 422);
+  assert.equal(await errorCode(annRes), 'INVALID_CURSOR');
+});

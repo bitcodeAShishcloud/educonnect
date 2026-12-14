@@ -199,14 +199,17 @@ function seedFirestore(rows) {
   const firestore = {
     collection(name) {
       assert.equal(name, 'audit_logs');
-      const state = { filters: [], order: null, limit: Infinity, after: null };
+      const state = { filters: [], order: null, orderings: [], limit: Infinity, after: null };
+      const fieldName = (field) => (typeof field === 'string' ? field : String(field));
       const query = {
         where(field, op, value) {
           state.filters.push({ field, op, value });
           return query;
         },
         orderBy(field, direction) {
-          state.order = { field, direction };
+          const ordering = { field: fieldName(field), direction };
+          state.orderings.push(ordering);
+          if (!state.order) state.order = ordering;
           return query;
         },
         startAfter(ts, docId) {
@@ -223,22 +226,35 @@ function seedFirestore(rows) {
           for (const f of state.filters) {
             docs = docs.filter((d) => d.data()[f.field] === f.value);
           }
+          const toComparable = (doc, field) => {
+            if (field === '__name__') return doc.id;
+            const value = doc.data()[field];
+            return value && value.toMillis ? value.toMillis() : value;
+          };
           docs.sort((a, b) => {
-            const av = a.data()[state.order.field];
-            const bv = b.data()[state.order.field];
-            const am = av && av.toMillis ? av.toMillis() : av;
-            const bm = bv && bv.toMillis ? bv.toMillis() : bv;
-            if (am !== bm) return state.order.direction === 'desc' ? bm - am : am - bm;
+            for (const ordering of state.orderings) {
+              const am = toComparable(a, ordering.field);
+              const bm = toComparable(b, ordering.field);
+              if (am !== bm) {
+                const cmp = typeof am === 'number' && typeof bm === 'number' ? am - bm : am < bm ? -1 : 1;
+                return ordering.direction === 'desc' ? -cmp : cmp;
+              }
+            }
             return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
           });
           if (state.after) {
             const boundary = state.after.ts.toMillis
               ? state.after.ts.toMillis()
               : state.after.ts;
+            const firstField = state.orderings[0] ? state.orderings[0].field : 'created_at';
+            const tieDesc = state.orderings.some(
+              (ordering) => ordering.field === '__name__' && ordering.direction === 'desc'
+            );
             docs = docs.filter((d) => {
-              const value = d.data()[state.order.field];
+              const value = d.data()[firstField];
               const millis = value && value.toMillis ? value.toMillis() : value;
-              return millis < boundary || (millis === boundary && d.id > state.after.docId);
+              if (millis !== boundary) return millis < boundary;
+              return tieDesc ? d.id < state.after.docId : d.id > state.after.docId;
             });
           }
           return { docs: docs.slice(0, state.limit) };

@@ -10,7 +10,7 @@
 // permission updates) keeps secrets, answer keys, room names, FCM tokens,
 // grades and document snapshots out of a long-lived collection.
 
-const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { ApiError } = require('../middleware');
 const { db } = require('./firestoreService');
 const { isPermissionKey } = require('../constants/permissions');
@@ -330,7 +330,13 @@ function decodeCursor(cursor) {
   if (!match) {
     throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
   }
-  return { millis: Number(match[1]), docId: match[2] };
+  const millis = Number(match[1]);
+  // Cap before any Timestamp construction: the regex bounds digit count, not
+  // range, and a hostile oversized value must fail typed, never as a 500.
+  if (millis > 253402300799999) {
+    throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
+  }
+  return { millis, docId: match[2] };
 }
 
 function toIsoString(value) {
@@ -398,7 +404,13 @@ async function listAudit({ limit, cursor, actor, action, target, from, to } = {}
   query = query.orderBy('created_at', 'desc');
   if (cursor !== undefined && cursor !== null) {
     const { millis, docId } = decodeCursor(cursor);
-    query = query.startAfter(Timestamp.fromMillis(millis), docId);
+    // startAfter carries two cursor values (created_at, document id), so the
+    // document-id tie-breaker must be an explicit orderBy: the implicit one is
+    // not part of cursor validation and the SDK rejects the pair otherwise.
+    // (Mirror of announcementService.listAnnouncements, IN-01.)
+    query = query
+      .orderBy(FieldPath.documentId(), 'desc')
+      .startAfter(Timestamp.fromMillis(millis), docId);
   }
 
   // Read one extra row: its presence is has_more, its absence is the last page.

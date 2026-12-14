@@ -408,7 +408,13 @@ function decodeAnnouncementCursor(cursor) {
   if (!match) {
     throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
   }
-  return { millis: Number(match[1]), docId: match[2] };
+  const millis = Number(match[1]);
+  // Cap before any Timestamp construction: a hostile oversized value must
+  // fail with the typed 422, never as a 500 (IN-03, mirror of auditService).
+  if (millis > 253402300799999) {
+    throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
+  }
+  return { millis, docId: match[2] };
 }
 
 function toIsoString(value) {

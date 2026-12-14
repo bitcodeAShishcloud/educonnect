@@ -884,11 +884,20 @@ test('history refuses out-of-range limits and malformed cursors', async () => {
         (err) => err.code === 'INVALID_QUERY' && err.status === 422
       );
     }
-    for (const cursor of ['not-a-cursor', Buffer.from('nope', 'utf8').toString('base64url')]) {
+    for (const cursor of [
+      'not-a-cursor',
+      Buffer.from('nope', 'utf8').toString('base64url'),
+      // IN-03: oversized millis must fail typed 422, never a Timestamp 500.
+      Buffer.from('999999999999999:doc-x', 'utf8').toString('base64url'),
+    ]) {
       await assert.rejects(
         () => listAnnouncements({ cursor }),
         (err) => err.code === 'INVALID_CURSOR' && err.status === 422
       );
     }
+    // Exactly at the Timestamp maximum remains accepted (decoder level).
+    const atMax = Buffer.from('253402300799999:doc-x', 'utf8').toString('base64url');
+    const page = await listAnnouncements({ cursor: atMax });
+    assert.deepEqual(page.announcements, []);
   });
 });
