@@ -17,7 +17,7 @@
 - [x] **Phase 8: Exam Continuity & Cancel/Unpublish** - Cancel meetings and unpublish exams while in-progress attempts still finish and grade. (completed 2026-12-13)
 - [x] **Phase 9: Class Overrides & Safe Cascades** - Reassign teachers, manage students, and delete classes without orphans or broken attempts. (completed 2026-12-13)
 - [x] **Phase 10: Broadcast Announcements** - Announcements to a user, a class, or everyone, delivered as push and desktop fallback. (completed 2026-12-13)
-- [ ] **Phase 11: Hardening & Adversarial Verification** - Adversarial proof, retry/idempotency checks, and the free-tier quota estimate.
+- [x] **Phase 11: Hardening & Adversarial Verification** - Adversarial proof, retry/idempotency checks, and the free-tier quota estimate. (completed 2026-12-14)
 
 ## Phase Details
 
@@ -117,7 +117,7 @@
   3. Audit entries cannot be altered or deleted by any client, announcement audiences are isolated, and removing the last admin is rejected.
   4. A forced transaction retry produces exactly one push notification and one audit row.
   5. The free-tier quota estimate for audit writes, permission reads and broadcasts is documented, and all Functions, rules and Flutter suites pass.
-**Plans:** 3/3 plans executed
+**Plans:** 3/3 plans complete
 **Wave 1**
 - [x] 11-01-PLAN.md — Adversarial HTTP/rules scenarios for SC-1..SC-3 plus IN-01/IN-03 cursor fixes
 
@@ -140,7 +140,7 @@ Phases execute in numeric order: 6 → 7 → 8 → 9 → 10 → 11
 | 8. Exam Continuity & Cancel/Unpublish | 4/4 | Complete    | 2026-12-13 |
 | 9. Class Overrides & Safe Cascades | 3/3 | Complete    | 2026-12-13 |
 | 10. Broadcast Announcements | 4/4 | Complete    | 2026-12-14 |
-| 11. Hardening & Adversarial Verification | 3/3 | In Progress | - |
+| 11. Hardening & Adversarial Verification | 3/3 | Complete    | 2026-12-14 |
 
 ## Notes
 
