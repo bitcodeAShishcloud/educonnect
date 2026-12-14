@@ -31,13 +31,13 @@
     {
       "number": "11",
       "name": "Hardening & Adversarial Verification",
-      "status": "in_progress"
+      "status": "complete"
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step (verify)",
-    "reason": "Phase 6 of 6 · 83% · ready to verify"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-14T12:29:47.385Z"
+  "updated_at": "2026-12-14T14:39:27.907Z"
 }

@@ -1,5 +1,39 @@
 # Milestones
 
+## v1.1 Admin Control Center (Shipped: 2026-12-14)
+
+**Phases completed:** 6 phases, 22 plans, 64 tasks
+
+**Closeout type:** override_closeout — per-phase verification reports for Phases 6–10 are stale relative to later-phase source changes; Phase 11 (the release gate) re-ran every suite green on the final tree and the integration check confirmed all 20 requirements wired.
+
+**Known verification overrides:** 0 newly acknowledged UAT items this close (1 stale deferred-items entry resolved as already-fixed in Phase 11), 2 carried forward from the v1.0 close (see STATE.md Deferred Items).
+
+**Key accomplishments:**
+- Fresh-read caller authorization with default-deny per-teacher permissions, a transactional append-only audit log, an admin-only cursor projection, and deny-all Firestore rules/indexes/TTL configuration
+- Audited every shipped admin mutation inside its Firestore transaction, converged users.role with the role claim behind a last-admin guard, and finished the validated cursor-paginated audit projection with index-coverage proof
+- Typed default-deny caller state from /api/auth/me with a single stale-token refresh/retry, 403-driven invalidation, and accessible disabled-action gating on four teacher controls while End class stays usable
+- Two admin surfaces over the Phase 6 backend: a teacher permission screen whose every flip is a confirmed single-key PATCH with revert-on-failure, and a filterable cursor-paginated audit log with composed accessibility entries, both reached from new Overview admin-tools tiles
+- Action-context primitive plus meeting on-behalf create/status: ownership written to the selected teacher, one attributed audit entry per mutation, claim-based idempotency, and 409 mismatch rejection before any write
+- Context-aware exam create/publish plus a new attempt-safe close: ownership written to the selected teacher, one attributed audit entry per mutation, a server-window guard against voiding an in-progress attempt, and `teacherId` in the metadata projection
+- Read-only All results across every teacher with staged class/exam filters, a deep-linked exam, 25-row chunks and fail-closed states, plus `on_behalf_of` surfaced end-to-end in the audit log with the five Phase 7 action codes mirrored
+- An acting-as surface with a pinned attribution banner, the teacher meeting and exam forms extracted into shared composers, target-carrying on-behalf actions, one destructive close dialog and a filtered results deep link
+- Server-written exam attempt records with a write-once deadline snapshot, attempt-first authorization that survives a close, an always-allowed idempotent close, and an attempt-aware audited unpublish
+- A dedicated terminal `cancelMeeting` transition with a membership-first 409 join gate that withdraws the Jitsi room secret, an exactly-once attributed audit row, and a secret-free cancellation push/desktop event
+- A true→false-only revoke cascade inside the permission transaction — scheduled meetings cancelled, attempt-free exams drafted, attempted exams closed — with per-pass `permission.cascade` count summaries, post-commit secret-free pushes, bounded follow-up passes, and emulator proof that a started attempt still grades
+- The Phase 8 client surface: a cancelled chip and secret-free `meeting-cancelled` desktop copy, student Join suppression with a fixed 409 cancelled state, and admin Cancel/Unpublish controls with confirmations and refusal copy — all four mirrors in agreement, proven by 210 passing Flutter tests
+- Teacher reassignment as a claim+drain cascade and remove-capable membership deltas — both admin-only, validated against live user docs, audited exactly once, with attempt continuity proven in the emulator.
+- Archive-instead-of-delete: a claim-once marker transaction plus a bounded drain that cancels scheduled meetings and closes published exams while every submission, draft, attempt and result is preserved byte-for-byte, and every later write path refuses archived classes with 409 CLASS_ARCHIVED.
+- Classes screen rebuilt around reassign/add/remove/archive dialogs with verbatim UI-SPEC copy, archived read-only cards and member displays, plus Dart audit and desktop-notification mirrors — 240-test Flutter suite green.
+- Server send pipeline for announcements: one audited transaction persisting a server-resolved announcement with a 5/min fixed-window counter and request_id idempotency, opaque post-commit delivery, and thin estimate/history projections behind the admin mount
+- Three announcement transports behind one seam: deduplicated class fan-out with 500-bounded recipient events, one FCM topic send for everyone with no user listing, a caller-owned server topic-subscription route, and an emulator-proven API surface
+- Platform contracts closed: recipient-scoped announcement rules with a declared composite index, every notification/audit mirror updated in one change, a silent-seeded role-gated desktop announcements listener, generic Web/toast announcement copy, and a failure-swallowing topic helper wired to sign-in and sign-out
+- The admin announcement surface end to end: a server-authoritative composer with the estimate card, a confirmed single-flight send with status-keyed fixed copy and a retryable request_id, a 60-second rate-limit countdown, and the paged history section reachable from a new Overview tile
+- Same-token revocation, exam/cancelled-meeting continuity, last-admin and rules self-grant denials proven in a fresh emulator session, plus IN-01 audit page-2 ordering and IN-03 oversized-cursor 422 fixed in both decoders
+- publishExam, archive and reassign claims proven exactly-once under a forced transaction-callback retry at the fake seam, and publish/cancel/archive/announcement repeats proven exactly-once by scoped Admin-SDK counts in a fresh emulator session — with true contention explicitly left as an operator-UAT residual
+- Free-tier quota estimate documented in BUILD.md §10 with inputs beside every total and the no-hard-cap caveat verbatim, and the full Phase 11 suite re-run and recorded in place in TEST-RESULTS.md — every suite exit 0 with observed counts, SC-1..SC-5 mapped to named proofs, gated targets left as operator UAT
+
+---
+
 ## v1.0 EduConnect MVP (Shipped: 2026-11-28)
 
 **Phases completed:** 5 phases, 26 plans, 62 tasks
