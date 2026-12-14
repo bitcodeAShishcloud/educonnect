@@ -1,653 +1,560 @@
 # Phase 11: Hardening & Adversarial Verification - Research
 
 **Researched:** 2026-12-14
-**Domain:** Release-gate verification of the shipped v1.1 admin control plane — adversarial emulator scenarios, forced transaction-retry idempotency proofs, free-tier quota estimate, full-suite run
-**Confidence:** MEDIUM
+**Domain:** Cross-phase adversarial verification of the shipped v1.1 admin control plane (Firestore rules + Cloud Functions HTTP API + Flutter client), forced transaction-retry idempotency proofs, free-tier quota estimation, full-suite release gate
+**Confidence:** HIGH for in-repo surfaces (all source files read this session); MEDIUM for external quota figures (fetched live today from Firebase pricing); LOW only where explicitly tagged `[ASSUMED]`
 
 <user_constraints>
 ## User Constraints (from CONTEXT.md)
 
 ### Locked Decisions
-
-#### Decided autonomously
 - [Harness] Q: "How are adversarial scenarios executed?" → Selected: "Extend the tracked credential-free emulator harness in scripts/ with one scenario file per suite, one file per fresh emulator run" (reversible: test organization).
 - [Retry proof] Q: "How is exactly-one push/audit proven?" → Selected: "Fake-Firestore forced-retry hooks at the transaction seam plus emulator repeat-call assertions" (reversible: test seam).
 - [Quota estimate] Q: "What gets documented?" → Selected: "Per-operation Firestore reads/writes, FCM sends, and a worked example at 100 users / 10 teachers / 1 admin, mapped against the documented Spark/Blaze free quota" (reversible: documentation).
 - [UI contract] Q: "What UI surface does this phase own?" → Selected: "None added; documentation surfaces only (quota estimate in BUILD/TEST docs)" (reversible: docs).
 
 ### the agent's Discretion
-
 Scenario decomposition, test file layout, and documentation structure.
 
 ### Deferred Ideas (OUT OF SCOPE)
-
 None — this is the release gate.
+
 </user_constraints>
+
+## Project Constraints (from AGENTS.md)
+
+- **Tech stack**: Flutter (single codebase, all 6 targets) + Riverpod + Material 3; Node.js Firebase Cloud Functions (Gen 2) with Express-style routing; Firebase Auth, Firestore, FCM; Jitsi Meet via `jitsi_meet_flutter_sdk`. [VERIFIED: AGENTS.md:13]
+- **Infrastructure cost**: Free-tier-only — no paid services. Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan with a billing account; decision is to enable Blaze with a $0 budget alert and stay inside the free monthly quota. This must be documented honestly in Phase 1. [VERIFIED: AGENTS.md:14]
+- **Security**: Custom-claims RBAC verified in Firestore Rules AND in every Cloud Function. Exam access, timing, and grading must be server-enforced; the client is never authoritative. Room names must be generated server-side and hard to guess. [VERIFIED: AGENTS.md:15]
+- **Privacy/data**: No video recording or storage anywhere server-side. [VERIFIED: AGENTS.md:16]
+- **Firebase environment**: Fresh project. Phase 1 delivers setup steps, placeholder config, VAPID key generation steps, service-account JSON handling guidance, and a custom-claims setup script; no real credentials are available in this environment. [VERIFIED: AGENTS.md:17]
+- **Desktop limitations**: Desktop platforms cannot receive native FCM; fallback must be real (Firestore listeners + local notifications) and the limitation documented. [VERIFIED: AGENTS.md:18]
+- **Billing honesty (hard rule for Phase 11 docs)**: "Blaze has **no hard spend cap by default**" and "A budget alert is NOT a spend cap" — quote `docs/BILLING.md` verbatim, never soften. [VERIFIED: docs/BILLING.md:8-15]
+- **Never-treat-as-green rule**: "Report only what was actually built and tested here… Record every command run and its result; do not mark a gated target green." [VERIFIED: docs/BUILD.md:183-185]
 
 <phase_requirements>
 ## Phase Requirements
 
-Phase 11 has no new requirements; it is the release gate re-verifying all 20 v1.1 requirements [VERIFIED: .planning/ROADMAP.md:113]:
-
-> "**Requirements**: None directly (release gate re-verifying all 20 v1.1 requirements)"
+Phase 11 has **no new requirements** — it is the release gate re-verifying all 20 v1.1 requirements [VERIFIED: .planning/REQUIREMENTS.md:107]: "Phase 11 is the release gate re-verifying all 20." Each requirement below maps to the existing proof surface Phase 11 must re-run or extend into a named adversarial scenario.
 
 | ID | Description | Research Support |
 |----|-------------|------------------|
-| PERM-01 | Admin can allow or block each teacher's class scheduling (default blocked; every existing teacher is blocked at rollout) | Fresh-read `authorizePrivileged` + `requirePermission('scheduleClasses')` on teacher meeting create/start [VERIFIED: functions/src/routes/teacherRoutes.js:39,55-71]; existing emulator proof `functions/test/integration/permissions.integration.test.js:140,182` |
-| PERM-02 | Admin can allow or block each teacher's exam creation and publishing (default blocked) | `requirePermission('createExams')` on exam create/publish [VERIFIED: functions/src/routes/teacherRoutes.js:91,106-118]; existing proof `permissions.integration.test.js:237` |
-| PERM-03 | A blocked teacher sees the affected actions disabled with accessible labels, and the server rejects them regardless of the client | Server 403 `PERMISSION_REQUIRED` [VERIFIED: functions/src/middleware.js:119-125, quoted below]; UI labels are Phases 6–10 surfaces, unchanged here |
-| PERM-04 | Admin sees every teacher's current permission state in one place | `GET /admin/teachers` projection [VERIFIED: functions/src/routes/adminRoutes.js:652-670] |
-| BHLF-01 | Admin can schedule or end a meeting for any teacher | `resolveActionContext` + ownership-to-subject [VERIFIED: functions/src/middleware.js:153-206; functions/src/services/meetingService.js:125-134] |
-| BHLF-02 | Admin can create, publish or close an exam for any teacher's class | Same action-context shape [VERIFIED: functions/src/services/examService.js:601-612] |
-| BHLF-03 | Admin can view all submissions and results | `listSubmissions` owner/admin scoped [VERIFIED: functions/src/services/examService.js:911-925] |
-| BHLF-04 | Every on-behalf action records the admin actor and the target teacher in the audit log | `onBehalfOf` co-written in claim transactions [VERIFIED: functions/src/services/examService.js:646-661; functions/src/services/meetingService.js:169-184] |
-| CLAS-01 | Admin can reassign a class's teacher | `reassignClass` claim + bounded drain [VERIFIED: functions/src/services/classService.js:244-319] |
-| CLAS-02 | Admin can add or remove students from a class | Delta-only PATCH, `add_student_ids`/`remove_student_ids` [VERIFIED: functions/src/routes/adminRoutes.js:62-66,383-424] |
-| CLAS-03 | Admin can archive/delete a class; its meetings are cancelled, its exams closed, and existing submissions and results are preserved | Archive claim + cascade [VERIFIED: functions/src/routes/adminRoutes.js:449-474] |
-| CANC-01 | Admin can cancel any meeting; a cancelled meeting no longer releases the Jitsi room secret | `MEETING_CANCELLED` 409 after membership gate [VERIFIED: functions/src/services/meetingService.js:231-236, quoted below]; existing proof `meeting-join.integration.test.js:181` |
-| CANC-02 | Admin can unpublish/close any exam; attempts already started can finish and be graded | Attempt-first gates [VERIFIED: functions/src/services/examService.js:276-293,407-437] |
-| CANC-03 | Revoking a permission blocks future scheduling/creation, unpublishes not-started exams, and leaves in-progress attempts finishable | Revoke cascade true→false only [VERIFIED: functions/src/services/permissionService.js:276-278] |
-| ANNC-01 | Admin can send a plain-text announcement to one user, one class, or all users | Audiences `['all', 'class', 'user']` [VERIFIED: functions/src/constants/announcements.js:10] |
-| ANNC-02 | Announcements deliver as push and as a desktop-fallback event | Topic / `notifyUids` / `notifyUser` post-commit [VERIFIED: functions/src/services/announcementService.js:200-213]; per-kind whitelists in notificationService |
-| ANNC-03 | Announcements are rate-limited and recorded in the audit log | `{ max: 5, windowMs: 60000 }` [VERIFIED: functions/src/constants/announcements.js:20]; audit summary `{audience, recipient_count}` [VERIFIED: functions/src/services/auditService.js:99-101] |
-| AUDT-01 | Every privileged admin action records actor, action, target, summary, outcome, and server timestamp | `buildEntry` fixed schema [VERIFIED: functions/src/services/auditService.js:194-212] |
-| AUDT-02 | Admin can browse a paginated, filterable audit log | `listAudit` cursor pagination [VERIFIED: functions/src/services/auditService.js:364-416] — **but see Pitfall 7 (IN-01 page-2 cursor defect)** |
-| AUDT-03 | Audit entries are server-written only, client-immutable, free of secrets or answer keys, and expire after 180 days | Rules deny-all [VERIFIED: firestore.rules:127-131]; `RETENTION_MS = 180 * 24 * 60 * 60 * 1000` [VERIFIED: functions/src/services/auditService.js:19] |
+| PERM-01 | Admin can allow/block each teacher's class scheduling (default blocked) | `permissionService.setPermissions` is the sole writer of `users.permissions` [VERIFIED: functions/src/services/permissionService.js:3-5]; emulator proof exists in `permissions.integration.test.js` (grant→admitted, revoke→403) — Phase 11 crit-1 scenario re-proves on the very next request |
+| PERM-02 | Admin can allow/block each teacher's exam creation and publishing (default blocked) | Same writer; exam gating asserted at `permissions.integration.test.js:237-273` [VERIFIED: read this session] |
+| PERM-03 | Blocked teacher sees actions disabled; server rejects regardless of client | `requirePermission` default-deny `[VERIFIED: functions/src/middleware.js:119-124]` + `PERMISSION_REQUIRED` 403; UI gating is advisory only |
+| PERM-04 | Admin sees every teacher's permission state in one place | `GET /admin/teachers` projection [VERIFIED: functions/src/routes/adminRoutes.js:649-670]; quota row = one `role == teacher` query |
+| BHLF-01 | Admin can schedule/end a meeting for any teacher | `resolveActionContext` actor/subject split [VERIFIED: middleware.js:153-206]; ownership written to subject [VERIFIED: meetingService.js:128-129] |
+| BHLF-02 | Admin can create/publish/close an exam for any teacher's class | Same context; `createExam`/`publishExam`/`closeExam` in examService.js:562-823 |
+| BHLF-03 | Admin can view all submissions and results | `listSubmissions` + `assertTeacherOwner` admin branch [VERIFIED: examService.js:533-545, 911-925] |
+| BHLF-04 | Every on-behalf action records admin actor + target teacher in audit | `onBehalfOf` on every admin co-write, e.g. meeting create [VERIFIED: meetingService.js:169-183]; summary allow-list excludes room names |
+| CLAS-01 | Admin can reassign a class's teacher | `reassignClass` claim+drain [VERIFIED: classService.js:244-473]; repeat call = idempotent no-op (emulator repeat-call target) |
+| CLAS-02 | Admin can add/remove students from a class | Delta-only PATCH, `add_student_ids`/`remove_student_ids` [VERIFIED: adminRoutes.js:57-66, 362-429]; raw `student_ids` replacement refused 422 |
+| CLAS-03 | Admin can archive/delete a class; meetings cancelled, exams closed, submissions preserved | `archiveClass` additive `archived_at` marker, nothing deleted [VERIFIED: classService.js:482-668] |
+| CANC-01 | Admin can cancel any meeting; cancelled meeting releases no Jitsi secret | `cancelMeeting` terminal transition [VERIFIED: meetingService.js:437-529]; join gate `MEETING_CANCELLED` 409 after membership check [VERIFIED: meetingService.js:231-236] |
+| CANC-02 | Admin can unpublish/close any exam; started attempts finish and grade | Attempt-first authorization: `exam_attempts/{examId_uid}` deadline snapshot [VERIFIED: examService.js:56-114]; submit path lines 407-437 |
+| CANC-03 | Revoking permission blocks future scheduling/creation, unpublishes not-started exams, leaves in-progress attempts finishable | Revoke cascade true→false only [VERIFIED: permissionService.js:276-278]; no-attempt→draft, has-attempt→closed (lines 178-193) |
+| ANNC-01 | Admin can send plain-text announcement to one user / one class / all users | `sendAnnouncement` server-resolved audiences [VERIFIED: announcementService.js:145-194, 236-347] |
+| ANNC-02 | Announcements deliver as push + desktop-fallback event | `deliverAnnouncement` post-commit [VERIFIED: announcementService.js:200-213]; per-kind whitelists [VERIFIED: notificationService.js:149-186] |
+| ANNC-03 | Announcements rate-limited and audit-logged | Fixed window refuse 6th [VERIFIED: announcementService.js:221-234]; `announcement.send` summary exactly `{audience, recipient_count}` [VERIFIED: auditService.js:101] |
+| AUDT-01 | Every privileged admin action records actor, action, target, summary, outcome, server timestamp | `buildEntry` fixed schema [VERIFIED: auditService.js:169-213]; `created_at: FieldValue.serverTimestamp()` line 208 |
+| AUDT-02 | Admin can browse a paginated, filterable audit log | `listAudit` limit+1 cursor paging [VERIFIED: auditService.js:364-416] — **but see IN-01/IN-03 defects below; Phase 11 must probe page 2 and crafted cursors** |
+| AUDT-03 | Audit entries server-written only, client-immutable, secret-free, expire after 180 days | Rules deny-all [VERIFIED: firestore.rules:127-131]; scalar-only summary allow-list [VERIFIED: auditService.js:69-102, 147-167]; TTL field + index exemption [VERIFIED: firestore.indexes.json:146-152] |
+
 </phase_requirements>
 
 ## Summary
 
-Phase 11 adds no product behavior [VERIFIED: .planning/phases/11-hardening-adversarial-verification/11-CONTEXT.md:9]:
+Phase 11 is a **verification-only release gate**: no new product behavior may be added (locked in CONTEXT.md: "No new product features; any defect found is fixed minimally with regression tests"). The codebase already contains most of the machinery the roadmap's five success criteria need — a credential-free rules harness with 86 runtime checks [VERIFIED: .planning/phases/11-hardening-adversarial-verification/11-CONTEXT.md:32], 17 per-suite emulator integration files under `functions/test/integration/`, six named forced-transaction-retry unit tests, and a claim-transaction pattern (state claimed inside the transaction, audit co-written in the same commit, FCM only after commit) repeated consistently across permission, exam, meeting, class, and announcement services. Phase 11's real work is therefore (a) consolidating the per-phase proofs into **named cross-phase adversarial scenarios** — one per roadmap criterion, each runnable in its own fresh emulator session; (b) closing the **forced-retry gaps** where a claim transition has no retry proof yet (publish, archive/reassign claim, announcement duplicate path); (c) dispositioning two **known live defects** found by Phase 10 verification — the audit cursor-pair bug (IN-01) and the oversized-cursor 500 (IN-03) — which an adversarial audit-browse scenario will expose; and (d) writing the free-tier quota estimate and re-recording the full suite in `docs/TEST-RESULTS.md`, whose checked-in content is still the stale Phase 5 baseline.
 
-> "No new product features; any defect found is fixed minimally with regression tests."
+The most important planning fact: **several roadmap criteria are already proven per-phase but not yet as cross-phase adversarial sequences in a single session** (e.g. revoke→next-request denial exists in `permissions.integration.test.js`, submit-after-close in `on-behalf-exams.integration.test.js:193` and `class-overrides.integration.test.js:668`, cancelled-join denial in `meeting-join.integration.test.js:181`). The planner should decompose by criterion and either (i) add one consolidated adversarial integration file that replays the full attack sequences end-to-end, or (ii) extend the existing per-suite files — CONTEXT.md leaves layout to the agent's discretion. What is **not** discretionary: one file per fresh `emulators:exec` session (shared-state count assertions are a documented failure mode), credential-free `demo-educonnect` only, and every criterion mapping to a named, runnable command recorded with exit code in TEST-RESULTS.md.
 
-The shipped control plane already implements every mechanism the five roadmap success criteria assert: fresh per-request profile reads with a fail-closed stale-token check, default-deny permission gates, attempt-backed exam continuity, a terminal cancelled-meeting state that withdraws the room secret, deny-all audit rules with a summary whitelist, server-resolved announcement audiences with a fixed-window rate limit, and last-admin guards in both the delete and role-change transactions. Much of the proof also already exists as named tests in the 17 emulator integration files and the rules harness. Phase 11's real work is therefore (1) a coverage map from each ROADMAP criterion to its existing proof, (2) the missing adversarial variants — self-grant through the `users` rule, non-starter read of a closed exam, outsider-on-cancelled-meeting status leak, same-token revoke denial, emulator repeat-call exactly-once counts — (3) forced-retry proofs consolidated at the fake-Firestore transaction seam, (4) a per-operation quota estimate at the locked 100/10/1 scale, and (5) a full-suite run recorded honestly in `docs/TEST-RESULTS.md`. Two known defects sit directly on paths this phase will probe: audit-log page-2 cursor paging (IN-01) and crafted-cursor timestamps surfacing as 500 instead of 422 (IN-03); the planner must decide inclusion up front (see Open Questions).
-
-**Primary recommendation:** Plan Phase 11 as one coverage-map + gap-fill proof phase: reuse the existing emulator integration files and fake-retry harnesses wherever a named proof already exists, add one new hardening integration file (fresh emulator session) plus targeted rules-harness checks for the gaps named in the scenario matrix below, prove exactly-once twice (forced retry in unit fakes, repeat-call in the emulator counted via Admin-SDK reads of `audit_logs`/`notification_events`), and close with the quota estimate and a full-suite run recorded in place in `docs/TEST-RESULTS.md`.
-
-## Project Constraints (from AGENTS.md)
-
-- Tech stack [VERIFIED: AGENTS.md:13]: "Flutter (single codebase, all 6 targets) + Riverpod + Material 3; Node.js Firebase Cloud Functions (Gen 2) with Express-style routing; Firebase Auth, Firestore, FCM; Jitsi Meet via `jitsi_meet_flutter_sdk`."
-- Infrastructure cost [VERIFIED: AGENTS.md:14]: "Free-tier-only — no paid services. Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan with a billing account; decision is to enable Blaze with a $0 budget alert and stay inside the free monthly quota. This must be documented honestly in Phase 1."
-- Security [VERIFIED: AGENTS.md:15]: "Custom-claims RBAC verified in Firestore Rules AND in every Cloud Function. Exam access, timing, and grading must be server-enforced; the client is never authoritative. Room names must be generated server-side and hard to guess."
-- Privacy/data [VERIFIED: AGENTS.md:16]: "No video recording or storage anywhere server-side."
-- Firebase environment [VERIFIED: AGENTS.md:17]: "Fresh project. Phase 1 delivers setup steps, placeholder config, VAPID key generation steps, service-account JSON handling guidance, and a custom-claims setup script; no real credentials are available in this environment."
-- Desktop limitations [VERIFIED: AGENTS.md:18]: "Desktop platforms cannot receive native FCM; fallback must be real (Firestore listeners + local notifications) and the limitation documented."
-- GSD workflow enforcement (AGENTS.md:191-199): do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
+**Primary recommendation:** Three coarse plans — (1) cross-phase adversarial emulator scenarios for criteria 1–3 plus rules-harness additions, including the audit-cursor probes that surface IN-01/IN-03 for minimal fix; (2) forced-retry gap-fill at the fake-Firestore seam plus emulator repeat-call assertions for criterion 4; (3) quota-estimate documentation + full-suite run + TEST-RESULTS/adversarial-register recording for criterion 5.
 
 ## Architectural Responsibility Map
 
 | Capability | Primary Tier | Secondary Tier | Rationale |
 |------------|-------------|----------------|-----------|
-| Authentication / token verification | API / Backend (Functions `authenticate`) | Firebase Auth emulator (test seed) | Identity comes only from the verified ID token [VERIFIED: functions/src/middleware.js:29-37] |
-| Role + permission freshness (revoke/demote) | API / Backend (`authorizePrivileged` fresh profile read) | Firestore `users/{uid}` document | "every privileged request re-reads the profile instead of trusting the token" [VERIFIED: functions/src/middleware.js:59-62] |
-| Permission gates on teacher mutations | API / Backend (`requirePermission`) | Browser/Client (advisory disabled labels only) | Default-deny `=== true` check server-side [VERIFIED: functions/src/middleware.js:120-124] |
-| Firestore direct-access denial (audit, attempts, exams, submissions) | Database / Storage (Security Rules) | API / Backend (sole read/write projections) | Deny-all matches are the contract the rules harness asserts [VERIFIED: firestore.rules:54-131] |
-| Exam continuity after close/cancel | API / Backend (attempt record = authorization fact) | Database (`exam_attempts`, Admin-SDK-only) | Live attempt skips release/enrollment/window gates [VERIFIED: functions/src/services/examService.js:407-413] |
-| Cancelled-meeting secret withdrawal | API / Backend (`getJoinInfo` status gate) | Database (`meetings.status`) | Membership 403 precedes cancelled 409 so outsiders learn no status [VERIFIED: functions/src/services/meetingService.js:227-236] |
-| Audit immutability | Database (rules `allow read, write: if false`) | API / Backend (only writer/reader via `auditService`) | [VERIFIED: firestore.rules:129-131; functions/src/services/auditService.js:3-6] |
-| Announcement audience isolation | Database (rules recipient match) + API (server-resolved recipients) | CDN/Static — none | Rules: `audience == 'all' \|\| uid in recipient_uids` [VERIFIED: firestore.rules:115-118] |
-| Exactly-once side effects under retry | API / Backend (claim transaction, post-commit winner-only notify) | Database (transaction conflict retry) | State+audit inside tx; FCM after commit [VERIFIED: functions/src/services/auditService.js:215-248] |
-| Free-tier quota estimation | Documentation (BUILD/BILLING docs) | Database / API usage counters (inputs, not runtime tiers) | Estimate is a doc surface per locked UI decision |
+| Revoked-teacher denial (next request) | API / Backend (Functions middleware) | Firestore rules | Permissions live in `users/{uid}` and are re-read per request by `authorizePrivileged` [VERIFIED: middleware.js:90-111]; rules never see the flags (Admin-SDK-only writes), so freshness is a server-read property, proven over HTTP |
+| Demoted-admin stale token rejection | API / Backend | Auth (claim issuance) | `TOKEN_STALE` fires when document role ≠ token role claim [VERIFIED: middleware.js:97-100]; the claim itself only changes on re-auth in emulator |
+| Exam continuity (submit after close) | API / Backend + Database | — | Attempt record is server-written Firestore state read by examService on every gate [VERIFIED: examService.js:319-328, 407-413] |
+| Cancelled-meeting join denial | API / Backend | Database / Storage (rules deny-all) | Room secret released only by `getJoinInfo` after membership + status gates [VERIFIED: meetingService.js:208-254]; clients can never read `meetings` directly [VERIFIED: firestore.rules:54-61] |
+| Audit immutability | Database / Storage (Firestore rules) | API / Backend | Rules are deny-all for every context [VERIFIED: firestore.rules:127-131]; the API projection is the sole read path [VERIFIED: auditService.js:3-6] |
+| Announcement audience isolation | Database / Storage (rules) | API / Backend | Recipient-scoped read rule [VERIFIED: firestore.rules:115-118]; audience resolved server-side [VERIFIED: announcementService.js:145-194] |
+| Last-admin removal rejection | API / Backend | Database / Storage | Admin count read inside the delete/demote transaction [VERIFIED: adminRoutes.js:255-261; authRoutes.js:95-101]; rules deny all client deletes [VERIFIED: firestore.rules:38-40] |
+| Forced-retry exactly-once | API / Backend (transaction seam) | Database / Storage | Claim-in-transaction + post-commit side effects [VERIFIED: auditService.js:215-248]; fake-Firestore retry hook reproduces callback re-run |
+| Quota estimate + test recording | Documentation (docs/BUILD.md, docs/BILLING.md, docs/TEST-RESULTS.md) | — | Locked: "documentation surfaces only" [VERIFIED: 11-CONTEXT.md:20] |
 
 ## Standard Stack
 
-No new packages. Phase 11 is verification-only over the shipped stack; installing anything would contradict the "no new product behavior" boundary [VERIFIED: 11-CONTEXT.md:9, quoted above].
+No new libraries. Phase 11 extends the pinned, already-shipped stack. Versions below are verbatim from checked-in manifests read this session.
 
-### Core (existing, verified in-repo)
-
+### Core
 | Library | Version | Purpose | Why Standard |
 |---------|---------|---------|--------------|
-| `firebase-functions` + `firebase-admin` | `7.4.0` / `14.5.1` [VERIFIED: functions/package.json:16-17] | Gen 2 Express app, Admin SDK transactions, Auth/Firestore emulator access | The deployed backend under test |
-| `express` + `cors` | `5.3.0` / `2.8.6` [VERIFIED: functions/package.json:14-15] | Route assembly exercised by integration scenarios | One `onRequest(app)` deployment |
-| `@firebase/rules-unit-testing` | `6.0.0` [VERIFIED: scripts/rules-harness/package.json:9-11] | Credential-free adversarial rules harness (`initializeTestEnvironment`, `assertFails`, `assertSucceeds`) | Tracked harness in `scripts/` per locked decision |
-| `firebase-tools` (via `npx`) | `15.37.0` pinned in docs [VERIFIED: docs/BUILD.md:18] | `emulators:exec` sessions, one file per fresh session | Only emulator runner used in this repo |
-| Node.js test runner (`node --test`) | host `v26.10.0` [VERIFIED: shell probe 2026-12-14] vs `engines.node = "24"` [VERIFIED: functions/package.json:5-7] | All Functions unit + integration tests | Existing suite command `node --test test/*.test.js` [VERIFIED: functions/package.json:10] |
-| Flutter test / analyze | Flutter `3.50.1` [VERIFIED: shell probe 2026-12-14] | Full-suite Flutter run (309/309 baseline) | Release gate criterion 5 |
+| `firebase-functions` | `7.4.0` [VERIFIED: functions/package.json:17] | Gen 2 `onRequest(app)` hosting | Locked deployment boundary; single `api` function [VERIFIED: functions/index.js:26-28] |
+| `firebase-admin` | `14.5.1` [VERIFIED: functions/package.json:16] | Admin SDK: Auth claims, Firestore transactions, FCM multicast/topic | Only server write path; bypasses rules by design |
+| `express` / `cors` | `5.3.0` / `2.8.6` [VERIFIED: functions/package.json:14-15] | Express-style routing inside the one function | Mount-time `requireRole(['admin'])` guard is structural [VERIFIED: adminRoutes.js:3-7] |
+| `@firebase/rules-unit-testing` | `6.0.0` [VERIFIED: scripts/rules-harness/package.json devDependencies] | Credential-free adversarial rules harness (`authenticatedContext`, `assertFails`/`assertSucceeds`, `withSecurityRulesDisabled` seeding) | Already the tracked harness in `scripts/test-firestore-rules.adversarial.test.js:10-14` |
+| `firebase-tools` | `15.37.0` via `npx --yes firebase-tools@15.37.0` | Emulator suite (`auth,functions,firestore`) | Probed this session: `npx --yes firebase-tools@15.37.0 --version` → `15.37.0` |
+| Node.js `node:test` runner | built-in | Unit + integration tests (no Jest/Vitest in this repo) | `functions/package.json:10`: `"test": "node --test test/*.test.js"` [VERIFIED] |
+| Flutter SDK | `3.50.1` (Dart bundled) | Flutter suite (`analyze`, `test`) | Probed: `/home/oncehuman/flutter-350/bin/flutter --version` → `Flutter 3.50.1` |
 
 ### Supporting
-
 | Library | Version | Purpose | When to Use |
 |---------|---------|---------|-------------|
-| Fake-Firestore retry seam | in-repo test pattern (no package) | Force a transaction-callback retry and assert exactly one audit row / one push | Unit-level forced-retry proofs (see Code Examples) |
-| Injectable provider seams (`__set*Provider`) | in-repo | Replace Firestore/clock/notifier/Auth readers in tests without credentials | Every new unit scenario; production defaults resolve lazily |
+| Fake Firestore (in-repo) | n/a — per-test-file doubles | Forced transaction-retry via `setRetryHook` | Unit-level retry proof; copy the established fake shape (see Code Examples), do not invent a new harness |
+| Auth emulator REST (`identitytoolkit.googleapis.com/v1`) | emulator | Create users with role claims, mint stale-claim tokens | Integration scenarios [VERIFIED: permissions.integration.test.js:14-51] |
 
 ### Alternatives Considered
-
 | Instead of | Could Use | Tradeoff |
 |------------|-----------|----------|
-| Existing per-file fake-Firestore pattern | A shared fake-fixture module | The codebase already duplicates the small fake per file (permission-route, adminRoutes, exam-close, meeting-cancel, on-behalf-*); following that pattern keeps Phase 11 diffs minimal. A shared module is a refactor — out of scope for a release gate. |
-| Emulator repeat-call assertions via Admin-SDK counts | Asserting live FCM delivery | No credentials exist here; FCM sends are timeout-bounded and logged. Firestore event/audit document counts are the observable exactly-once surface in this environment. |
-| New quota doc (`docs/QUOTA.md`) | Section in `docs/BILLING.md` or `docs/BUILD.md` | Planner's discretion per 11-UI-SPEC; exactly one canonical home, cross-linked — never duplicated. |
+| Extending tracked harness (`scripts/` + `functions/test/integration/`) | New test framework (Jest/Vitest, Playwright) | Rejected by locked decision + AGENTS.md free-tier constraint; new framework adds install/legitimacy surface for zero proof gain |
+| Fake-Firestore forced retry | True concurrent transactions in emulator | Emulator cannot force transaction interleaving — documented residual [VERIFIED: 10-VERIFICATION.md:62-64]. Locked approach is fake retry + emulator repeat-call; record true-concurrency as a documented limitation, not a pass |
 
-**Installation:**
-```bash
-# none — no new packages in Phase 11
-```
+**Installation:** None. No new packages in Phase 11. A fresh checkout installs only the already-declared harness dev dependency (`scripts/rules-harness/package.json`: `@firebase/rules-unit-testing 6.0.0`); this environment resolves it via `NODE_PATH` from `scripts/rules-harness` (see Environment Availability).
 
 ## Package Legitimacy Audit
 
-No external packages are installed by this phase. The table is therefore empty; the planner must not add installs without re-running the legitimacy gate.
+Phase 11 installs **no external packages**. The single test-only dependency already declared in the repo was verified this session:
 
 | Package | Registry | Age | Downloads | Source Repo | Verdict | Disposition |
 |---------|----------|-----|-----------|-------------|---------|-------------|
-| — none — | — | — | — | — | — | No installs in Phase 11 |
+| `@firebase/rules-unit-testing@6.0.0` | npm | published 2026-10-07 | 2,053,692/wk | github.com/firebase/firebase-js-sdk | OK | Approved (already declared in `scripts/rules-harness/package.json`; `gsd_run query package-legitimacy check` returned `verdict: OK`, `postinstall: null`) |
 
 **Packages removed due to [SLOP] verdict:** none
 **Packages flagged as suspicious [SUS]:** none
+
+If execution needs any package beyond the pinned manifests above, the planner must add a `checkpoint:human-verify` task before installing it and re-run the legitimacy gate. Registry existence alone (`npm view @firebase/rules-unit-testing@6.0.0 version` → `6.0.0`, probed this session) is not treated as verification — the seam verdict above is.
 
 ## Architecture Patterns
 
 ### System Architecture Diagram
 
+```text
+                    ADVERSARIAL SCENARIO (one file, fresh emulator session)
+                                   │
+     create users ──► Auth emulator (role claims)        seed profiles/classes/attempts
+     (signUp+setCustomUserClaims+signIn)                  via Admin SDK (rules bypassed)
+                                   │
+                                   ▼
+              HTTP calls with Bearer token (stale claim / revoked flag / wrong role)
+                                   │
+                                   ▼
+   ┌───────────────── Functions emulator: api (Express) ─────────────────┐
+   │ authenticate → requireRole → authorizePrivileged (fresh users read) │
+   │   → requirePermission / resolveActionContext → service transaction  │
+   │        ├─ claim state + co-write ONE audit row (same commit)        │
+   │        └─ side effects AFTER commit only (injected fake notifier)   │
+   └──────────────────────────────────┬──────────────────────────────────┘
+                                      ▼
+                    Firestore emulator (demo-educonnect)
+              rules enforced for CLIENT contexts (rules harness)
+              Admin SDK bypasses rules for server writes
+                                      │
+        ┌─────────────────────────────┼─────────────────────────────┐
+        ▼                             ▼                             ▼
+  assert HTTP status/code    assert documents (counts,     assert NO secret field
+  (403 PERMISSION_REQUIRED,  exactly-one audit/event,      (no jitsi_room_name /
+   401 TOKEN_STALE, 409      no orphan, grade preserved)     correct_option_index
+   LAST_ADMIN/MEETING_                                      in any payload)
+   CANCELLED, 429)
 ```
-Adversary client (curl / hostile SDK calls / forged body fields)
-  |
-  v
-authenticate  ── verifyIdToken only; body identity never consulted
-  |
-  +--> requireRole([...])            mount-time guard (admin / teacher mounts)
-  |      |
-  |      v
-  |   authorizePrivileged ── fresh users/{uid} read per request ──┐
-  |      |  profile.role !== token role  -> 401 TOKEN_STALE        |
-  |      |  profile missing              -> 403 FORBIDDEN          |
-  |      v                                                         |
-  |   requirePermission / resolveActionContext                     |
-  |      |  default-deny (=== true only); admin bypass documented |
-  |      |  teacher body uid != caller -> 403; admin target re-read|
-  |      v                                                         |
-  |   Service transaction: claim state transition + audit co-write |
-  |      |  (callback may retry; commit exactly once)              |
-  |      v                                                         |
-  |   Post-commit, claim winner ONLY: FCM notify / desktop event   |
-  |                                                                |
-  +--> /auth/me : deliberately NO stale check (recovery read) <----+
-  +--> /student, /exams, /meetings/join : NO authorizePrivileged;
-       service-level enrollment/attempt/membership gates instead
 
-Direct Firestore SDK path (parallel):
-  client ──> firestore.rules ──> deny-all collections (audit_logs,
-               exam_attempts, exams, meetings, submissions, rate_limits)
-             recipient-scoped reads only (announcements, notification_events)
-```
+Trace for criterion 1 (revoked teacher): admin PATCHes permissions (transaction commits user update + `permission.update` audit) → teacher's **next** HTTP request hits `authorizePrivileged`, re-reads `users/{uid}` (middleware.js:93), sees `scheduleClasses !== true`, `requirePermission` returns typed 403 — no token refresh involved because flags are never in the claim.
+
+Trace for criterion 4 (forced retry): fake Firestore `runTransaction` discards attempt-1 writes and re-runs the callback (see Code Examples); the service's outer state is **overwritten, never appended** per attempt [VERIFIED: permissionService.js:249-256], and the notifier runs only after the winning commit — assert notifier call count == 1 and `audit_logs` count == 1.
 
 ### Recommended Project Structure
-
-```
+```text
 functions/test/integration/
-└── hardening.integration.test.js   # NEW (name at planner discretion): same-token
-                                    # revoke denial, demoted-admin privileged denial,
-                                    # started-after-close submit vs non-starter 404,
-                                    # outsider-on-cancelled 403, emulator repeat-call
-                                    # exactly-once counts — own emulators:exec session
-scripts/test-firestore-rules.adversarial.test.js
-                                    # EXTEND in place: users self-grant (permissions
-                                    # field) check + any remaining rules gaps
-functions/test/*.test.js            # EXTEND only where a forced-retry seam or
-                                    # hostile-input case is missing; reuse fakes
-docs/TEST-RESULTS.md                # UPDATE in place: result table + adversarial
-                                    # register + full-suite counts (no append-only log)
-docs/BILLING.md or docs/BUILD.md    # ONE canonical quota-estimate home, cross-linked
+└── adversarial-hardening.integration.test.js   # NEW: cross-phase sequences, crit 1-3 (+ audit-page-2 probe)
+functions/test/
+├── permission-revoke-cascade.test.js           # existing: forced-retry exemplar (line 391)
+├── meeting-cancel.test.js                      # existing: forced-retry (line 404)
+├── exam-close.test.js                          # existing: forced-retry (line 397)
+├── on-behalf-meetings.test.js / on-behalf-exams.test.js  # existing: forced-retry (lines 409/406)
+└── audit-query.test.js                         # existing: cursor fake — extend orderBy handling if IN-01 fixed
+scripts/
+├── test-firestore-rules.adversarial.test.js    # EXTEND: teacher self-grant via users update; permissions-field combo
+└── rules-harness/package.json                  # unchanged (NODE_PATH source)
+functions/src/services/
+├── auditService.js                             # MINIMAL FIX ONLY IF probe reddens: IN-01 docId orderBy + IN-03 millis cap
+└── announcementService.js                      # MINIMAL FIX ONLY IF probe reddens: IN-03 millis cap (cursor decode shared shape)
+docs/
+├── BUILD.md (or BILLING.md cross-link)         # quota estimate: one canonical home per 11-UI-SPEC
+└── TEST-RESULTS.md                             # REPLACE stale Phase 5 baseline in place + adversarial register
 ```
 
-### Pattern 1: Fresh-read caller context (the revoke/demote mechanism under test)
+### Pattern 1: Fresh-read authorization (the revocation mechanism under test)
+**What:** Role comes from the verified token; permissions and current role are re-read from `users/{uid}` on every privileged request. No module-scope cache.
+**When to use:** Every adversarial denial scenario must exercise this seam, not the Flutter UI gate.
+**Example:**
+```js
+// Source: functions/src/middleware.js:90-111 (read this session)
+async function authorizePrivileged(req, _res, next) {
+  try {
+    const reader = callerProfileReader ?? defaultCallerProfileReader;
+    const profile = await reader(req.user.uid);
+    if (!profile) {
+      throw new ApiError('FORBIDDEN', 403, 'caller profile missing');
+    }
+    if (profile.role !== req.user.role) {
+      // A demoted admin keeps the admin claim until token expiry: fail closed.
+      throw new ApiError('TOKEN_STALE', 401, 'role changed; refresh the token');
+    }
+```
 
-**What:** `authorizePrivileged` re-reads `users/{uid}` on every privileged request and fails closed on role divergence. There is deliberately no module-scope cache [VERIFIED: functions/src/middleware.js:59-62]:
+### Pattern 2: Claim-in-transaction, side-effects-after-commit (the exactly-once mechanism)
+**What:** The transaction flips state and co-writes the audit row via `recordWithin`; it returns a `claimed` boolean; only the winner runs push/audit-external effects after commit. Outer variables are overwritten on every callback attempt, never appended.
+**When to use:** Every forced-retry proof asserts this pattern on a different service transitions (see Don't Hand-Roll / pitfalls).
+**Example:**
+```js
+// Source: functions/src/services/auditService.js:227-248 (read this session)
+async function runAuditedTransaction(work) {
+  if (typeof work !== 'function') {
+    throw auditError('INVALID_TRANSACTION_WORK', 'work must be a function');
+  }
+  const firestore = db();
+  return firestore.runTransaction(async (transaction) => {
+    const outcome = await work(transaction, firestore);
+    const audit = outcome?.audit;
+    const entries =
+      audit === undefined || audit === null ? [] : Array.isArray(audit) ? audit : [audit];
+    for (const entry of entries) {
+      recordWithin(transaction, firestore, entry);
+    }
+    return outcome?.result;
+  });
+}
+```
 
-> "The token carries only the role claim. Permissions are revocable and live in users/{uid}, so every privileged request re-reads the profile instead of trusting the token or any cached value. A module-scope cache is forbidden: a warm Cloud Run instance would keep a revoked permission alive."
+### Pattern 3: One integration file per fresh emulator session
+**What:** Each integration file runs alone under `emulators:exec --only auth,functions,firestore --project demo-educonnect`. Shared sessions inflate count assertions (`actual: 4, expected: 1` observed historically).
+**When to use:** Always. The adversarial register in TEST-RESULTS.md must name the exact per-file command.
+**Example:**
+```bash
+npx --yes firebase-tools@15.37.0 emulators:exec \
+  --only auth,functions,firestore --project demo-educonnect -- \
+  "node --test functions/test/integration/adversarial-hardening.integration.test.js"
+```
+[VERIFIED: docs/TEST-RESULTS.md:24-47 documents this rule and the failure it prevents]
 
-**When to use:** Every Phase 11 scenario for ROADMAP criterion 1 must assert against a privileged mount (`/admin/*`, `/teacher/*` mutations). Verbatim discrete values the scenarios assert [VERIFIED: functions/src/middleware.js:97-99]:
-
-> "if (profile.role !== req.user.role) { throw new ApiError('TOKEN_STALE', 401, 'role changed; refresh the token'); }"
-
-and the default-deny permission gate [VERIFIED: functions/src/middleware.js:120-124]:
-
-> "if (req.caller?.role === 'admin') return next(); // the one documented bypass"
-> "if (req.caller?.permissions?.[name] === true) return next();"
-> "return next(new ApiError('PERMISSION_REQUIRED', 403, `missing permission: ${name}`));"
-
-Canonical permission keys are exactly two values [VERIFIED: functions/src/constants/permissions.js:8]:
-
-> "const PERMISSION_KEYS = Object.freeze(['scheduleClasses', 'createExams']);"
-
-**Scope warning (quote-driven):** `TOKEN_STALE` exists only where `authorizePrivileged` is mounted [VERIFIED: functions/app.js:36,42-47,69] — `/admin`, `/teacher`, `/announcements`, and the claims route. `GET /auth/me` deliberately never raises it [VERIFIED: functions/src/routes/authRoutes.js:36-39]:
-
-> "A read, not a privileged action: it must still answer when the document role diverges from the token (the client needs the fresh state to recover), so it never raises TOKEN_STALE."
-
-Student/exam/meeting-join routes have no `authorizePrivileged` [VERIFIED: functions/app.js:53-63]. A Phase 11 demoted-admin scenario must therefore assert: privileged mount → `401 TOKEN_STALE` with the pre-demotion token; `/auth/me` → 200 recovery read. It must not claim universal rejection.
-
-### Pattern 2: Claim transaction + post-commit winner-only side effects (the retry mechanism under test)
-
-**What:** State transition and audit row co-write inside one transaction; FCM/desktop notification runs after commit only for the claim winner. The audited-transaction helper states the contract [VERIFIED: functions/src/services/auditService.js:227-232]:
-
-> "Because Firestore retries the callback on contention but commits once, the audit row is exactly-once. Auth/claims/FCM side effects stay outside the callback and after commit."
-
-`recordWithin` is the co-write primitive [VERIFIED: functions/src/services/auditService.js:215-217]:
-
-> "Co-write inside the caller's Firestore transaction: the transaction body is retried on contention but commits exactly once, so the audit row is exactly-once. External side effects (FCM, Auth) stay outside the callback."
-
-**When to use:** Forced-retry proofs (unit fakes) and repeat-call proofs (emulator) for: permission update/cascade, meeting cancel, exam publish/close/unpublish, class archive/reassign, announcement send. Repeat calls are designed no-ops returning the same shape with no second audit/push — e.g. cancelled-meeting repeat [VERIFIED: functions/src/services/meetingService.js:474-477]:
-
-> "if (meeting.status === 'cancelled') { return { claimed: false, classId: meeting.class_id }; }"
-
-Outer transaction state is overwritten per attempt, never appended [VERIFIED: functions/src/services/permissionService.js:249-255]:
-
-> "State collected inside the retried callback: overwritten on every attempt (never appended), so a retry cannot double-push or double-continue."
-
-### Pattern 3: Attempt-as-authorization for exam continuity
-
-**What:** A live `exam_attempts` record inside its server-computed deadline is the mid-exam authorization fact; release status, enrollment, and window gates apply only with no live attempt. Submit path [VERIFIED: functions/src/services/examService.js:407-413]:
-
-> "// A recorded attempt inside its deadline survives a close: it is the mid-exam authorization fact and skips the release/enrollment/window gates below."
-> "const liveAttempt = attemptSnap.exists && now <= toMillis(attemptSnap.data().deadline);"
-
-Attempt deadline = start + duration + 60s grace [VERIFIED: functions/src/services/examService.js:62-65]:
-
-> "// The attempt deadline mirrors isWithinWindow's locked 60s grace: an attempt started at `now` ends at now + duration + grace."
-> "const ATTEMPT_GRACE_MILLIS = 60_000;"
-
-**Scenario consequence:** ROADMAP criterion 2 ("cannot read a closed exam") is only true for a student **without** a live attempt. The resume path returns the exam to a live-attempt holder even after close [VERIFIED: functions/src/services/examService.js:319-328]:
-
-> "const attemptSnap = await db.collection('exam_attempts').doc(attemptIdFor(examId, uid)).get();"
-> "if (attemptSnap.exists && now <= toMillis(attemptSnap.data().deadline)) { return projectExam(exam); }"
-
-Non-starters on a non-published exam get `NOT_FOUND` 404 [VERIFIED: functions/src/services/examService.js:330-332]. Phase 11 must test both halves separately; a blanket "closed exam unreadable" assertion contradicts shipped behavior.
-
-### Pattern 4: Membership before status (cancelled-meeting join denial)
-
-**What:** `getJoinInfo` checks class membership first (403 for outsiders), then the cancelled gate (409, no room fields), then the archive gate [VERIFIED: functions/src/services/meetingService.js:227-243]. Verbatim [VERIFIED: functions/src/services/meetingService.js:234-236]:
-
-> "if (meeting.status === 'cancelled') { throw new ApiError('MEETING_CANCELLED', 409, 'this live class was cancelled'); }"
-
-Phase 8 resolved scope: only `cancelled` is gated; `ended` meetings still release join info. Do not assert an ended-meeting denial in Phase 11.
-
-### Pattern 5: Rules harness in scripts/ (direct-SDK adversary)
-
-**What:** `@firebase/rules-unit-testing` contexts with role claims from `authenticatedContext`, seeded via `withSecurityRulesDisabled`, project `demo-educonnect` [VERIFIED: scripts/test-firestore-rules.adversarial.test.js:16-33]. The harness header states the credential-free contract [VERIFIED: scripts/test-firestore-rules.adversarial.test.js:1-5]:
-
-> "// Credential-free adversarial Firestore rules harness (PLAT-04). Runs only against the local emulator with the demo-educonnect project alias. // No credential path, no live project, no real Firebase config is read here."
-
-Existing coverage is deep: audit deny-all for four contexts (read/create/update/delete each) [VERIFIED: scripts/test-firestore-rules.adversarial.test.js:168-184], attempt deny-all [VERIFIED: :186-208], announcement isolation + rate-limit deny-all [VERIFIED: :210-252]. **Known gap:** no check attempts a `users/{self}` update carrying a `permissions` field (only a `role` promotion attempt exists at :147-148). The rule under test allows exactly one affected key [VERIFIED: firestore.rules:34-37]:
-
-> "allow update: if isOwner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcm_tokens']) && roleUnchanged();"
-
-### Pattern 6: One integration file per fresh emulator session
-
-**What:** Each `functions/test/integration/*.test.js` file runs in its own `emulators:exec` session; shared sessions inflate count assertions [VERIFIED: docs/TEST-RESULTS.md:46]:
-
-> "Running several integration files in one emulator session lets one file's writes inflate another file's count assertion (`notification-events.integration.test.js` previously observed `actual: 4, expected: 1` when the suite shared state). Every integration file must be invoked in its own session; do not summarise a multi-file shared-state run as green."
-
-Integration seeding pattern: Auth-emulator REST `signUp` → `setCustomUserClaims(uid, { role })` → `signInWithPassword` for a claim-bearing token [VERIFIED: functions/test/integration/permissions.integration.test.js:34-51]. Reuse this verbatim in any new hardening file; never read real credentials (project is `demo-educonnect`).
+### Pattern 4: Attempt-holder vs non-holder exam reads (criterion-2 nuance)
+**What:** `getExamForStudent` returns the exam to a live-attempt holder even after close (resume until deadline), but a non-holder gets `NOT_FOUND` for any non-`published` status [VERIFIED: functions/src/services/examService.js:319-332]. The roadmap phrase "cannot read a closed exam" must be asserted for the **non-holder**; the holder's resume is the intended continuity behavior, and conflating them produces a false-red scenario.
 
 ### Anti-Patterns to Avoid
-
-- **Re-signing-in after revoke/demote in a scenario:** mints a fresh token carrying the new role/flags and masks the very staleness being proven. Reuse the pre-change token; `getIdToken(true)` is forbidden inside criterion-1 scenarios.
-- **Asserting FCM delivery in the emulator:** no credentials; sends are timeout-bounded (`SEND_TIMEOUT_MS = 5000` [VERIFIED: functions/src/services/notificationService.js:21]) and failures are logged by design. Assert `audit_logs` / `notification_events` document counts via the Admin SDK instead.
-- **Blanket closed-exam denial:** contradicts the live-attempt resume path (Pattern 3). Split starter vs non-starter.
-- **Asserting ended-meeting join denial:** out of shipped scope (Pattern 4).
-- **One mega-file sharing seeded state across criteria:** repeats the count-inflation failure (Pattern 6). One file per fresh session; unique UIDs/ids per test within the file.
-- **Documenting a failing scenario as a known limitation without a fix decision:** CONTEXT requires minimal fixes with regression tests for defects found [VERIFIED: 11-CONTEXT.md:48]:
-
-> "Failures found during hardening are fixed with regression tests, not documented away."
+- **Multi-file shared emulator session:** count assertions (`audit.size == 1`) silently inflate. One file per `emulators:exec` (Pattern 3).
+- **Trusting the emulator to enforce composite indexes:** the emulator serves any query; production requires the declared index. The audit index-coverage unit test exists precisely because of this [VERIFIED: auditService.js:26-30 comment; audit-query.test.js:336-368]. A green emulator page-2 does **not** prove the cursor-pair query shape is production-valid (IN-01) — assert query construction in the unit fake too.
+- **Counting pushes via live FCM:** always inject fake notifier/sender seams (`__setNotifierProvider`, `__setMessagingProvider`); emulator runs have no credentials and the metadata lookup can block [VERIFIED: notificationService.js:16-21].
+- **Asserting "cannot read closed exam" against an attempt holder:** see Pattern 4 — false red.
+- **Documenting a failing scenario instead of fixing it:** locked decision — "Failures found during hardening are fixed with regression tests, not documented away" [VERIFIED: 11-CONTEXT.md:48].
 
 ## Don't Hand-Roll
 
 | Problem | Don't Build | Use Instead | Why |
 |---------|-------------|-------------|-----|
-| Audited mutations | Custom audit-write glue per route | `runAuditedTransaction` / `recordWithin` [VERIFIED: functions/src/services/auditService.js:218-248] | Exactly-once under callback retry is already proven at this seam |
-| Transaction-retry simulation | Real-backend contention rigs | Per-file fake Firestore `setRetryHook` discarding attempt 1 [VERIFIED: functions/test/permission-route.test.js:159-191] | Existing fakes in 8+ test files; emulator cannot force interleavings (recorded residual in Phases 8–10 verifications) |
-| Role/permission test identities | Client-minted tokens with body roles | Auth-emulator seed helper [VERIFIED: functions/test/integration/permissions.integration.test.js:34-51] | Claims must come from `setCustomUserClaims` or the scenario proves nothing |
-| Rules assertions | Hand-rolled REST calls to the Firestore emulator | `@firebase/rules-unit-testing` `assertFails`/`assertSucceeds` [VERIFIED: scripts/test-firestore-rules.adversarial.test.js:10-14] | Tracked harness already seeds every collection |
-| Push counting | Live FCM or mocked HTTP | Count `notification_events` + `audit_logs` docs via Admin SDK; inject fake senders via `__setNotifierProvider` seams | FCM is credential-free here by design [VERIFIED: functions/src/services/notificationService.js:3-6] |
-| Quota numbers | Invented per-operation guesses | Count reads/writes from the service code paths in §Quota Inputs below, multiply by stated volume assumptions | Estimate must show inputs; UI-SPEC forbids bare totals and invented figures |
-| Cursor codec | New pagination scheme | Existing base64url `<millis>:<docId>` codecs [VERIFIED: functions/src/services/auditService.js:314-334] | IN-01/IN-03 fixes mirror these, not replace them |
+| Adversarial rules testing | Custom emulator bootstrap / new harness | `scripts/test-firestore-rules.adversarial.test.js` harness (`initializeTestEnvironment`, `withSecurityRulesDisabled` seeding, `assertFails`/`assertSucceeds`) [VERIFIED: scripts/test-firestore-rules.adversarial.test.js:19-47] | 86 checks already encode seeding, contexts, and pass counting; a new harness relearns the `NODE_PATH` + port-8080 wiring |
+| Forced transaction retry | Real concurrency harness / sleeps / timing races | Fake-Firestore `setRetryHook` seam: attempt-1 writes discarded, callback re-run [VERIFIED: permission-revoke-cascade.test.js:161-205] | Deterministic, runs in the unit suite in milliseconds; true interleaving is unforceable in the emulator [VERIFIED: 10-VERIFICATION.md:62-64] |
+| Audit cursor pagination | New cursor codec | Mirror the announcement pattern exactly: explicit `orderBy(FieldPath.documentId(), 'desc')` before `startAfter(ts, docId)` [VERIFIED: announcementService.js:479-484] | Already proven against the real SDK in `announcement.integration.test.js:257-278`; IN-01 is the same bug unfixed in audit |
+| Quota numbers | Invented pricing/quota figures | Live Firebase pricing page + in-repo `docs/BILLING.md` | Quota figures fetched this session (see Standard Stack / Sources); invented numbers fail operator trust and the UI-SPEC copy contract |
+| Permission/role fixtures | Hand-rolled JWTs | Auth emulator REST signUp → `setCustomUserClaims` → signIn [VERIFIED: permissions.integration.test.js:34-51] | Minting tokens by hand cannot reproduce stale-claim semantics (claim snapshot at issuance) |
 
-**Key insight:** Every mechanism Phase 11 must prove already has a test seam deliberately built for it (`__setFirestoreProvider`, `__setNowProvider`, `__setNotifierProvider`, `__setCallerProfileReader`, `setRetryHook`). The phase's leverage is exercising those seams adversarially and cross-phase, not building new infrastructure.
+**Key insight:** Every mechanism Phase 11 must prove already exists as a named seam in the shipped code (`__set*Provider` injectables, `recordWithin` co-writes, `claimed` booleans, `request_ids` key documents). The phase adds *assertions and sequences*, not machinery. Any plan task that proposes new test infrastructure beyond extending these seams contradicts the locked "extend the tracked harness" decision.
 
 ## Common Pitfalls
 
-### Pitfall 1: Citing stale Phase 5 baselines from docs/TEST-RESULTS.md
+### Pitfall 1: Audit page-2 fails in production while emulator and unit fake stay green (IN-01)
+**What goes wrong:** `listAudit` pairs `startAfter(Timestamp, docId)` with a single `orderBy('created_at','desc')`; the Firestore SDK rejects the pair ("Too many cursor values specified") on the second page. The Flutter audit screen consumes `next_cursor` [VERIFIED: app/lib/features/admin/admin_read_providers.dart:407-410], so "Load more" breaks for operators while page 1 works.
+**Why it happens:** The unit fake records a single `state.order` and unconditionally accepts `startAfter` [VERIFIED: functions/test/audit-query.test.js:66-73, 108-117]; the emulator is lenient about cursor arity. Announcement history hit the identical bug and was fixed with an explicit document-id orderBy [VERIFIED: announcementService.js:479-484]; audit was deferred as pre-existing [VERIFIED: .planning/phases/10-broadcast-announcements/deferred-items.md:7].
+**How to avoid:** Phase 11's audit-browse adversarial scenario must (a) page past page 1 through the real emulator API, and (b) assert query construction in the unit fake. Minimal fix mirrors announcements: add `.orderBy(FieldPath.documentId(), 'desc')` when a cursor is present, extend the fake to model two orderings + desc tie-break, and update the tied-timestamp expectation (currently `['b','c','a']` ascending-id [VERIFIED: audit-query.test.js:278-298] — desc document-id ordering changes tie order; the emulator announcement test is the ordering oracle).
+**Warning signs:** Audit scenario only fetches page 1; fake `orderBy` still overwrites a single field; index-coverage test edited to silence a failure instead of extending the shape.
 
-**What goes wrong:** `docs/TEST-RESULTS.md` still carries Phase 5 numbers (Functions 56/56, Flutter 116/116, rules 16 checks) because it was last recorded 2026-11-28 [VERIFIED: docs/TEST-RESULTS.md:1-5]. Phase 10 close baselines are Functions 275/275, root Node 18/18, Flutter 309/309, adversarial harness 86 checks [VERIFIED: 11-CONTEXT.md:32-34]:
+### Pitfall 2: Crafted oversized cursor returns 500 instead of typed 422 (IN-03)
+**What goes wrong:** Both cursor decoders accept 1–15 digit millis with no range cap; `Timestamp.fromMillis(999999999999999)` throws a plain range error, which `errorHandler` surfaces as 500 INTERNAL [VERIFIED: middleware.js:208-214], breaking the typed-error contract every other validator honors.
+**Why it happens:** Regex validates shape, not range. Reproduced by probe in Phase 10 verification [VERIFIED: 10-VERIFICATION.md:68-70] and re-probed this session:
+```text
+THROWS: Value for argument "seconds" must be within [-62135596800, 253402300799] inclusive, but was: 999999999999
+max ok: 253402300799999
+```
+**How to avoid:** Adversarial scenario sends base64url of `999999999999999:<id>` to both `GET /admin/audit` and `GET /admin/announcements`; expect `422 INVALID_CURSOR`. Minimal fix: cap millis at `253402300799999` (the probed maximum above) in both decoders — `decodeCursor` [VERIFIED: auditService.js:324-334] and `decodeAnnouncementCursor` [VERIFIED: announcementService.js:402-412] — before any `Timestamp.fromMillis` call.
+**Warning signs:** Scenario asserts only malformed-string cursors (`garbage`), never numeric-overflow cursors; fix applied to one decoder only.
 
-> "- Tracking adversarial harness (`scripts/test-firestore-rules.adversarial.test.js`, 86 checks), per-suite emulator integration files, fake-retry hooks in unit seams."
-> "- Suites: Functions 275/275, root Node 18/18, Flutter 309/309 (baselines as of Phase 10 close)."
+### Pitfall 3: Emulator-green ≠ production-green (indexes, cursor arity, counts)
+**What goes wrong:** Emulator serves queries without declared composite indexes and tolerates cursor shapes the real SDK rejects; a scenario can pass locally and fail in production on first operator use.
+**Why it happens:** Emulator is a lenient double for query planning. The codebase already encodes the countermeasure for indexes (shape→index coverage test [VERIFIED: audit-query.test.js:336-368]) but not for cursor arity (Pitfall 1).
+**How to avoid:** For every query shape a scenario exercises, pair the emulator assertion with either the declared-index check (`firestore.indexes.json`) or a fake-query-construction assertion. Never mark a criterion green on emulator evidence alone where the mechanism is SDK query validation.
 
-**How to avoid:** Phase 11 updates TEST-RESULTS.md **in place** with freshly run counts (per 11-UI-SPEC recording format); never copy the Phase 5 table forward as current evidence. Also stale: the old `/tmp/opencode/gsd-rules-test` NODE_PATH in TEST-RESULTS — the tracked home is `scripts/rules-harness/` [VERIFIED: scripts/rules-harness/package.json:6-8]:
+### Pitfall 4: Shared emulator state poisons count assertions
+**What goes wrong:** Running two integration files in one session lets file A's writes inflate file B's `audit_logs`/`notification_events` counts (`actual: 4, expected: 1`).
+**Why it happens:** `emulators:exec` state persists for the session; files assert global collection counts.
+**How to avoid:** One file per fresh `emulators:exec` [VERIFIED: docs/TEST-RESULTS.md:44-47]; if the new adversarial file needs cross-file-sized fixtures, seed unique ids (timestamp+random suffix pattern [VERIFIED: permissions.integration.test.js:34-36, 113-115]) and scope queries by `target_id`/unique class id.
 
-> "\"test\": \"NODE_PATH=$PWD/node_modules npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-educonnect -- \\\"node ../test-firestore-rules.adversarial.test.js\\\"\""
+### Pitfall 5: "Cannot read a closed exam" asserted against the wrong student
+**What goes wrong:** Scenario expects 404 for the student who started the exam — but attempt holders intentionally resume until deadline [VERIFIED: examService.js:319-328]. False red tempts a behavior-breaking "fix".
+**How to avoid:** Assert three distinct outcomes: holder resumes + submits + graded after close; non-holder GET closed exam → 404; non-holder submit → 404. Also assert saveDraft after deadline → `OUTSIDE_WINDOW` 422 for an expired attempt [VERIFIED: examService.js:276-279].
 
-**Warning signs:** A plan task quoting "56 tests" or a `/tmp` harness path; TEST-RESULTS gaining an appended Phase 11 section below unchanged Phase 5 green rows.
+### Pitfall 6: Cancelled-meeting join asserted by status code only
+**What goes wrong:** Scenario checks 409 but not payload secrecy; a regression leaking `jitsi_room_name`/`join_url` in the error body passes.
+**Why it happens:** `getJoinInfo` deliberately orders membership (403 outsider) before status (409 member) so outsiders learn nothing [VERIFIED: meetingService.js:227-236]; the 409 must carry no room fields.
+**How to avoid:** Assert error code `MEETING_CANCELLED` **and** absence of `jitsi_room_name` and `join_url` keys in the response body for both member and owner; assert outsider still gets 403 (no status disclosure). Existing oracle: `meeting-join.integration.test.js:181-193` ("no room fields").
 
-### Pitfall 2: Shared emulator state inflating exactly-once counts
+### Pitfall 7: Forced-retry proof that only re-runs the callback without discarding writes
+**What goes wrong:** A fake that commits attempt-1 writes then retries double-counts documents, producing false green for audit duplicates (second commit overwrites by id) or false red elsewhere.
+**How to avoid:** Copy the established fake semantics exactly: pending writes buffered per attempt, discarded when `retryHook` fires, committed only on the final attempt [VERIFIED: permission-revoke-cascade.test.js:169-205]. Assert on **store contents + notifier calls**, not on the fake's call log.
 
-**What goes wrong:** Running multiple integration files (or repeat-call scenarios sharing seeded ids) in one session makes `audit_logs`/`notification_events` counts exceed 1 for reasons unrelated to idempotency — the exact failure recorded at [VERIFIED: docs/TEST-RESULTS.md:46, quoted in Pattern 6].
+### Pitfall 8: Claiming true-concurrency proof the emulator cannot deliver
+**What goes wrong:** Plan promises "concurrent duplicate sends/deletes proven in emulator"; the interleaving cannot be forced, execution stalls or (worse) the scenario is quietly weakened to sequential calls and recorded as concurrency proof.
+**Why it happens:** Firestore transaction conflict detection depends on server-side scheduling; neither fake nor emulator reproduces adversarial interleavings [VERIFIED: 10-VERIFICATION.md:62-64].
+**How to avoid:** Locked seam only: fake forced-retry (callback re-run) + emulator **repeat-call** (sequential second call must be claimed-no-op: no second audit row, no second push, `duplicate: true` for announcements). Record the true-concurrency boundary honestly in TEST-RESULTS as a documented limitation with the code-level serialization argument (`request_ids/{base64url(request_id)}` key-document read [VERIFIED: announcementService.js:241-254]).
 
-**How to avoid:** One file per fresh `emulators:exec` session (locked decision); inside a file, unique class/exam/announcement ids per scenario and count queries scoped by deterministic target ids (`target_id == ...`, `announcementId == ...`), never whole-collection counts.
+### Pitfall 9: Stale TEST-RESULTS baseline copied forward as current
+**What goes wrong:** `docs/TEST-RESULTS.md` still records Phase 5 numbers (Functions 56, root Node 15, Flutter 116 [VERIFIED: docs/TEST-RESULTS.md:14-19]) while Phase 10 close baselines are Functions 275/275, Flutter 309/309, rules source 18/18, adversarial 86/86 [VERIFIED: 10-VERIFICATION.md:188-193]. Appending Phase 11 rows without replacing the baseline produces a self-contradictory release record.
+**How to avoid:** Per 11-UI-SPEC, update the baseline sections **in place** (superseded counts replaced, not appended) and add the adversarial register + result table with exact commands and exit codes [VERIFIED: 11-UI-SPEC.md:137-150].
 
-**Warning signs:** "expected 1, actual 4" count failures that pass when the file is re-run alone.
+### Pitfall 10: Quota estimate presented as measurement or guarantee
+**What goes wrong:** Per-operation counts × invented daily volumes presented as spend proof; or "$0 budget alert keeps us free" framing — both violate the billing honesty contract.
+**How to avoid:** Status line verbatim ("Estimate, not a measurement…") before any number; counting rule stated once; every derived total shows inputs; no-hard-cap caveat cross-linked to `docs/BILLING.md` [VERIFIED: 11-UI-SPEC.md:105-133]. Volumes are explicit assumptions (see Assumptions Log A1), scale stated in the heading (100/10/1).
 
-### Pitfall 3: Overclaiming TOKEN_STALE universality
-
-**What goes wrong:** Asserting a demoted admin is "rejected server-side" tout court. Only `authorizePrivileged` mounts reject stale role claims; `/auth/me` intentionally answers 200, and student/exam/join routes never run the fresh-read check (Pattern 1 scope warning). A scenario against the wrong mount either fails spuriously or proves the wrong property.
-
-**How to avoid:** Criterion-1 scenarios target `/admin/*` (and optionally `/teacher/*` mutations) for the 401; assert `/auth/me` 200 separately as the documented recovery read [VERIFIED: functions/src/routes/authRoutes.js:36-39, quoted in Pattern 1].
-
-**Warning signs:** Test expects 401 from `GET /api/auth/me`; verification copy claiming all routes reject stale tokens.
-
-### Pitfall 4: Revoke scenario that refreshes the token or re-seeds permissions
-
-**What goes wrong:** If the scenario signs the teacher in again after revocation, or the fixture re-writes `users.permissions`, the "very next request" property is unproven — the fresh read is bypassed by construction. Existing grant-direction proof already relies on same-token continuity [VERIFIED: functions/test/integration/permissions.integration.test.js:140]:
-
-> "test('an ungranted teacher is blocked on meeting create and admitted after an admin grant', async () => {"
-
-**How to avoid:** Mint the teacher token once (granted), confirm a mutation succeeds, revoke via `PATCH /admin/teachers/:uid/permissions`, then immediately (same token, no refresh) assert mutations → 403 with code `PERMISSION_REQUIRED` [VERIFIED: functions/src/middleware.js:123, quoted in Pattern 1]. Include the asymmetric gates: starting a meeting (`ongoing`) is permission-gated but ending is never gated [VERIFIED: functions/src/routes/teacherRoutes.js:53-60]:
-
-> "// Starting (ongoing) is gated by scheduleClasses; ending is never gated so a revoked teacher can always end a live class."
-> "if (req.body?.status !== 'ongoing') return next();"
-
-Canonical permission keys for request bodies [VERIFIED: functions/src/constants/permissions.js:8, quoted in Pattern 1] are `scheduleClasses` and `createExams` — a scenario using any other spelling proves a 422, not a revoke.
-
-### Pitfall 5: Started-after-close vs cannot-read-a-closed-exam conflation
-
-**What goes wrong:** One scenario asserts both "starter submits after close" and "nobody can read the closed exam". The starter's resume/read is explicitly allowed (Pattern 3); the denial applies to non-starters and to new starts. Draft-status exams are additionally indistinguishable from missing ones (`NOT_FOUND`) for non-attempt-holders [VERIFIED: functions/src/services/examService.js:414-419].
-
-**How to avoid:** Three named assertions: (a) live-attempt student submits after admin close → 200 with server grade; (b) live-attempt student may still fetch/resume inside deadline; (c) enrolled non-starter GET on closed exam → 404 `NOT_FOUND`, and submit without attempt → 404 with nothing written. Also cover the unpublish guard: exam with attempts cannot return to draft [VERIFIED: functions/src/services/examService.js:857-873] — error code `EXAM_HAS_ATTEMPTS`, 409.
-
-**Warning signs:** A single "closed exam" test containing contradictory expectations; draft exam probed with an expecting-403 assertion (expected shape is 404).
-
-### Pitfall 6: Confusing forced retry with repeat call — proving only one seam
-
-**What goes wrong:** Criterion 4 needs both locked proofs [VERIFIED: 11-CONTEXT.md:18]:
-
-> "- [Retry proof] Q: \"How is exactly-one push/audit proven?\" → Selected: \"Fake-Firestore forced-retry hooks at the transaction seam plus emulator repeat-call assertions\" (reversible: test seam)."
-
-The fake proves callback-retry safety (attempt-1 writes discarded, callback re-run [VERIFIED: functions/test/permission-route.test.js:162-164]:
-
-> "// Emulate Firestore's callback retry: the first attempt's writes are discarded and the callback runs again against current state."
-
-The emulator repeat-call proves sequential idempotency (second publish/cancel/archive/send is a no-op). Neither substitutes for the other. True concurrent contention cannot be forced in either seam — that residual is documented in Phases 8–10 verifications and must be recorded as such, not chased.
-
-**Warning signs:** Verification copy claiming "concurrent calls tested" from sequential repeats; exactly-once asserted on HTTP status alone without document counts.
-
-**Existing forced-retry coverage to reuse, not duplicate:** permission-route, adminRoutes, admin-audit, exam-close, meeting-cancel, on-behalf-exams, on-behalf-meetings, permission-revoke-cascade unit tests already inject `setRetryHook`. The planner's first task is a seam inventory; new forced-retry tests only where coverage is missing (e.g. class archive claim winner, announcement `request_ids` key — the latter's fake models read-conflict retry already [VERIFIED: functions/test/announcement-service.test.js:593, via grep]).
-
-### Pitfall 7: IN-01 — audit-log page-2 cursor paging is broken against the real SDK
-
-**What goes wrong:** `listAudit` uses a single `orderBy('created_at','desc')` with a two-value cursor [VERIFIED: functions/src/services/auditService.js:392-402]:
-
-> "query = query.orderBy('created_at', 'desc');"
-> "query = query.startAfter(Timestamp.fromMillis(millis), docId);"
-
-The Admin SDK rejects two cursor values against one orderBy ("Too many cursor values specified"), so audit "load more" fails on page 2 — recorded as deferred IN-01 [VERIFIED: .planning/phases/10-broadcast-announcements/10-REVIEW.md:151-157]:
-
-> "#### IN-01: Audit-log cursor paging remains broken (pre-existing, already deferred)"
-> "**Fix:** Mirror `listAnnouncements`: when a cursor is present add `.orderBy(FieldPath.documentId(), 'desc')` before `startAfter`."
-
-The announcement history already contains the correct shape [VERIFIED: functions/src/services/announcementService.js:479-484]:
-
-> "// startAfter carries two cursor values (created_at, document id), so the document-id tie-breaker must be an explicit orderBy"
-> "query = query.orderBy(FieldPath.documentId(), 'desc').startAfter(Timestamp.fromMillis(millis), docId);"
-
-**How to avoid:** Decide inclusion **before** writing scenarios (Open Question 1). If the AUDT-02 paging scenario seeds more audit entries than one page, it will fail until the one-line mirror fix lands. Unit fakes do not model SDK cursor validation, which is why 275/275 unit tests pass over this defect.
-
-**Warning signs:** Audit browse scenario that only ever fetches page 1 being cited as AUDT-02 proof; "Too many cursor values specified" in emulator logs.
-
-### Pitfall 8: IN-03 — crafted cursors surface as 500, not 422
-
-**What goes wrong:** Both cursor decoders accept 1–15 digit millis without range-checking against the Firestore maximum [VERIFIED: functions/src/services/auditService.js:324-334; functions/src/services/announcementService.js:402-412]. A hostile cursor above `253402300799999` millis throws when the query is serialized → 500 `INTERNAL` instead of the intended 422 `INVALID_CURSOR` [VERIFIED: .planning/phases/10-broadcast-announcements/10-REVIEW.md:167-173]:
-
-> "#### IN-03: Cursor timestamps are not range-checked, so a crafted cursor can surface as a 500"
-> "**Fix:** Reject `millis > 253402300799999` in the decoder (or wrap `startAfter` and throw `INVALID_CURSOR` on a timestamp error)."
-
-**How to avoid:** A hardening phase that probes hostile input should include malformed-cursor cases (non-base64url, oversized millis, garbage docId) against both paged endpoints — admin-only surface, low risk, minimal decoder fix. Planner decision in Open Question 2.
-
-**Warning signs:** Adversarial register claiming input-validation coverage while no malformed-cursor case exists; 500s in emulator output treated as pass/fail noise.
-
-### Pitfall 9: Quota estimate presented as measurement, or guardrails presented as a cap
-
-**What goes wrong:** The worked example silently assumes daily volumes, or the estimate text implies spend cannot occur. Both corrupt the operator truth this project has maintained since Phase 1. The no-cost quota retained on Blaze [VERIFIED: AGENTS.md:149]:
-
-> "**No-cost quota retained on Blaze (per project, current 2026-11-22):** Functions 2M invocations/month, 400K GB-seconds, 200K CPU-seconds, 5 GB egress; Cloud Build 120 min/day; Artifact Registry 500 MB; Firestore 50K reads + 20K writes + 20K deletes **per day** (resets ~midnight PT, does not roll over), 1 GiB stored; Auth 50K MAU (email/password); FCM free; Hosting 10 GB storage / 360 MB/day transfer."
-
-And the billing truth that must accompany any figure [VERIFIED: docs/BILLING.md:42-45]:
-
-> "6. **No-cost quota cycles differ.** Functions quotas reset **monthly**; Firestore quotas reset **daily** at `50K reads` / 20K writes / 20K deletes per day (they do not roll over). The main Firestore read-cost driver is realtime listeners plus security-rule `get()` lookups, which bill a read even on denial — paginate and cache rather than listening to whole collections."
-
-**How to avoid:** Follow the 11-UI-SPEC quota structure: status line ("Estimate, not a measurement…") before any number, no-hard-cap caveat cross-linked to `docs/BILLING.md`, per-operation table with a stated counting rule, worked example at 100/10/1 with inputs shown per total, binding-constraint section, guardrails recap. Daily/monthly volume assumptions are labeled assumptions (see Assumptions Log), never presented as observed usage [ASSUMED].
-
-**Warning signs:** Bare totals without inputs; "$0 budget" described as protection; Firestore quota stated monthly or Functions quota stated daily.
-
-### Pitfall 10: Host/runtime mismatches misread as failures
-
-**What goes wrong:** The emulator logs `Your requested "node" version "24" doesn't match your global version "26"` — expected here, recorded since Phase 5 [VERIFIED: docs/TEST-RESULTS.md:47]:
-
-> "The Functions emulator logged `Your requested \"node\" version \"24\" doesn't match your global version \"26\". Using node@26 from host` — the test ran on the host Node version, and no deploy or install was attempted."
-
-Likewise `MetadataLookupWarning` (no ADC credentials) is expected credential-free noise, and a hung-FCM guard exists precisely because emulator sends can block [VERIFIED: functions/src/services/notificationService.js:16-21]:
-
-> "// A hung FCM call must never hold an HTTP response until the function timeout: delivery is post-commit and best-effort, so the real sender is bounded"
-> "const SEND_TIMEOUT_MS = 5000;"
-
-Deployed guardrails to quote in the quota doc (not re-derive) [VERIFIED: functions/index.js:26-29]:
-
-> "exports.api = onRequest({ region: 'us-central1', maxInstances: 5, memory: '256MiB', timeoutSeconds: 60 }, app);"
-
-**How to avoid:** Do not "fix" the node pin, chase ADC warnings, or extend timeouts. Record warnings as expected environment noise in TEST-RESULTS, as prior phases did.
-
-**Warning signs:** A task proposing `engines.node` changes or credential setup to make emulator logs clean.
+### Pitfall 11: Last-admin scenario that doesn't isolate the admin count
+**What goes wrong:** Scenario seeds extra admins (fixtures from earlier tests in the same session), so LAST_ADMIN never fires — false green. The existing integration file documents the invariant: "exactly one admin exists at the start of each test" [VERIFIED: claims-last-admin.integration.test.js:8-10].
+**How to avoid:** Fresh session per file (Pitfall 4) + assert the seeded admin count before demote/delete attempts; cover **both** removal paths (`POST /auth/claims` demote [VERIFIED: authRoutes.js:95-101] and `DELETE /admin/users/:uid` [VERIFIED: adminRoutes.js:255-261]) and assert the refused action leaves document + credential intact and writes only a best-effort `outcome: 'failure'` audit row.
 
 ## Code Examples
 
-Verified patterns from the shipped code (quote-verbatim values only):
+Verified patterns and discrete values. Every literal below appears verbatim in the quoted source read this session.
 
-### Forced transaction retry at the fake-Firestore seam
-
-Source: [VERIFIED: functions/test/permission-route.test.js:159-191]
+### Discrete values (verbatim quotes — planner/executor must use these spellings)
 
 ```js
-async runTransaction(updateFunction) {
-  calls.push({ kind: 'runTransaction' });
-  let result;
-  // Emulate Firestore's callback retry: the first attempt's writes are
-  // discarded and the callback runs again against current state.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const pending = [];
-    const tx = { /* get/set/update record into pending[] */ };
-    result = await updateFunction(tx);
-    if (attempt === 0 && retryHook) {
-      const hook = retryHook;
-      retryHook = null;
-      hook();
-      continue;
-    }
-    for (const commit of pending) commit();
-    break;
+// VERIFIED: functions/src/constants/permissions.js:8
+const PERMISSION_KEYS = Object.freeze(['scheduleClasses', 'createExams']);
+// VERIFIED: functions/src/middleware.js:11
+const ALLOWED_ROLES = ['admin', 'teacher', 'student'];
+// VERIFIED: functions/src/middleware.js:99
+      throw new ApiError('TOKEN_STALE', 401, 'role changed; refresh the token');
+// VERIFIED: functions/src/routes/authRoutes.js:99
+              throw new ApiError('LAST_ADMIN', 409, 'cannot remove the last admin');
+// VERIFIED: functions/src/routes/adminRoutes.js:259
+            throw new ApiError('LAST_ADMIN', 409, 'cannot delete the last admin');
+// VERIFIED: functions/src/services/meetingService.js:234-236
+  if (meeting.status === 'cancelled') {
+    throw new ApiError('MEETING_CANCELLED', 409, 'this live class was cancelled');
   }
-  return result;
+// VERIFIED: functions/src/constants/announcements.js:20
+const ANNOUNCEMENT_RATE_LIMIT = Object.freeze({ max: 5, windowMs: 60000 });
+// VERIFIED: functions/src/services/auditService.js:19
+const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+// VERIFIED: functions/src/services/notificationService.js:11-15
+const MAX_TOKENS = 500;
+const MAX_EVENT_RECIPIENTS = 500;
+const MAX_TOPIC_TOKENS = 1000;
+// VERIFIED: firestore.rules:129-131
+    match /audit_logs/{eventId} {
+      allow read, write: if false;
+    }
+// VERIFIED: functions/index.js:27
+  { region: 'us-central1', maxInstances: 5, memory: '256MiB', timeoutSeconds: 60 },
+```
+
+Free-tier figures (fetched 2026-12-14): Firestore "Document reads 50K reads/day", "Document writes 20K writes/day", "Document deletes 20K deletes/day", "Stored data 1 GiB total"; Functions "Invocations No-cost up to 2M/month", "GB-seconds No-cost up to 400K/month", "CPU-seconds No-cost up to 200K/month", outbound 5 GB/month; Auth "Monthly active users 50K MAUs"; FCM "No-cost" [CITED: https://firebase.google.com/pricing]. These match the in-repo figures [VERIFIED: docs/BILLING.md:42-45; 11-UI-SPEC.md:118].
+
+### Integration fixture pattern (auth emulator → claims → profile → API)
+
+```js
+// Source pattern: functions/test/integration/permissions.integration.test.js:13-51 (read this session)
+const PROJECT_ID = 'demo-educonnect';
+const FUNCTION_BASE =
+  process.env.FUNCTIONS_BASE_URL ||
+  `http://127.0.0.1:5001/${PROJECT_ID}/us-central1/api`;
+// createUserWithRole: accounts:signUp -> getAuth().setCustomUserClaims(uid, { role })
+//   -> accounts:signInWithPassword (token carries the claim snapshot)
+// seedProfile writes users/{uid} via Admin SDK; seedClass writes classes/{id} likewise.
+```
+
+### Forced-retry fake (copy verbatim semantics; do not reinvent)
+
+```js
+// Source: functions/test/permission-revoke-cascade.test.js:161-205 (read this session)
+    setRetryHook(fn) {
+      retryHook = fn;
+    },
+// runTransaction: for attempt 0, buffer pending writes; if retryHook set,
+// discard pending, clear hook, re-run updateFunction against current state;
+// commit buffered writes only on the final attempt.
+```
+
+Existing forced-retry proofs to extend pattern-for-pattern (all `[VERIFIED]` by grep this session): permission revoke cascade exactly one entry + one push (`permission-revoke-cascade.test.js:391`), meeting cancel exactly one audit + one notification (`meeting-cancel.test.js:404`), exam close exactly one audit (`exam-close.test.js:397`), on-behalf meeting/exam exactly one audit (`on-behalf-meetings.test.js:409`, `on-behalf-exams.test.js:406`), class update exactly one audit (`admin-audit.test.js:468`). **Gaps to fill in Phase 11:** `publishExam` claim+push+audit retry; announcement duplicate/replay under forced retry (sequential + fake-concurrency already at `announcement-service.test.js:515, 586, 609`); archive/reassign claim under forced retry (repeat-call idempotency exists at `class-archive.test.js:743` — forced-retry fake proof is the missing half).
+
+### IN-01 minimal fix shape (mirror announcements; audit only)
+
+```js
+// Source pattern: functions/src/services/announcementService.js:479-484 (read this session)
+    // startAfter carries two cursor values (created_at, document id), so the
+    // document-id tie-breaker must be an explicit orderBy: the implicit one is
+    // not part of cursor validation and the SDK rejects the pair otherwise.
+    query = query
+      .orderBy(FieldPath.documentId(), 'desc')
+      .startAfter(Timestamp.fromMillis(millis), docId);
+```
+Apply the same two-line shape in `listAudit` when a cursor is present (auditService.js:392-402 today has the single orderBy + pair startAfter), import `FieldPath` alongside `FieldValue, Timestamp` (auditService.js:13), and extend the audit-query fake to record an orderings array with desc document-id tie-breaking.
+
+### IN-03 minimal fix shape (both cursor decoders)
+
+```js
+// Bound probed this session: Timestamp.fromMillis(253402300799999) succeeds;
+// 999999999999999 throws the seconds-range error quoted in Pitfall 2.
+if (millis > 253402300799999) {
+  throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
 }
 ```
-
-Assert after commit: exactly one `audit_logs` document for the action and exactly one notifier invocation (fake counters), with a second identical request returning the idempotent no-op shape.
-
-### Emulator repeat-call exactly-once assertion (new hardening file shape)
-
-Pattern sources: seed helper [VERIFIED: functions/test/integration/permissions.integration.test.js:34-51], one-session-per-file rule [VERIFIED: docs/TEST-RESULTS.md:46, quoted in Pattern 6].
-
-```js
-// 1. Seed via Auth emulator REST + setCustomUserClaims (role only), sign in once.
-// 2. Perform the privileged action TWICE with the same token (publish / cancel /
-//    archive / announcement-with-request_id).
-// 3. Assert via Admin SDK (getFirestore()):
-//      audit_logs where action == '<code>' and target_id == '<id>'  -> exactly 1
-//      notification_events where kind == '<kind>' and ...Id == '<id>' -> exactly 1
-// 4. Assert both HTTP responses are the idempotent success shape.
-```
-
-Audit action codes are the frozen enum [VERIFIED: functions/src/constants/auditActions.js:7-30] — values reused verbatim in assertions must come from this list, e.g.:
-
-> "PERMISSION_UPDATE: 'permission.update',
->  PERMISSION_CASCADE: 'permission.cascade',"
-> "MEETING_CANCEL: 'meeting.cancel',"
-> "EXAM_PUBLISH: 'exam.publish',"
-> "EXAM_CLOSE: 'exam.close',"
-> "ANNOUNCEMENT_SEND: 'announcement.send',"
-
-### Rules-harness self-grant probe (gap to add)
-
-Pattern source: harness contexts + seed [VERIFIED: scripts/test-firestore-rules.adversarial.test.js:28-33,45-114]. New check shape, against the rule quoted in Pattern 5:
-
-```js
-await check('teacher cannot self-grant permissions via users update', () =>
-  assertFails(teacher.collection('users').doc('teacher-1')
-    .update({ permissions: { scheduleClasses: true, createExams: true } })));
-```
-
-### Quota counting inputs (per-operation, from service code)
-
-Counting rule to state in the estimate doc: per invocation at steady state; a transaction read of N documents bills N reads; `count()` aggregations bill as one aggregation query (not per-document reads) [ASSUMED — confirm wording against current Firebase pricing docs at plan time]; listeners bill a read per delivered update [VERIFIED: docs/BILLING.md:44-45, quoted in Pitfall 9].
-
-| Operation | Firestore reads | Firestore writes | FCM sends | Evidence |
-|-----------|-----------------|------------------|-----------|----------|
-| Any privileged request (fresh caller check) | 1 (`users/{uid}`) | 0 | 0 | [VERIFIED: functions/src/middleware.js:76-81] lazy `getDocument('users', uid)` per request |
-| Permission grant/revoke | 1 target + cascade queries (meetings/exams limit 51; 1 attempt probe per exam) | 1 user + 1 `permission.update` audit (+1 `permission.cascade`, +1 per cancelled meeting/unpublished/closed exam) | 1 `notifyClass` per cancelled meeting (post-commit) | [VERIFIED: functions/src/services/permissionService.js:106-145,242-318]; `CASCADE_LIMIT = 50` [VERIFIED: :43] |
-| On-behalf meeting/exam create, publish, close, cancel | caller 1 + target 1 (admin) + tx reads (class/exam/meeting) | subject 1 + 1 audit (admin actions only) | 1 class fan-out for claim winners | [VERIFIED: functions/src/middleware.js:186-205; functions/src/services/meetingService.js:140-199; functions/src/services/examService.js:618-662,687-736] |
-| Teacher list (permission state) | N teacher docs (one query, `role == 'teacher'`) | 0 | 0 | [VERIFIED: functions/src/routes/adminRoutes.js:654] |
-| Announcement → one user | tx: request_id 0–1 + user 1 + rate_limits 1; delivery re-reads user 1 | announcement 1 + rate_limits 1 + audit 1 (+request_ids 1) + 1 event | 1 multicast (≤500 tokens) | [VERIFIED: functions/src/services/announcementService.js:256-347; functions/src/services/notificationService.js:451-462] |
-| Announcement → one class | tx: class 1 + rate 1 (+request_id); delivery: 1 user read per recipient | as above + 1 event doc per ≤500-recipient slice | multicast chunks of 500 tokens | `MAX_EVENT_RECIPIENTS = 500`, `MAX_TOKENS = 500` [VERIFIED: functions/src/services/notificationService.js:11-15] |
-| Announcement → everyone | 1 aggregation `count()` over `role in [student, teacher]`; **zero** per-user reads, `recipient_uids: []` stored | announcement 1 + rate 1 + audit 1 (+request_ids 1); **zero** event docs | 1 topic message, topic `announcements-all` [VERIFIED: functions/src/constants/announcements.js:14] | [VERIFIED: functions/src/services/announcementService.js:183-194,200-205] |
-| Announcement estimate | all: 1 aggregation; class/user: 1 doc read; 0 writes (advisory, recomputed at send in-tx) | 0 | 0 | [VERIFIED: functions/src/services/announcementService.js:351-376] |
-| Audit browse page | pageSize+1 docs (limit 1–100, default 25) | 0 | 0 | `DEFAULT_LIMIT = 25; MAX_LIMIT = 100` [VERIFIED: functions/src/services/auditService.js:20-21]; `query.limit(pageSize + 1)` [:405] |
-| Last-admin delete/demote attempt | target 1 + full admin set read (in-tx query, not `count()`) | refusal: 1 best-effort failure audit; success: 1 update/delete + 1 audit | 0 | [VERIFIED: functions/src/routes/authRoutes.js:95-101,127-145; functions/src/routes/adminRoutes.js:255-301] |
-| Exam draft autosave / submit | draft: exam+attempt(+class); submit tx: exam+submission+attempt(+class w/o live attempt) | draft 1; submit 1 (0 on idempotent replay) | 0 | [VERIFIED: functions/src/services/examService.js:257-302,375-467] |
-| Meeting join info | meeting 1 + class 1 | 0 | 0 | [VERIFIED: functions/src/services/meetingService.js:208-254] |
-| Class fan-out (`notifyClass`, generic) | 1 class + 1 per student user (N+1 reads) | 1 `notification_events` doc (whole recipient array in one doc) | chunks of 500 tokens | [VERIFIED: functions/src/services/notificationService.js:325-347] — scale note: a >500-student class still writes one event doc via this path (announcements slice at 500; this path does not) |
-| Dashboard | 3 aggregation counts | 0 | 0 | [VERIFIED: functions/src/routes/adminRoutes.js:592-603] |
-
-Rate-limit bound for broadcast volume math [VERIFIED: functions/src/constants/announcements.js:20, quoted in phase requirements]: `{ max: 5, windowMs: 60000 }` per admin — at most 5 sends/minute/admin regardless of audience.
+Insert after the existing regex match in `decodeCursor` (auditService.js:328-333) and `decodeAnnouncementCursor` (announcementService.js:406-411), before any `Timestamp.fromMillis` use.
 
 ## State of the Art
 
 | Old Approach | Current Approach | When Changed | Impact |
 |--------------|------------------|--------------|--------|
-| Permissions in custom claims (staleness up to token expiry) | Permissions in Firestore `users.permissions`, fresh-read per privileged request | Phase 6 (v1.1) | Revoke/demote take effect on the very next privileged request; criteria 1 is testable deterministically |
-| Unpublish by setting `status: 'draft'` unconditionally | Attempt check in-tx: zero attempts → draft; attempts exist → `closed` (finishable) | Phase 8 | Criterion 2's starter/non-starter split is the shipped contract |
-| Meeting status enum as single lifecycle field | `cancelled` is a server-owned terminal value outside `LOCKED_STATUSES` | Phase 8 | Patch path can never set `cancelled`; join gate is the only secret-withdrawal point |
-| Per-recipient announcement writes | Everyone = 1 count aggregation + 1 topic send + `recipient_uids: []` | Phase 10 | Broadcast quota is O(1) for the global audience; cost table must not model O(users) writes |
-| Audit via unbounded appends | Fixed schema + summary allow-list + `expire_at` TTL (180 days) | Phase 6 | Immutability and no-secrets criteria are structural, proven by rules + whitelist tests |
+| Audit paging with implicit document-id cursor (`startAfter(ts, docId)` + single orderBy) | Explicit `orderBy(FieldPath.documentId(), 'desc')` before pair `startAfter` | Fixed for announcements Phase 10; audit deferred | Phase 11 applies the proven shape to audit (IN-01) |
+| Permission flags in custom claims (stale ≤1h) | Flags in `users/{uid}`, fresh-read per privileged request | Phase 6 | Revocation is effective on the very next request — criterion 1 is provable deterministically, no token-expiry wait |
+| Announcement fan-out via per-user event docs / giant recipient arrays | Single announcement doc + topic (all), ≤500-recipient slices (class/user) | Phase 10 | Quota table must count slices/events, not assume O(users) writes for `all` |
+| `status` reuse for cancel/unpublish | Separate terminal markers + attempt snapshot | Phases 8–9 | Continuity scenarios assert attempt-first authorization, not status flips |
 
 **Deprecated/outdated:**
-- Phase 5 test baselines in `docs/TEST-RESULTS.md` (56 Functions / 116 Flutter / 16 rules checks): superseded by Phase 10 close (275 / 309 / 86). Phase 11 replaces them in place.
-- Scratch `/tmp` rules-harness NODE_PATH: superseded by tracked `scripts/rules-harness/` (Pitfall 1).
+- Phase 5 numbers in `docs/TEST-RESULTS.md` (56/15/116): superseded by Phase 10 baselines (275/309/18/86); Phase 11 replaces in place.
+- "Teacher PATCH sets meeting to `cancelled`": never existed — `cancelled` is server-owned, absent from `LOCKED_STATUSES` [VERIFIED: meetingService.js:25-28].
+
+## Coding Flow Decomposition (quota inputs derived from code)
+
+Per-operation cost inputs for the Phase 11 quota table. All counts are Firestore document operations per HTTP invocation at steady state, derived from the cited code (not measured). The counting rule to state in the doc: *"Counts are per invocation at steady state, excluding security-rule `get()` lookups (this ruleset performs none — every rule reads `resource.data`/`request.auth` only [VERIFIED: firestore.rules:13-25]); listeners bill a read per delivered update."*
+
+| Operation | Reads (source) | Writes (source) | FCM |
+|---|---|---|---|
+| Any privileged request (middleware) | 1× `users/{caller}` [VERIFIED: middleware.js:92-93] | 0 | 0 |
+| Admin on-behalf (extra) | +1× `users/{target}` [VERIFIED: middleware.js:186-187] | 0 | 0 |
+| Teachers list (PERM-04) | 1 query `role == teacher` (= #teachers docs) [VERIFIED: adminRoutes.js:654] | 0 | 0 |
+| Permission grant/revoke (no cascade firing) | caller 1 + target-in-tx 1 (+ cascade probe queries only on true→false [VERIFIED: permissionService.js:110-141]: meetings ≤51, exams ≤51, attempts ≤1/exam) | user update 1 + `permission.update` audit 1 (+ `permission.cascade` 1 and per-doc transitions only when something transitions [VERIFIED: permissionService.js:196-213]) | 1 `notifyClass` per cancelled meeting (see fan-out row) |
+| On-behalf meeting create / status / cancel | caller+target 2 + class-or-meeting-in-tx 1 | meeting write/update 1 + audit 1 (admin only) | `notifyClass`: class read 1 + 1 user read/student, 1 event write, multicast chunks of 500 [VERIFIED: notificationService.js:268-347] |
+| Exam create / publish / close / unpublish | caller+target 2 + exam-in-tx 1 (+ class-in-tx for create/publish; + attempts probe ≤1 for unpublish [VERIFIED: examService.js:864-866]) | exam write/update 1 + audit 1 (admin) | publish only: `notifyClass` fan-out; close/unpublish: none [VERIFIED: examService.js:738-759, 771-891] |
+| Class reassign / archive | claim reads (class + target user for reassign [VERIFIED: classService.js:265-286]); drain passes ≤51 meetings + ≤51 exams per pass [VERIFIED: classService.js:361-390, 569-595] | claim update 1 + audit 1; per-doc transitions; `class.cascade` 1 per productive pass | per cancelled meeting `notifyClass`; reassign +2 `notifyUser` (old/new teacher); archive +`notifyClass`+`notifyUser` winner-only [VERIFIED: classService.js:457-463, 553-558] |
+| Announcement — user | tx: key-doc (if `request_id`) + `users/{uid}` + `rate_limits/{admin}` [VERIFIED: announcementService.js:256-286]; delivery `notifyUser` +1 user read | announcement 1 + rate-limit 1 + audit 1 (+ `request_ids` 1 if supplied [VERIFIED: announcementService.js:299-309]); event 1 | multicast to recipient tokens (≤500-chunk) |
+| Announcement — class | tx: class 1 + rate-limit 1 (+key); delivery: 1 user read per resolved recipient [VERIFIED: notificationService.js:355-379] | announcement 1 (with `recipient_uids`) + audit 1 (+rate/key); events ⌈recipients/500⌉ | multicast chunks of 500 |
+| Announcement — all | tx: 1 `count()` aggregation over `role in [student, teacher]` [VERIFIED: announcementService.js:188-193] — **not** N user reads (billing treatment: see A2) | announcement 1 + audit 1 (+rate/key); **0 event writes** | 1 topic send to `announcements-all` [VERIFIED: announcementService.js:203-205] |
+| Announcement estimate | user/class: 1 read via resolver; all: 1 `count()` [VERIFIED: announcementService.js:354-376] | 0 | 0 |
+| Audit browse page | query `limit+1` reads (default 25→26) [VERIFIED: auditService.js:404-405]; no joins (denormalized `actor_label`) | 0 | 0 |
+| Announcement history page | query `limit+1` + ≤1 cached read per distinct creator/recipient/class on the page [VERIFIED: announcementService.js:425-471] | 0 | 0 |
+| Dashboard | 3 `count()` aggregations [VERIFIED: adminRoutes.js:592-599] | 0 | 0 |
+
+Worked-example arithmetic the executor must show (volumes are planner-locked assumptions, A1): at 100 users / 10 teachers / 1 admin, an `all` announcement resolves count 99 with **zero** user-document reads and zero event writes; a class announcement to 20 students + teacher costs ~22 reads / ~4 writes; one audit page costs 26 reads. Against 50K reads/day + 20K writes/day, the binding constraint at scale is **Firestore daily reads from desktop listeners + N+1 fan-out user reads** (every `notifyClass`/`notifyUids` re-reads each recipient document), not Functions invocations (2M/month headroom) — announcements are additionally capped at 5 sends/min/admin [VERIFIED: announcements.js:20], but meeting/exam fan-outs are not under that cap. `maxInstances: 5`, `256MiB`, region `us-central1` guardrails already set [VERIFIED: functions/index.js:27].
+
+## Runtime State Inventory
+
+Not a rename/refactor/migration phase — no stored-string renames. Skipped per template (greenfield verification phase). The one runtime-state fact the planner must respect: emulator sessions are disposable per file; no production state is touched (locked credential-free constraint).
 
 ## Assumptions Log
 
 | # | Claim | Section | Risk if Wrong |
 |---|-------|---------|---------------|
-| A1 | Daily/monthly operation volumes at the 100 users / 10 teachers / 1 admin scale (permission changes, broadcasts, audit browses, exam submits per day) are planner-chosen modeling assumptions, to be stated explicitly in the estimate doc with inputs shown | Quota Inputs / Pitfall 9 | Totals mislead operators about headroom; mitigated by labeling every volume as assumed and showing arithmetic |
-| A2 | Firestore `count()` aggregation queries bill as a single aggregation (index scan), not one read per matched document, for quota-estimate purposes | Quota Inputs | "Everyone" audience and dashboard rows understate reads if billing differs; estimate must flag this as the counting-rule assumption for the operator to verify in-console |
-| A3 | Sequential emulator repeat-calls plus fake-forced retries adequately substitute for true concurrent-transaction contention, which neither seam can force | Pitfall 6 | A real-backend-only race (Phases 8–10 documented residuals) survives the gate; recorded as operator-UAT residual, consistent with prior phases |
-| A4 | Desktop listener read volume (announcements `audience == 'all'` query, `notification_events` recipient queries) is excluded from per-operation server counts and noted qualitatively | Quota Inputs | Binding constraint may be listener reads at larger scales; worked example at 100 users keeps this immaterial, but the doc must name it |
+| A1 | Worked-example daily volumes (e.g. counts of grants, announcements, classes/day at 100/10/1) are illustrative assumptions the planner locks in the plan; per-operation counts above are code-derived [VERIFIED] but totals scale linearly with chosen volumes | Coding Flow Decomposition | Low — totals are arithmetic on stated inputs; wrong volumes mislead capacity intuition, not correctness. Mitigate: show inputs beside every total |
+| A2 | `count()` aggregation billing (index-entry based, not per-document reads) treated as "1 aggregation" in the table | Coding Flow Decomposition | Low at 100-user scale either way; quota doc must footnote the treatment rather than assert a precise billed-reads number for aggregations |
+| A3 | New cross-phase scenarios live in one new file `functions/test/integration/adversarial-hardening.integration.test.js` (HTTP sequences) with rules-only additions in `scripts/` — layout is agent's discretion per CONTEXT.md:24, but CONTEXT.md:17 says "in scripts/" | Architecture Patterns | Medium — planner must reconcile: HTTP/emulator-API scenarios cannot run under the firestore-only rules harness (needs `auth,functions,firestore`); recommended split above follows existing repo convention (17 files in `functions/test/integration/`, rules harness firestore-only [VERIFIED: scripts/rules-harness/package.json test script]) |
+| A4 | True concurrent-transaction interleaving cannot be forced in fake or emulator; Phase 11 proves callback-retry + sequential repeat-call and documents the boundary | Pitfall 8 | Low — matches Phase 10 verification residual [VERIFIED: 10-VERIFICATION.md:62-64]; risk is overclaiming, mitigated by honest recording |
+| A5 | Quota estimate canonical home: BUILD.md section cross-linked from BILLING.md, or new `docs/QUOTA.md` linked from both — planner's choice, exactly one home | Architecture Patterns | Low — duplication is the only real risk; UI-SPEC forbids two copies [VERIFIED: 11-UI-SPEC.md:124] |
+
+No other `[ASSUMED]` claims are load-bearing. Everything in User Constraints / Phase Requirements / Code Examples is quoted from files read this session.
 
 ## Open Questions
 
-1. **Is the IN-01 audit page-2 cursor fix in Phase 11 scope?**
-   - What we know: The defect is real, one-line, and sits on AUDT-02 which this release gate re-verifies (Pitfall 7). It was deferred as post-phase backlog in Phase 10.
-   - What's unclear: Whether the planner treats a newly-exercised defect as "found during hardening" (fix minimally + regression, per CONTEXT) or honors the earlier deferral.
-   - Recommendation: Include it. The Phase 11 AUDT-02 scenario should seed >1 page of audit entries and fetch page 2 via the returned cursor; land the mirror fix (explicit `FieldPath.documentId()` orderBy, matching `listAnnouncements`) with the emulator scenario as its regression test. Amendment to planning is cheap now, expensive after a red scenario.
+1. **Scenario file placement: `scripts/` vs `functions/test/integration/`?**
+   - What we know: CONTEXT.md:17 locks "Extend the tracked credential-free emulator harness in scripts/ with one scenario file per suite, one file per fresh emulator run". The tracked harness in `scripts/` is firestore-only (`--only firestore`, port 8080, rules-unit-testing). HTTP adversarial sequences (revoked teacher, TOKEN_STALE, submit-after-close, last-admin) need auth+functions emulators and today live in `functions/test/integration/` (17 files).
+   - What's unclear: whether "in scripts/" was meant literally for all scenarios or as shorthand for "the tracked credential-free harness".
+   - Recommendation: split by layer — rules-only additions (teacher self-grant attempt via direct `users` update incl. `fcm_tokens`+`permissions` combo, which must fail `hasOnly(['fcm_tokens'])` [VERIFIED: firestore.rules:34-37]) go in `scripts/test-firestore-rules.adversarial.test.js`; HTTP sequences go in one new `functions/test/integration/` file. Planner records the reconciliation in the plan; either placement is reversible.
 
-2. **Is the IN-03 crafted-cursor fix in Phase 11 scope?**
-   - What we know: Both decoders accept up to 15 digits unchecked; oversized millis → 500 instead of 422 (Pitfall 8). Admin-only surface.
-   - What's unclear: Whether hostile-input probing extends to cursor forgery in this phase's scenario set.
-   - Recommendation: Include two malformed-cursor probes (oversized millis, garbage payload) per paged endpoint with the minimal decoder range check (`millis > 253402300799999` → `INVALID_CURSOR` 422). It is the cheapest genuine adversarial-input proof available and matches the phase's mandate.
+2. **Are IN-01/IN-03 in scope as minimal fixes, or defer again?**
+   - What we know: IN-01 (audit page-2 SDK rejection) and IN-03 (oversized cursor → 500, both decoders) are reproduced defects against the AUDT-02 contract, probed this session (Pitfalls 1–2). CONTEXT.md:48: "Failures found during hardening are fixed with regression tests, not documented away" and the lock "defects fixed minimally with regression tests only".
+   - What's unclear: nothing material — both fixes are behavior-restoring (typed 422 / working page 2), not new behavior.
+   - Recommendation: **treat as in-scope expected findings.** Plan 11-01 writes the audit-browse adversarial scenario first (red on IN-01/IN-03), then applies the two minimal fixes above with regression tests (emulator page-2 + fake query-construction; oversized-cursor 422 at service and HTTP level for both audit and announcements). IN-02 (audience-mismatched keys silently ignored, admin-only, no authority crossing [VERIFIED: 10-VERIFICATION.md:217]) stays **documented-deferred**, not fixed — tightening it to 422 is a contract change beyond minimal defect repair.
 
-3. **Exact new-file decomposition for the hardening scenarios**
-   - What we know: Locked decision is one scenario file per suite / fresh emulator run; most criteria already have named proofs in existing integration files (see scenario matrix in Pitfall 6 / Code Examples); the rules harness lives in `scripts/`.
-   - What's unclear: Filename(s) and whether API-level gaps go in one new `hardening.integration.test.js` or two (auth-focused vs continuity-focused).
-   - Recommendation: One new integration file for API-level gaps (same-token revoke, outsider-on-cancelled 403, non-starter closed-exam 404, emulator repeat-call counts), rules-gap checks appended to the existing `scripts/` harness, and a criterion→proof register in TEST-RESULTS pointing at pre-existing tests where reuse is intended. Planner confirms names at plan time.
+3. **Does criterion 2's "cannot read a closed exam" include the attempt holder?**
+   - What we know: shipped behavior intentionally lets holders resume until deadline [VERIFIED: examService.js:319-328]; roadmap wording is shorthand.
+   - Recommendation: assert holder-resume + non-holder-404 (Pattern 4); record the interpretation in the adversarial register so verification doesn't relitigate it.
 
-4. **Canonical home for the quota estimate**
-   - What we know: 11-UI-SPEC requires one home (BUILD cross-linked from BILLING, or a new `docs/QUOTA.md` linked from both); locked CONTEXT decision says "quota estimate in BUILD/TEST docs".
-   - What's unclear: Final file.
-   - Recommendation: `docs/BILLING.md` section (it owns cost truth and guardrails) with a pointer from `docs/BUILD.md` §7 — or BUILD if the planner prefers CONTEXT's literal wording. Exactly one home either way; TEST-RESULTS links to it.
-
-5. **Residual true-concurrency contention**
-   - What we know: Phases 8, 9, 10 verifications each defer true-backend transaction-contention proof to "Phase 11 adversarial hardening / operator UAT", while also recording that neither the unit fake nor the emulator can force the interleaving.
-   - What's unclear: Nothing technical — only the recording form.
-   - Recommendation: Phase 11 records forced-retry (fake) + repeat-call (emulator) greens per criterion and carries the true-contention residual forward explicitly as operator UAT in TEST-RESULTS, mirroring prior phases. Do not claim it proven.
+4. **Which forced-retry gaps are worth new fakes vs existing coverage?**
+   - What we know: six named forced-retry unit tests exist (listed in Code Examples). Announcement serialization already has fake-concurrency tests [VERIFIED: announcement-service.test.js:586, 609].
+   - Recommendation: fill only `publishExam` (push+audit exactly-once under retry — highest-value uncovered claim transition with an external side effect) and archive/reassign claim retries; rely on emulator repeat-call for sequential idempotency everywhere else. Planner confirms per-transition in plan tasks; do not duplicate the six existing proofs.
 
 ## Environment Availability
 
+All probed this session (2026-12-14) unless noted.
+
 | Dependency | Required By | Available | Version | Fallback |
 |------------|------------|-----------|---------|----------|
-| Flutter SDK | Flutter analyze/test full-suite run | ✓ | 3.50.1 at `/home/oncehuman/flutter-350/bin/flutter` [VERIFIED: shell probe 2026-12-14] | — |
-| Node.js (host) | Functions tests, emulator harness | ✓ (mismatch known) | host `v26.10.0` vs `engines.node = "24"` [VERIFIED: functions/package.json:5-7]; emulator substitutes host version with a warning [VERIFIED: docs/TEST-RESULTS.md:47] | None needed — recorded expected behavior (Pitfall 10) |
-| Java (OpenJDK) | Firestore emulator | ✓ | `openjdk version "27"` [VERIFIED: shell probe 2026-12-14] | — |
-| firebase-tools | `emulators:exec` sessions | ✓ via npx | `15.37.0` pinned [VERIFIED: docs/BUILD.md:18] | — |
-| `functions/node_modules` (firebase-admin) | Integration/unit tests | ✓ | `"version": "14.5.1"` [VERIFIED: shell probe of functions/node_modules/firebase-admin/package.json] | `npm --prefix functions ci` if absent on a fresh checkout |
-| Rules-harness deps (`scripts/rules-harness/node_modules`) | Adversarial rules harness | ✓ | `6.0.0` [VERIFIED: shell probe; matches scripts/rules-harness/package.json:10] | `npm --prefix scripts/rules-harness install` on fresh checkout |
-| Real Firebase credentials / live FCM | — explicitly out of scope | ✗ (by design) | — | Emulator + injected fakes only; live delivery remains operator UAT |
+| Flutter SDK | Flutter analyze/test suites | ✓ | 3.50.1 at `/home/oncehuman/flutter-350/bin/flutter` | — |
+| Node.js (host) | Functions unit/integration, rules harness | ✓ | v26.10.0 (host) | Functions pin `engines.node = "24"` [VERIFIED: functions/package.json:5-7]; emulator warns and runs host Node [VERIFIED: docs/TEST-RESULTS.md:47]. Clean Node 24 install remains operator UAT — do not attempt `npm install` under `engine-strict` here |
+| Java (OpenJDK) | Firestore emulator | ✓ | 27 | — |
+| firebase-tools | All emulator runs | ✓ via npx | 15.37.0 (probed `--version`) | — |
+| `@firebase/rules-unit-testing` | Rules adversarial harness | ✓ | 6.0.0 via `NODE_PATH` from `scripts/rules-harness` (declared in its package.json; local `node_modules` present) | Fresh checkout: `npm --prefix scripts/rules-harness install` (already-declared devDependency, legitimacy OK above) |
+| `functions/node_modules` (firebase-admin 14.5.1) | Unit tests, Timestamp probe | ✓ present (probe executed against it) | 14.5.1 | — |
+| Chrome / Lighthouse | PWA audit | ✗ | — | Operator UAT only; never report green [VERIFIED: docs/BUILD.md:142-148] |
+| Android/iOS/Windows/macOS toolchains | Native builds | ✗ (by design) | — | Operator UAT section with exact commands; Flutter suite (analyze/test) still runs here |
 
-**Missing dependencies with no fallback:** none for this phase's automated scope.
+**Missing dependencies with no fallback:** none blocking Phase 11 verification work.
+**Missing dependencies with fallback:** Chrome/Lighthouse and native toolchains → operator UAT (documented, never green).
 
-**Missing dependencies with fallback:** real credentials/FCM (fallback: emulator + Admin-SDK document counts — the established project pattern).
+Validation Architecture section omitted: `workflow.nyquist_validation` is explicitly `false` [VERIFIED: .planning/config.json:25]. Test commands and suite map are in Architecture Patterns / Code Examples / Environment above; baselines to reproduce: Functions unit 275/275, Flutter 309/309, rules source 18/18, adversarial 86/86 [VERIFIED: 10-VERIFICATION.md:188-193].
 
 ## Security Domain
 
-`security_enforcement` is enabled (verified in `.planning/config.json` `workflow` block during research). ASVS level 1 per config.
+Security enforcement enabled (`security_enforcement: true`, ASVS level 1) [VERIFIED: .planning/config.json:50-52]. Phase 11 adds no new surface; it proves existing controls adversarially.
 
 ### Applicable ASVS Categories
 
 | ASVS Category | Applies | Standard Control |
 |---------------|---------|-----------------|
-| V2 Authentication | yes | `verifyIdToken` only; stale-role rejection via fresh profile read → `TOKEN_STALE` 401 [VERIFIED: functions/src/middleware.js:29-37,97-99] |
-| V3 Session Management | partial | Stateless ID tokens; no server session to fixate — scenario duty is proving revocation without waiting for token expiry |
-| V4 Access Control | yes | Mount-time `requireRole`, default-deny `requirePermission`, deny-all rules collections [VERIFIED: functions/app.js:36-69; firestore.rules:54-131] |
-| V5 Input Validation | yes | Permission patch whitelist (`isPermissionKey` + boolean) [VERIFIED: functions/src/services/permissionService.js:79-100]; announcement field allow-list [VERIFIED: functions/src/services/announcementService.js:67-76]; cursor decoders (IN-03 gap) |
-| V6 Cryptography | no (no hand-rolled crypto) | Room names from `generateJitsiRoomName()` server-side [VERIFIED: functions/src/services/meetingService.js:123-124]; request-id dedupe keys via base64url doc ids [VERIFIED: functions/src/services/announcementService.js:249-254] |
-| V7 Error Handling | yes | Uniform `{error:{code,message}}` envelope; non-ApiError → generic 500 [VERIFIED: functions/src/middleware.js:208-214] |
-| V8 Logging / Audit | yes | Append-only `audit_logs`, summary allow-list, `serverTimestamp()`, 180-day TTL field [VERIFIED: functions/src/services/auditService.js:19,67-102,194-212] |
-| V9 Communications | partial | Emulator-local HTTP only in this phase; survey copy must not imply transport testing |
-| V13 API Security | yes | Announcement rate limit 5/60s per admin [VERIFIED: functions/src/constants/announcements.js:20]; bounded audit/announcement page sizes |
+| V2 Authentication | yes | Verified ID token only (`verifyIdToken`, no SDK internals leaked) [VERIFIED: middleware.js:22-38]; role claim immutable by client (rules `roleUnchanged` [VERIFIED: firestore.rules:23-25]) |
+| V3 Session Management | yes | Stateless tokens + fresh server-side role/permission re-read per privileged request; stale divergence → `TOKEN_STALE` 401 [VERIFIED: middleware.js:90-111]; `/auth/me` exempt by design so clients can recover [VERIFIED: authRoutes.js:36-50] |
+| V4 Access Control | yes | Defense in depth: Firestore rules (deny-all sensitive collections) + mount-time `requireRole(['admin'])` + per-service ownership/`TARGET_MISMATCH` checks; admin bypasses only the *target teacher's* permission flags, never ownership validity [VERIFIED: middleware.js:197-205] |
+| V5 Input Validation | yes | Field-by-field projections and allow-lists everywhere: audit summaries [VERIFIED: auditService.js:147-167], announcement body/fields [VERIFIED: announcementService.js:80-135], cursor/limit/date validators (IN-03 gap = Phase 11 fix target) |
+| V6 Cryptography | no (no new crypto in Phase 11) | Room names server-generated [VERIFIED: meetingService.js:123-124]; never hand-roll; no Phase 11 change |
 
-### Known Threat Patterns for Firebase Gen 2 + Firestore Rules stack
+### Known Threat Patterns for Firebase (rules + Gen 2 Functions)
 
 | Pattern | STRIDE | Standard Mitigation |
 |---------|--------|---------------------|
-| Stale-token privilege after demote/revoke | Elevation of Privilege | Fresh profile read + `TOKEN_STALE` fail-closed on privileged mounts (Pattern 1) |
-| Permission self-grant via `users` document write | Elevation of Privilege / Tampering | Rules `affectedKeys().hasOnly(['fcm_tokens'])` [VERIFIED: firestore.rules:34-37]; `permissions` absent from `MUTABLE_USER_FIELDS` [VERIFIED: functions/src/routes/adminRoutes.js:68-74] — Phase 11 adds the missing rules-level probe |
-| Confused deputy via body `teacher_id` widening | Elevation of Privilege | Teacher self-context rejects foreign uid (403); admin target re-read and role-checked [VERIFIED: functions/src/middleware.js:159-195] |
-| Closed-exam / cancelled-meeting information disclosure | Information Disclosure | Non-starter 404 on non-published [VERIFIED: examService.js:330-332]; outsider 403 before cancelled 409, no room fields [VERIFIED: meetingService.js:227-236] |
-| Audit tampering / secret leakage into audit | Tampering / Information Disclosure | Rules deny-all [VERIFIED: firestore.rules:129-131]; per-action scalar summary allow-list rejects unsafe summaries [VERIFIED: auditService.js:147-167]; announcement audit stores audience+count only, never body text [VERIFIED: auditService.js:99-101] |
-| Duplicate push/audit under retry or double-submit | Repudiation / Denial of Service (quota) | Claim tx + post-commit winner-only notify; `request_ids` fixed key serializes concurrent announcement retries [VERIFIED: announcementService.js:241-254] |
-| Broadcast quota exhaustion | Denial of Service | Rate limit 5/min/admin; everyone-audience is aggregation+topic (O(1) writes) [VERIFIED: announcements.js:20; announcementService.js:183-194] |
-| Last-admin lockout (delete/demote/self-delete) | Denial of Service | In-tx admin-set read → `LAST_ADMIN` 409 in both paths + best-effort failure audit [VERIFIED: authRoutes.js:95-101,127-145; adminRoutes.js:255-301] |
-| Crafted cursor / hostile pagination input | Tampering / Denial of Service | Decoder validation exists; range check missing (IN-03, Pitfall 8) |
+| Revoked permission honored from cached token/UI state | Elevation of privilege | Fresh `users/{uid}` read per privileged request; typed `PERMISSION_REQUIRED` 403 [VERIFIED: middleware.js:113-125] |
+| Demoted admin wields stale admin claim | Elevation of privilege | Document-vs-claim role comparison → `TOKEN_STALE` fail-closed [VERIFIED: middleware.js:97-100] |
+| Teacher self-grants `permissions` via direct Firestore write | Elevation of privilege | `users` update restricted to `hasOnly(['fcm_tokens'])` [VERIFIED: firestore.rules:34-37]; Phase 11 adds the explicit combo-attack check |
+| Client tampers audit history | Tampering / Repudiation | Deny-all rules for every context incl. admin [VERIFIED: firestore.rules:129-131]; append-only service co-writes; secret-free allow-listed summaries |
+| Non-recipient enumerates targeted announcements | Information disclosure | Recipient-scoped rule + query must carry the proving constraint [VERIFIED: firestore.rules:115-118]; harness asserts cross-recipient query denial [VERIFIED: adversarial.test.js:229-236] |
+| Room secret leaks via cancelled-meeting join or push payload | Information disclosure | Join gate after membership [VERIFIED: meetingService.js:231-236]; per-kind FCM/event whitelists strip `joinUrl` for cancelled kind [VERIFIED: notificationService.js:149-186] |
+| Exam answer key crosses to student | Information disclosure | Field-by-field `projectExam` drops `correct_option_index` [VERIFIED: examService.js:142-157]; `exams`/`submissions`/`exam_attempts` deny-all in rules |
+| Double push / double audit under transaction retry | Tampering (integrity) | Claim-in-transaction + post-commit winner-only side effects (Pattern 2); forced-retry proofs |
+| Removing the last admin (lockout) | Denial of service | In-transaction admin-count guard on demote and delete → 409 `LAST_ADMIN` [VERIFIED: authRoutes.js:95-101; adminRoutes.js:255-261] |
+| Crafted cursor / limit abuse on admin list endpoints | Denial of service | Bounds + typed 422 (`INVALID_CURSOR`/`INVALID_QUERY`); numeric-overflow gap is IN-03 fix target |
 
 ## Sources
 
 ### Primary (HIGH confidence)
-- In-repo source read this session: `functions/src/middleware.js`, `functions/src/services/{auditService,permissionService,examService,meetingService,notificationService,announcementService,classService}.js`, `functions/src/routes/{adminRoutes,authRoutes,teacherRoutes}.js`, `functions/src/constants/{permissions,announcements,auditActions}.js`, `functions/app.js`, `functions/index.js`, `firestore.rules`, `firestore.indexes.json` — every discrete value above is quoted beside its `[VERIFIED: path:lines]` tag.
-- `scripts/test-firestore-rules.adversarial.test.js` (full read) and `functions/test/integration/*.test.js` test-name inventory via grep — existing-proof mapping.
-- `.planning/phases/11-hardening-adversarial-verification/11-CONTEXT.md`, `11-UI-SPEC.md`; `.planning/ROADMAP.md` Phase 11; `.planning/REQUIREMENTS.md` (all 20 v1.1 requirements); `.planning/research/v1.1-PITFALLS.md`.
-- `docs/TEST-RESULTS.md`, `docs/BUILD.md`, `docs/BILLING.md`; Phases 8–10 `*-VERIFICATION.md` deferred items and `10-REVIEW.md` IN-01/IN-03 (via grep/read this session).
-- Environment probes via shell 2026-12-14: Flutter 3.50.1, Node v26.10.0, OpenJDK 27, installed `firebase-admin` 14.5.1, `@firebase/rules-unit-testing` 6.0.0, `gsd-tools query init.phase-op 11`, `.planning/config.json` (nyquist_validation false → Validation Architecture section omitted per protocol; security_enforcement true).
+- In-repo source read this session (all `[VERIFIED: path:lines]` above): `functions/src/middleware.js`, `functions/src/services/{auditService,permissionService,examService,meetingService,notificationService,announcementService,classService,claimsService}.js`, `functions/src/routes/{adminRoutes,authRoutes}.js`, `functions/src/constants/{permissions,announcements,auditActions}.js`, `functions/index.js`, `functions/package.json`, `firestore.rules`, `firestore.indexes.json`
+- Test surfaces read this session: `scripts/test-firestore-rules.adversarial.test.js`, `scripts/rules-harness/package.json`, `functions/test/{permission-revoke-cascade,audit-query}.test.js` (partial), `functions/test/integration/{permissions,claims-last-admin}.integration.test.js`
+- Planning artifacts read this session: `11-CONTEXT.md`, `11-UI-SPEC.md`, `ROADMAP.md` (Phase 11 lines 110-121), `REQUIREMENTS.md` (all 20), `research/v1.1-PITFALLS.md`, `10-VERIFICATION.md`, `10/deferred-items.md`, `config.json`
+- Live probes this session: `flutter --version` (3.50.1), `node --version` (v26.10.0), `java -version` (27), `npx firebase-tools@15.37.0 --version`, `gsd_run query package-legitimacy check` (@firebase/rules-unit-testing → OK), Timestamp range probe (Pitfall 2)
+- `gsd_run query init.phase-op 11` → phase_dir/padded_phase/commit_docs confirmed; `graphify status` → disabled (no graph context)
 
 ### Secondary (MEDIUM confidence)
-- Quota figures as documented in-repo (`AGENTS.md` stack section, `docs/BILLING.md`) — operator-facing project truth, not re-verified against live pricing pages this session. The estimate doc must carry the "estimate, not a measurement" status line.
+- Firebase pricing page fetched 2026-12-14 — free-quota figures [CITED: https://firebase.google.com/pricing]
+- `docs/TEST-RESULTS.md`, `docs/BUILD.md`, `docs/BILLING.md`, `docs/EMULATOR-VALIDATION.md` (in-repo operational record; TEST-RESULTS numbers are Phase 5 vintage — see Pitfall 9)
 
 ### Tertiary (LOW confidence)
-- None relied upon. External web research was not needed: config disables all search providers, the phase installs nothing, and every mechanism under test is in-repo code.
+- None load-bearing. Evaluation-environment notes in older docs (e.g. clean Node 24 install) are treated as operator UAT, not evidence.
 
 ## Metadata
 
 **Confidence breakdown:**
-- Standard stack: HIGH - no installs; every version read from in-repo manifests and probed on disk this session.
-- Architecture: HIGH - all five mechanisms traced in shipped source with verbatim quotes (fresh-read auth, claim transactions, attempt continuity, membership-before-status, deny-all rules).
-- Pitfalls: HIGH for IN-01/IN-03 and stale-baseline traps (reproduced in prior-phase artifacts); MEDIUM for quota modeling (volumes are assumptions A1–A4).
-- Overall: MEDIUM - verification design is fully grounded, but daily-volume assumptions and the IN-01/IN-03 inclusion decisions remain planner/user calls.
+- Standard stack: HIGH — pinned manifests read verbatim; sole test dependency legitimacy-checked (OK)
+- Architecture: HIGH — every mechanism traced in shipped source with line citations; two defects (IN-01/IN-03) reproduced/probed this session
+- Pitfalls: HIGH for IN-01/IN-03/emulator-session pitfalls (probed or documented in-repo); MEDIUM for quota aggregation billing treatment (A2)
+- Capacity/quota totals: MEDIUM — per-operation counts code-derived; daily volumes explicitly assumed (A1)
 
 **Research date:** 2026-12-14
-**Valid until:** 30 days (stable in-repo surface; re-run probes if Phases 12+ code lands first)
+**Valid until:** 2027-01-13 (30 days; quota figures should be re-fetched if execution slips past a Firebase pricing change)
 
+**Validation Architecture note:** omitted per `workflow.nyquist_validation: false` [VERIFIED: .planning/config.json:25]; suite commands/baselines are recorded in Architecture Patterns and Environment Availability.
