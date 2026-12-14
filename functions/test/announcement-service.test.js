@@ -33,6 +33,7 @@ function fakeFirestore(seed = {}) {
   const store = {};
   for (const [name, docs] of Object.entries(seed)) store[name] = { ...docs };
   const calls = [];
+  const queries = [];
   let autoId = 0;
 
   function snapshot(name, id) {
@@ -59,24 +60,38 @@ function fakeFirestore(seed = {}) {
         docs = docs.filter((doc) => filter.value.includes(doc.data()[filter.field]));
       }
     }
-    if (state.orderBy) {
-      const { field, direction } = state.orderBy;
+    if (state.orderings.length > 0) {
+      const valueFor = (doc, field) => (field === '__name__' ? doc.id : millisOf(doc.data()[field]));
       docs.sort((a, b) => {
-        const av = millisOf(a.data()[field]);
-        const bv = millisOf(b.data()[field]);
-        if (av !== bv) return direction === 'desc' ? bv - av : av - bv;
-        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        for (const ordering of state.orderings) {
+          const av = valueFor(a, ordering.field);
+          const bv = valueFor(b, ordering.field);
+          if (av !== bv) {
+            const cmp = typeof av === 'number' && typeof bv === 'number' ? av - bv : av < bv ? -1 : 1;
+            return ordering.direction === 'desc' ? -cmp : cmp;
+          }
+        }
+        // Implicit __name__ tie-break follows the last ordering's direction
+        // (mirrors audit-query.test.js; page 1 has no explicit docId order).
+        const lastDir = state.orderings[state.orderings.length - 1].direction;
+        if (a.id === b.id) return 0;
+        const asc = a.id < b.id ? -1 : 1;
+        return lastDir === 'desc' ? -asc : asc;
       });
     }
-    if (state.startAfter && state.orderBy) {
+    if (state.startAfter && state.orderings.length > 0) {
       const { millis, docId } = state.startAfter;
-      const { field, direction } = state.orderBy;
+      const { field, direction } = state.orderings[0];
+      const tie = state.orderings.find((ordering) => ordering.field === '__name__');
+      const tieDesc = !tie || tie.direction === 'desc';
       docs = docs.filter((doc) => {
         const value = millisOf(doc.data()[field]);
         if (direction === 'desc') {
-          return value < millis || (value === millis && doc.id > docId);
+          if (value !== millis) return value < millis;
+          return tieDesc ? doc.id < docId : doc.id > docId;
         }
-        return value > millis || (value === millis && doc.id > docId);
+        if (value !== millis) return value > millis;
+        return tieDesc ? doc.id < docId : doc.id > docId;
       });
     }
     const page = state.limit === Infinity ? docs : docs.slice(0, state.limit);
@@ -84,7 +99,7 @@ function fakeFirestore(seed = {}) {
   }
 
   function queryOn(name) {
-    const state = { filters: [], limit: Infinity, orderBy: null, startAfter: null };
+    const state = { filters: [], limit: Infinity, orderings: [], startAfter: null };
     const query = {
       _isQuery: true,
       _name: name,
@@ -98,9 +113,9 @@ function fakeFirestore(seed = {}) {
         return query;
       },
       orderBy(field, direction) {
-        // Cursor pages carry an explicit document-id tie-breaker; the fake
-        // models the primary ordering only (its startAfter already ties on id).
-        if (String(field) !== '__name__') state.orderBy = { field, direction };
+        // Record every ordering, including the explicit __name__ tie-breaker
+        // cursor pages must carry (IN-01 / WR-01), so tests can assert it.
+        state.orderings.push({ field: String(field), direction: direction || 'asc' });
         return query;
       },
       startAfter(value, docId) {
@@ -117,6 +132,13 @@ function fakeFirestore(seed = {}) {
       },
       async get() {
         calls.push({ kind: 'query-get', name, filters: state.filters });
+        queries.push({
+          name,
+          filters: state.filters.map((filter) => ({ ...filter })),
+          orderings: state.orderings.map((ordering) => ({ ...ordering })),
+          limit: state.limit,
+          after: state.startAfter,
+        });
         return runQuery(name, state);
       },
     };
@@ -148,6 +170,7 @@ function fakeFirestore(seed = {}) {
 
   const fake = {
     calls,
+    queries,
     store,
     collection(name) {
       const query = queryOn(name);
@@ -814,6 +837,13 @@ test('history pages newest-first with an opaque cursor and no repeats', async ()
     assert.ok(first.next_cursor.length > 0);
 
     const second = await listAnnouncements({ limit: 2, cursor: first.next_cursor });
+    // WR-01: a cursor page must carry the explicit __name__ orderBy.
+    const recorded = fake.queries[fake.queries.length - 1];
+    assert.equal(recorded.name, 'announcements');
+    assert.deepEqual(recorded.orderings, [
+      { field: 'created_at', direction: 'desc' },
+      { field: '__name__', direction: 'desc' },
+    ]);
     assert.deepEqual(second.announcements.map((entry) => entry.id), ['a3', 'a2']);
     assert.equal(second.has_more, true);
 
@@ -828,6 +858,46 @@ test('history pages newest-first with an opaque cursor and no repeats', async ()
       seen.add(entry.id);
     }
     assert.equal(seen.size, 5);
+  });
+});
+
+test('history pagination breaks tied timestamps by descending document id, exactly once (WR-01)', async () => {
+  const fake = fakeFirestore({
+    users: { 'admin-1': { email: 'admin@example.test' } },
+    announcements: Object.fromEntries(
+      ['a', 'b', 'c'].map((id) => seedAnnouncement(id, 5000))
+    ),
+  });
+  await withProviders(fake, async () => {
+    const { listAnnouncements } = require('../src/services/announcementService');
+
+    const first = await listAnnouncements({ limit: 1 });
+    assert.deepEqual(first.announcements.map((entry) => entry.id), ['c']);
+    assert.equal(first.has_more, true);
+
+    const second = await listAnnouncements({ limit: 1, cursor: first.next_cursor });
+    // The second page is the IN-01 regression point: without the explicit
+    // __name__ orderBy the recorded orderings lose the tie-breaker and this
+    // assertion (not the ids alone) fails.
+    const recorded = fake.queries[fake.queries.length - 1];
+    assert.equal(recorded.name, 'announcements');
+    assert.deepEqual(recorded.orderings, [
+      { field: 'created_at', direction: 'desc' },
+      { field: '__name__', direction: 'desc' },
+    ]);
+    assert.deepEqual(second.announcements.map((entry) => entry.id), ['b']);
+    assert.equal(second.has_more, true);
+
+    const third = await listAnnouncements({ limit: 1, cursor: second.next_cursor });
+    assert.deepEqual(third.announcements.map((entry) => entry.id), ['a']);
+    assert.equal(third.has_more, false);
+    assert.equal(third.next_cursor, null);
+
+    const seen = [...first.announcements, ...second.announcements, ...third.announcements].map(
+      (entry) => entry.id
+    );
+    assert.deepEqual(seen, ['c', 'b', 'a']);
+    assert.deepEqual([...new Set(seen)], seen, 'each tied entry must appear exactly once');
   });
 });
 
