@@ -280,6 +280,27 @@ test('from/to become inclusive created_at bounds and a reversed range is INVALID
     );
     await assertApiError(() => listAudit({ from: 'not-a-date' }), 'INVALID_QUERY');
     await assertApiError(() => listAudit({ to: '2026-13-45' }), 'INVALID_QUERY');
+
+    // WR-02: millis outside the Firestore Timestamp range must fail typed
+    // 422 INVALID_QUERY, never a bare Timestamp.fromMillis 500.
+    await assertApiError(
+      () => listAudit({ from: '+010000-01-01T00:00:00.000Z' }),
+      'INVALID_QUERY'
+    );
+    await assertApiError(
+      () => listAudit({ to: '+010000-01-01T00:00:00.000Z' }),
+      'INVALID_QUERY'
+    );
+    await assertApiError(
+      () => listAudit({ from: '-010000-01-01T00:00:00.000Z' }),
+      'INVALID_QUERY'
+    );
+    await assertApiError(
+      () => listAudit({ to: '0000-01-01T00:00:00.000Z' }),
+      'INVALID_QUERY'
+    );
+    // Exactly at the Timestamp bounds remains accepted.
+    await listAudit({ from: '0001-01-01T00:00:00.000Z', to: '9999-12-31T23:59:59.999Z' });
   });
 });
 

@@ -21,6 +21,11 @@ const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
 const MAX_CURSOR_LENGTH = 512;
 const MAX_FILTER_LENGTH = 128;
+// Firestore Timestamp range in millis (seconds [-62135596800, 253402300799]).
+// Hostile date/cursor millis outside it must fail typed 422, never as the
+// bare Error Timestamp.fromMillis throws (WR-02 / IN-03).
+const MAX_TIMESTAMP_MS = 253402300799999;
+const MIN_TIMESTAMP_MS = -62135596800000;
 const OUTCOMES = Object.freeze(['success', 'failure']);
 
 // Every equality-filter combination the API accepts, with the composite index
@@ -289,7 +294,7 @@ function normalizeDateBound(value, name) {
     throw new ApiError('INVALID_QUERY', 422, `${name} must be an ISO date`);
   }
   const millis = Date.parse(value);
-  if (!Number.isFinite(millis)) {
+  if (!Number.isFinite(millis) || millis > MAX_TIMESTAMP_MS || millis < MIN_TIMESTAMP_MS) {
     throw new ApiError('INVALID_QUERY', 422, `${name} must be an ISO date`);
   }
   return Timestamp.fromMillis(millis);
@@ -333,7 +338,7 @@ function decodeCursor(cursor) {
   const millis = Number(match[1]);
   // Cap before any Timestamp construction: the regex bounds digit count, not
   // range, and a hostile oversized value must fail typed, never as a 500.
-  if (millis > 253402300799999) {
+  if (millis > MAX_TIMESTAMP_MS) {
     throw new ApiError('INVALID_CURSOR', 422, 'invalid cursor');
   }
   return { millis, docId: match[2] };
