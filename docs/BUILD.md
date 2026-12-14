@@ -234,6 +234,18 @@ firebase deploy --only firestore:rules,firestore:indexes   # audit_logs indexes 
 
 TTL deletion is asynchronous: Firestore typically deletes expired documents within 24 hours, and an expired document remains queryable until it is actually deleted. Do not treat TTL as a hard retention cutoff or rely on it for query correctness. TTL deletes are billed as delete operations.
 
+## 10. Free-tier quota estimate (admin control plane)
+
+Estimate, not a measurement: per-operation read/write counts × the documented free quota (Firestore 50K reads + 20K writes + 20K deletes/day, 1 GiB; Functions 2M invocations/month, 400K GB-seconds, 200K CPU-seconds, 5 GB egress; Auth 50K MAU; FCM free). Re-run against your own project usage in the Firebase console.
+
+A **$0 budget alert is NOT a spend cap** — it only notifies. The Cloud Run functions spend cap and budget alerts are Preview and can be delayed; **no cap is instantaneous or hard**. The only true stop is **disabling billing**. Configure the cap below your absolute limit and keep emulator-first development. Full wording is in [`docs/BILLING.md`](BILLING.md). A $0 budget alert alone never kept anything free.
+
+Counts are per invocation at steady state, excluding security-rule `get()` lookups (this ruleset performs none); listeners bill a read per delivered update.
+
+| Operation | Firestore reads | Firestore writes | FCM sends | Notes |
+|-----------|-----------------|------------------|-----------|-------|
+| Privileged request (fresh caller read) | 1 | 0 | 0 | One `users/{caller}` read per privileged request (`authorizePrivileged` re-reads the caller profile; no cache) |
+
 ---
 
 *Documentation-only phase: all Material 3 tokens are reused unchanged from `03-UI-SPEC.md` / `04-UI-SPEC.md`. Verification status for every target is recorded in [`docs/TEST-RESULTS.md`](TEST-RESULTS.md).*
