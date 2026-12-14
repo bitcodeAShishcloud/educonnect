@@ -26,18 +26,18 @@
     {
       "number": "10",
       "name": "Broadcast Announcements",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "11",
       "name": "Hardening & Adversarial Verification",
-      "status": "pending"
+      "status": "in_progress"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 5 of 6 · 67% · executing"
+    "reason": "Phase 6 of 6 · 83% · executing"
   },
-  "updated_at": "2026-12-13T15:48:09.983Z"
+  "updated_at": "2026-12-14T03:49:54.313Z"
 }
