@@ -135,6 +135,36 @@ async function successRoleChangeRows(targetUid) {
   return snap.docs.map((doc) => doc.data()).filter((row) => row.outcome === 'success');
 }
 
+// --- SC-3: last-admin guards (must run FIRST in this fresh session) -------
+// node:test runs top-level tests in definition order; the LAST_ADMIN
+// invariant needs exactly one admin document before any other test seeds one.
+
+test('removing the last admin is 409 LAST_ADMIN on both the claims demote and admin delete paths', async () => {
+  const admin = await createUserWithRole('only-admin', 'admin');
+  await seedProfile({ ...admin, role: 'admin' });
+
+  const before = await getFirestore().collection('users').where('role', '==', 'admin').get();
+  assert.equal(before.size, 1, 'exactly one admin document at session start');
+
+  const demote = await apiRequest('POST', '/auth/claims', admin.idToken, {
+    uid: admin.uid,
+    role: 'student',
+  });
+  assert.equal(demote.status, 409);
+  assert.equal(await errorCode(demote), 'LAST_ADMIN');
+
+  const del = await apiRequest('DELETE', `/admin/users/${admin.uid}`, admin.idToken);
+  assert.equal(del.status, 409);
+  assert.equal(await errorCode(del), 'LAST_ADMIN');
+
+  const doc = await getFirestore().collection('users').doc(admin.uid).get();
+  assert.ok(doc.exists);
+  assert.equal(doc.data().role, 'admin');
+  const credential = await getAuth().getUser(admin.uid);
+  assert.equal(credential.uid, admin.uid);
+  assert.equal((await successRoleChangeRows(admin.uid)).length, 0);
+});
+
 // --- SC-1: same-token revoke denial (tracer) -------------------------------
 
 test('a revoked teacher is denied 403 PERMISSION_REQUIRED on the very next same-token request, but may still end a live meeting', async () => {
@@ -228,4 +258,144 @@ test('a demoted admin stale token is 401 TOKEN_STALE on privileged mounts and 20
   assert.equal(me.status, 200);
   const meBody = await me.json();
   assert.equal(meBody.uid, teacher.uid);
+});
+
+// --- SC-2: exam continuity after close vs non-starter denial --------------
+
+test('an attempt holder submits and is graded after close while a non-starter gets 404', async () => {
+  const admin = await createUserWithRole('exam-admin', 'admin');
+  await seedProfile({ ...admin, role: 'admin' });
+  const teacher = await createUserWithRole('exam-teacher', 'teacher');
+  await seedProfile({
+    ...teacher,
+    role: 'teacher',
+    permissions: { scheduleClasses: true, createExams: true },
+  });
+  const holder = await createUserWithRole('holder', 'student');
+  await seedProfile({ ...holder, role: 'student' });
+  const nonHolder = await createUserWithRole('nonholder', 'student');
+  await seedProfile({ ...nonHolder, role: 'student' });
+  const classId = uniqueClassId('continuity');
+  await seedClass(classId, teacher.uid, [holder.uid, nonHolder.uid]);
+
+  const created = await apiRequest('POST', '/teacher/exams', teacher.idToken, examBody(classId));
+  assert.equal(created.status, 200);
+  const { exam_id: examId } = await created.json();
+
+  const publishedRes = await apiRequest('POST', `/teacher/exams/${examId}/publish`, teacher.idToken);
+  assert.equal(publishedRes.status, 200);
+
+  // Holder fetches while published: this creates the live attempt record.
+  const holderRead = await apiRequest('GET', `/student/exams/${examId}`, holder.idToken);
+  assert.equal(holderRead.status, 200);
+
+  // Unpublish guard while still published: an attempted exam cannot go to draft.
+  // (examService checks status before attempts, so EXAM_HAS_ATTEMPTS is only
+  // reachable in the published state; after close it is INVALID_STATUS.)
+  const unpublishEarly = await apiRequest(
+    'POST',
+    `/admin/on-behalf/exams/${examId}/unpublish`,
+    admin.idToken,
+    { teacher_id: teacher.uid }
+  );
+  assert.equal(unpublishEarly.status, 409);
+  assert.equal(await errorCode(unpublishEarly), 'EXAM_HAS_ATTEMPTS');
+
+  const closedRes = await apiRequest(
+    'POST',
+    `/admin/on-behalf/exams/${examId}/close`,
+    admin.idToken,
+    { teacher_id: teacher.uid }
+  );
+  assert.equal(closedRes.status, 200);
+
+  // Holder half: resume + submit after close, server grade (correct index 1 = 5 marks).
+  const holderResume = await apiRequest('GET', `/student/exams/${examId}`, holder.idToken);
+  assert.equal(holderResume.status, 200, 'live attempt holder resumes after close');
+  const submit = await apiRequest('POST', '/exams/submit', holder.idToken, {
+    examId,
+    answers: { q1: 1 },
+  });
+  assert.equal(submit.status, 200, 'live attempt holder submits after close');
+  assert.equal((await submit.json()).marks_obtained, 5);
+  const holderSubmission = await getFirestore()
+    .collection('submissions')
+    .doc(`${examId}_${holder.uid}`)
+    .get();
+  assert.ok(holderSubmission.exists);
+  assert.equal(holderSubmission.data().marks_obtained, 5);
+
+  // Non-holder half: enrolled but never fetched -> 404 read and submit, no submission.
+  const nonHolderRead = await apiRequest('GET', `/student/exams/${examId}`, nonHolder.idToken);
+  assert.equal(nonHolderRead.status, 404);
+  assert.equal(await errorCode(nonHolderRead), 'NOT_FOUND');
+  const nonHolderSubmit = await apiRequest('POST', '/exams/submit', nonHolder.idToken, {
+    examId,
+    answers: { q1: 1 },
+  });
+  assert.equal(nonHolderSubmit.status, 404);
+  assert.equal(await errorCode(nonHolderSubmit), 'NOT_FOUND');
+  const nonHolderSubmission = await getFirestore()
+    .collection('submissions')
+    .doc(`${examId}_${nonHolder.uid}`)
+    .get();
+  assert.equal(nonHolderSubmission.exists, false);
+
+  // After close the exam still cannot return to draft (409 INVALID_STATUS).
+  const unpublish = await apiRequest(
+    'POST',
+    `/admin/on-behalf/exams/${examId}/unpublish`,
+    admin.idToken,
+    { teacher_id: teacher.uid }
+  );
+  assert.equal(unpublish.status, 409);
+  assert.equal(await errorCode(unpublish), 'INVALID_STATUS');
+});
+
+// --- SC-2: cancelled-meeting join denial -----------------------------------
+
+test('an outsider gets 403 and a member gets 409 MEETING_CANCELLED on a cancelled meeting, with no room fields', async () => {
+  const admin = await createUserWithRole('cancel-admin', 'admin');
+  await seedProfile({ ...admin, role: 'admin' });
+  const teacher = await createUserWithRole('cancel-teacher', 'teacher');
+  await seedProfile({
+    ...teacher,
+    role: 'teacher',
+    permissions: { scheduleClasses: true, createExams: true },
+  });
+  const member = await createUserWithRole('member', 'student');
+  await seedProfile({ ...member, role: 'student' });
+  const outsider = await createUserWithRole('outsider', 'student');
+  await seedProfile({ ...outsider, role: 'student' });
+  const classId = uniqueClassId('cancelled');
+  await seedClass(classId, teacher.uid, [member.uid]);
+
+  const created = await apiRequest('POST', '/teacher/meetings', teacher.idToken, meetingBody(classId));
+  assert.equal(created.status, 200);
+  const createdBody = await created.json();
+  const meetingId = createdBody.meeting_id;
+  const roomName = createdBody.jitsi_room_name;
+
+  const cancelled = await apiRequest(
+    'POST',
+    `/admin/on-behalf/meetings/${meetingId}/cancel`,
+    admin.idToken,
+    { teacher_id: teacher.uid }
+  );
+  assert.equal(cancelled.status, 200);
+
+  const outsiderRes = await apiRequest('GET', `/meetings/${meetingId}/join`, outsider.idToken);
+  assert.equal(outsiderRes.status, 403);
+  const outsiderBody = await outsiderRes.json();
+  assert.equal('jitsi_room_name' in outsiderBody, false);
+  assert.equal('join_url' in outsiderBody, false);
+  if (roomName) assert.equal(JSON.stringify(outsiderBody).includes(roomName), false);
+
+  const memberRes = await apiRequest('GET', `/meetings/${meetingId}/join`, member.idToken);
+  assert.equal(memberRes.status, 409);
+  const memberBody = await memberRes.json();
+  assert.equal(memberBody.error?.code, 'MEETING_CANCELLED');
+  assert.equal('jitsi_room_name' in memberBody, false);
+  assert.equal('join_url' in memberBody, false);
+  if (roomName) assert.equal(JSON.stringify(memberBody).includes(roomName), false);
 });

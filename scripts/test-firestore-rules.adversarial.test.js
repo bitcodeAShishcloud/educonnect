@@ -63,6 +63,9 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
         submission_id: 's2', student_id: 'student-2', marks_obtained: 80,
       });
       await db.collection('users').doc('student-1').set({ role: 'student' });
+      await db.collection('users').doc('teacher-1').set({
+        role: 'teacher', permissions: {},
+      });
       await db.collection('exam_drafts').doc('e1_student-1').set({
         student_id: 'student-1', answers: { q1: 1 },
       });
@@ -146,6 +149,19 @@ const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
 
   await check('student cannot promote own role claim in users', () =>
     assertFails(student.collection('users').doc('student-1').update({ role: 'admin' })));
+
+  // Permission self-grant: users updates may carry only fcm_tokens (hasOnly),
+  // so a permissions map alone or smuggled beside fcm_tokens both fail.
+  await check('teacher cannot self-grant permissions via users update', () =>
+    assertFails(teacher.collection('users').doc('teacher-1').update({
+      permissions: { scheduleClasses: true, createExams: true },
+    })));
+
+  await check('teacher cannot self-grant permissions via fcm_tokens+permissions update', () =>
+    assertFails(teacher.collection('users').doc('teacher-1').update({
+      fcm_tokens: ['forged-token'],
+      permissions: { scheduleClasses: true, createExams: true },
+    })));
 
   await check('teacher cannot read another teacher class', () =>
     assertFails(teacher.collection('classes').doc('c2').get()));
