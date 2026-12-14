@@ -19,6 +19,11 @@ Prove the shipped admin control plane safe under adversarial use and retries, an
 - [Quota estimate] Q: "What gets documented?" → Selected: "Per-operation Firestore reads/writes, FCM sends, and a worked example at 100 users / 10 teachers / 1 admin, mapped against the documented Spark/Blaze free quota" (reversible: documentation).
 - [UI contract] Q: "What UI surface does this phase own?" → Selected: "None added; documentation surfaces only (quota estimate in BUILD/TEST docs)" (reversible: docs).
 
+### Research Open Questions (resolved autonomously)
+- [IN-01/IN-03 inclusion] Q: "Include the two known audit-cursor defects?" → Selected: "Yes — fix both minimally with regression tests (document-id cursor orderBy mirror; crafted-cursor → 422)" (reversible: one-line fixes).
+- [Quota doc home] Q: "BUILD.md or BILLING.md?" → Selected: "A dedicated quota section in `docs/BUILD.md` with the per-operation table and 100/10/1 worked example; BILLING.md keeps the caveat" (reversible: docs).
+- [Contention proof] Q: "Force true concurrent-transaction contention?" → Selected: "Keep fake-retry + emulator repeat-call proofs and record true contention as an operator UAT residual" (reversible: test seam).
+
 ### the agent's Discretion
 
 Scenario decomposition, test file layout, and documentation structure.
