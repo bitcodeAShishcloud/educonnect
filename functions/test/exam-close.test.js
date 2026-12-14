@@ -245,6 +245,35 @@ test('two admin publishes produce exactly one notifier call and one audit entry'
   assert.equal(audits[0].summary.status, 'published');
 });
 
+test('a forced transaction retry still commits exactly one publish audit entry and one push', async () => {
+  const fake = fakeFirestore(seeded(examDoc({ status: 'draft' })));
+  let hookFires = 0;
+  fake.setRetryHook(() => {
+    hookFires += 1;
+  });
+  useInjectedDeps(fake);
+  const notifications = [];
+  examService.__setNotifierProvider(async (classId, payload) => {
+    notifications.push({ classId, payload });
+  });
+
+  const result = await examService.publishExam('exam-1', undefined, ADMIN_CTX);
+
+  assert.equal(hookFires, 1, 'attempt 0 must be discarded and the callback re-run once');
+  assert.deepEqual(result, { exam_id: 'exam-1', status: 'published' });
+  assert.equal(fake.store.exams['exam-1'].status, 'published');
+  assert.equal(notifications.length, 1, 'a retried publish must not send a second push');
+  assert.equal(notifications[0].classId, 'class-1');
+  const audits = auditEntries(fake);
+  assert.equal(audits.length, 1, 'a retried publish must not write a second audit row');
+  assert.equal(audits[0].action, 'exam.publish');
+  assert.equal(audits[0].actor_uid, 'admin-1');
+  assert.equal(audits[0].on_behalf_of, 'teacher-1');
+  assert.equal(audits[0].target_id, 'exam-1');
+  assert.deepEqual(Object.keys(audits[0].summary), ['status']);
+  assert.equal(audits[0].summary.status, 'published');
+});
+
 test('publish with a mismatched teacher is 409 TARGET_MISMATCH before any write', async () => {
   const fake = fakeFirestore(seeded(examDoc({ status: 'draft' })));
   useInjectedDeps(fake);
