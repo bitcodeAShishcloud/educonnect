@@ -29,11 +29,12 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'PLACEHOLDER_WEB_API_KEY',
-    appId: 'PLACEHOLDER_WEB_APP_ID',
-    messagingSenderId: 'PLACEHOLDER_SENDER_ID',
-    projectId: 'demo-educonnect',
-    storageBucket: 'PLACEHOLDER_WEB_STORAGE_BUCKET',
+    apiKey: 'AIzaSyDrpxs4SikDBBXf82xDKdOdsEkUt_2cJTg',
+    appId: '1:724363891337:web:1a4f88139e3927ed6dec58',
+    messagingSenderId: '724363891337',
+    projectId: 'teaching-1200',
+    authDomain: 'teaching-1200.firebaseapp.com',
+    storageBucket: 'teaching-1200.firebasestorage.app',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
