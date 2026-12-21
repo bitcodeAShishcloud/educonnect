@@ -1,10 +1,21 @@
 # Stack Research
 
-**Domain:** Cross-platform (6-target) Flutter Ed-Tech app + Firebase Gen 2 serverless backend, free-tier-first
-**Researched:** 2026-11-22
-**Confidence:** MEDIUM (cross-referenced live WebSearch + direct pub.dev/Firebase docs fetches; no Context7 MCP available in this runtime, so the classify-confidence seam rates websearch findings MEDIUM. Version numbers below were read directly from official package pages on 2026-11-22 and are as current as this date.)
+**Domain:** v1.2 additions to an existing Flutter 3.50 + Firebase + Express application (Altare deployment, Google social login, Valkey caching, 100-user capacity validation)
+**Researched:** 2026-12-22
+**Confidence:** HIGH for versions and provider facts (read today from pub.dev, the npm registry, Altare docs and Firebase docs); MEDIUM for integration recommendations.
 
-> **Version policy for downstream phases:** every pin below was verified on 2026-11-22. Flutter/Dart and FlutterFire ship ~monthly. Use `flutter pub add <pkg>` (which resolves the latest compatible version) rather than hand-typing a stale caret pin, and re-check pub.dev at Phase 1. Do **not** use `latest_version` as a literal string — it is not a valid version constraint.
+> **Scope:** only what the NEW v1.2 features need. The existing stack is locked and is not re-researched: Flutter 3.50.1 / Dart 3.14, Riverpod 3.5, Material 3; Node 24 + Express 5.3 in `functions/`; Firebase Auth (email/password), Firestore, FCM; `firebase-admin` 14.5.1 / `firebase-functions` 7.4.0.
+
+## Bottom Line
+
+Four additions, nothing more:
+
+1. **`google_sign_in` 7.2.0 for Android/iOS only** (and macOS if ever needed). On **Web**, do not use it at all: use `FirebaseAuth.instance.signInWithPopup(GoogleAuthProvider())` from the already-installed `firebase_auth` 7.1.0.
+2. **`redis` (node-redis) 6.4.0** in `functions/` to talk to Altare Valkey over `rediss://` TLS. Do not add ioredis as well.
+3. **k6 2.4.0** as a local dev tool (a binary, not a project dependency) plus a seeded emulator harness for the 100-user capacity test. No load test may touch real Firestore.
+4. **Altare App Hosting as a second deploy target**: one Node app for the API (`functions/`) and one Static Site app for the Flutter web build. No new Flutter or npm package is required for deployment itself.
+
+No new Firebase products, no second database, no session store, no job queue, no paid load-testing service.
 
 ---
 
@@ -12,181 +23,224 @@
 
 ### Core Technologies
 
-| Technology | Version (verified 2026-11-22) | Purpose | Why Recommended |
-|------------|-------------------------------|---------|-----------------|
-| Flutter SDK (stable) | **3.50.0** (Dart **3.14.0**) | Single codebase → Web, Android, iOS, Linux, Windows, macOS | Latest stable; only channel suitable for production. 3.50 defaults Android to AGP 9.3.1 / Gradle 9.5.0 / compileSdk 36 / minSdk 24, aligns with the native minimums of Jitsi SDK and flutter_local_notifications. (Confidence MEDIUM — Flutter blog + release notes + 3 trackers agree) |
-| Dart language | **3.14** (ships with Flutter 3.50) | Language/runtime | Required by the newest Riverpod (min Dart 3.12) and flutter_local_notifications 23.x (min Dart 3.12). |
-| Riverpod | **flutter_riverpod / riverpod 3.5.0** (hooks_riverpod 3.5.0 optional) | State management, dependency injection, auth/async state | Locked by project. Riverpod 3 stable since 2025-09; handles loading/error states natively, is testable without `BuildContext`, and covers all 6 targets. Use `flutter_riverpod` only; add `hooks_riverpod` only if you want `useTextEditingController`-style hooks. |
-| Firebase Core (FlutterFire) | **firebase_core 5.2.0** | Firebase app init, native/JS SDK pinning via BoM | Required bootstrap for every other Firebase plugin; verified publisher `firebase.google.com`. |
-| Firebase Auth | **firebase_auth 7.1.0** | Email/Password sign-in (locked decision) | Email/password is free to 50K MAU; `firebase_auth` is the only official Flutter Auth plugin and supports Web + desktop (macOS/Windows β). |
-| Cloud Firestore | **cloud_firestore 7.1.0** | `users`, `classes`, `meetings`, `exams`, `submissions`; real-time listeners | Real-time listeners give us the desktop push fallback and the monitoring dashboard for free; 50K reads/20K writes per day free quota is ample at this scale. |
-| Firebase Cloud Messaging | **firebase_messaging 17.1.0** | Push on Web/Android/iOS; token capture into `fcm_tokens` | Free, unlimited; only official FCM plugin. Web path needs VAPID + service worker (see wiring below). |
-| Firebase Cloud Functions (Gen 2) | **firebase-functions 7.4.0**, **firebase-admin 14.5.0**, **firebase-tools ≥15.x** | All backend routes, RBAC middleware, FCM send, auto-grading | Gen 2 runs on Cloud Run: concurrency up to 1000/instance, 60-min HTTP timeout, scales to zero, and is the only supported generation going forward. `firebase-admin` 14 requires Node ≥22. |
-| Node.js runtime (Functions) | **Node.js 22** (safe default); **Node.js 24** acceptable (Gen 2 only) | Functions runtime | Node 20 was decommissioned 2026-10-30; Node 18 deprecated. Node 22 is fully documented by Firebase and supported through 2027-10-31 on Gen 1 / 2028-10-31 on Gen 2; Node 24 (Gen 2 only, to 2028-10-31, needs firebase-tools ≥14.26.0) is the longer-lived option. Pick 22 for least surprises, 24 for longevity once CLI is confirmed current. |
-| Express (in Functions) | **express 5.x** + `cors` | Express-style routing inside `onRequest(app)` | Firebase's own docs show passing a full Express app to `onRequest()`; one deployed function hosts all Admin/Teacher/Student/Meetings/Exams routes, which is exactly the "no separate server hosting" requirement. |
-| Jitsi (Android/iOS) | **jitsi_meet_flutter_sdk 13.2.0** (verified publisher `jitsi.org`; GitHub main shows 13.3.4) | Embedded live classes on mobile | Official Jitsi-maintained SDK; full in-app meeting UX (screen share, chat, moderator controls). Requires Flutter ≥3.38, Android minSdk 24–26 / compileSdk 35+, iOS 15.1+. **Does NOT support Web** — see critical finding below. |
+| Technology | Version | Purpose | Why Recommended |
+|------------|---------|---------|-----------------|
+| `google_sign_in` | **7.2.0** (flutter.dev, published 2025-09-17) | Native Google account picker on Android/iOS (macOS also supported) | The official plugin. Supports Android SDK 21+, iOS 12+, macOS 10.15+, Web. 7.x API is `GoogleSignIn.instance.initialize()` → `authenticate()` → `authentication.idToken`. On Web it **cannot authenticate** (see below), so it is mobile-only in this project. |
+| `firebase_auth` | **7.1.0** (already pinned) | Web Google sign-in (`signInWithPopup`) and native `signInWithCredential` | Firebase's own SDK runs the OAuth flow on web; no Google client ID or meta tag is needed there. |
+| `redis` (node-redis) | **6.4.0** | Valkey client in `functions/` | Altare's own Valkey docs use node-redis (`createClient({ url, socket: { tls: true } })`). One client multiplexes every command over one socket, and it speaks RESP to Valkey 8 unchanged. Requires Node ≥ 20 (project runs 24). |
+| Altare App Hosting | Node.js **24** runtime (Altare default; 26/24/22/20 available) | API hosting | Matches the repo's `engines.node: 24`. Health checks, HTTPS subdomain, env vars, Valkey Connect, rollbacks. |
+| Altare Static Site | Built with Node.js 24 | Flutter web hosting | Flutter web output is static files. The app uses hash-based routing (no `usePathUrlStrategy` in `app/lib`), so no SPA rewrite is needed. The build command must install Flutter itself (not preinstalled). |
+| Altare managed Valkey | **Valkey 8**, Always Free **64 MB** | Cache for non-authoritative reads | TLS required (`rediss://`), 128 clients, `REDIS_URL` injected when the instance is connected to the app. 38 MB usable for data with default RDB persistence (48 MB memory-only). |
 
 ### Supporting Libraries
 
-| Library | Version (verified) | Purpose | When to Use |
-|---------|--------------------|---------|-------------|
-| flutter_local_notifications | **23.0.3** (23.x line) | Desktop push fallback + web foreground local toast | Required for Linux/Windows/macOS (no native FCM). 23.x supports all 6 targets; note it bumps min Flutter to 3.44, Android compileSdk 37 / AGP 9.1.1 — fine on Flutter 3.50. |
-| webview_flutter | **4.14.1** | macOS desktop Jitsi embed (and Android/iOS fallback) | Use only on macOS (10.15+), Android (SDK 24+), iOS (13+). **Not available on Web/Linux/Windows** — those platforms must launch the Jitsi room externally (`url_launcher`). |
-| url_launcher | latest stable (`flutter pub add url_launcher`) | Open `https://meet.jit.si/<room>` externally | Web (iframe alternative), Linux, Windows fallback Jitsi join path. |
-| firebase_options.dart (flutterfire_cli) | `flutterfire configure` generated | Per-platform config placeholders | Phase 1: generate from a *dummy* project or hand-write placeholders; never commit real credentials. |
-| firebase_emulator_suite (firebase-tools) | bundled with firebase-tools | Local Auth + Firestore + Functions testing at $0 | Mandatory for development: keeps you inside the $0 budget cap by avoiding live deploys. |
+| Library | Version | Purpose | When to Use |
+|---------|---------|---------|-------------|
+| `google_sign_in_web` | **1.1.3** (transitive) | Google Identity Services web button | Only if you ever need Google API scopes outside Firebase Auth. **Not for login.** |
+| `google_sign_in_android` | **7.2.20** (transitive, 2026-11-30) | Android implementation | Automatic via `google_sign_in`. Needs a web OAuth client entry in `google-services.json` (or `serverClientId`) and SHA-1/SHA-256 fingerprints. |
+| `google_sign_in_ios` | **6.3.8** (transitive) | iOS/macOS implementation | Automatic. Needs the reversed client ID URL scheme. |
+| k6 | **2.4.0** (2026-11-12, binary) | Scriptable load scenarios, thresholds | Capacity validation against the emulator. Not an app dependency. |
+| `autocannon` | **9.0.0** (optional devDependency) | One-endpoint throughput check | Quick baseline of a single route. No auth or scenario logic. |
 
 ### Development Tools
 
 | Tool | Purpose | Notes |
 |------|---------|-------|
-| Firebase CLI (`firebase-tools`) | Deploy Functions, manage projects, run emulators | Install `npm i -g firebase-tools`. Use `--project <demo-id>` with emulators. |
-| FlutterFire CLI | Generate `lib/firebase_options.dart` | `dart pub global activate flutterfire_cli`; add `~/.pub-cache/bin` to PATH. |
-| Firebase Local Emulator Suite | Auth/Functions/Firestore local dev | `firebase emulators:start --only auth,functions,firestore`; no Blaze spend. |
-| Flutter DevTools + Riverpod Inspector | Provider graph debugging | Riverpod 3 ships a devtool extension. |
-| Firebase Console budget alerts + Cloud Run `maxInstances` | Cost guardrail | Budget alerts alone are NOT a hard cap — see billing section. |
+| Firebase Local Emulator Suite (existing) | Zero-quota Auth + Firestore for load tests | `firebase emulators:start --only auth,firestore --project demo-educonnect` |
+| k6 2.4.0 | 100-VU scenarios | Install the binary from grafana/k6 releases; scripts live in `load/` |
+| `valkey-server` / `redis-server` (local, optional) | Exercise the cache path without touching Altare | Altare Valkey itself is fine for a dev smoke test; never load-test production |
+| `altr` CLI (optional) | Deploy/inspect Altare apps from the terminal | `altr deploy`, `altr logs`, `altr env set`, `altr valkey url` |
+| Node `--cpu-prof` / `clinic` (optional) | Profile hot paths before optimizing | Use only if the load test shows a CPU-bound route |
 
 ---
 
-## Critical Finding: Jitsi on Web (brief needs correction)
+## Google Social Login
 
-The brief says "`jitsi_meet_flutter_sdk` on Android/iOS/**Web**". **This is not possible with that package** — its own README lists Web as ❌ (Android ✅ API 24–26+, iOS ✅ 15.1+ only). The recommended, honest implementation:
-
-- **Android / iOS:** embed via `jitsi_meet_flutter_sdk` (`JitsiMeet().join(JitsiMeetConferenceOptions(room: jitsiRoomName, ...))`). This is the real native SDK with moderator/chat/screen-share features.
-- **Web:** render the Jitsi room as an **iframe using Jitsi's iframe API** (`https://meet.jit.si/<room>` with the `external_api.js` script) inside the Flutter web page via `dart:js_interop` / `package:web` (Flutter 3.50 deprecates `dart:html`/`dart:js_util`), or simply launch the room via `url_launcher`. Because `webview_flutter` does not support Web, an iframe (not a WebView widget) is the only in-app option on the web target.
-- **macOS desktop:** `webview_flutter` can embed `meet.jit.si/<room>`.
-- **Linux / Windows desktop:** external launch only (`url_launcher`), documented honestly.
-- **All platforms:** the server still generates the hard-to-guess `jitsi_room_name` and saves it to Firestore; zero video is recorded/stored server-side. Public `meet.jit.si` requires **no API key and no JWT** for basic rooms — keep authentication off the Jitsi side and rely on the unguessable room name as the access control (document this as a deliberate trade-off).
-
----
-
-## Cloud Functions Gen 2: runtime + Express wiring
-
-**Runtime selection (as of 2026-11-22):**
-- Node 20 is **decommissioned** (cannot deploy) — do not use.
-- Node 18 is deprecated — do not use.
-- **Node 22** — recommended default; fully supported by Firebase docs and `firebase-admin` 14.
-- **Node 24** — valid for Gen 2 only (supported to 2028-10-31), requires `firebase-tools ≥14.26.0`. Firebase's own docs lagged in listing it at research time; use only after confirming your CLI version.
-
-Set exactly one major version as a string (a range like `>=22` is rejected by the CLI):
-
-```json
-// functions/package.json
-{
-  "name": "functions",
-  "engines": { "node": "22" },
-  "main": "lib/index.js",
-  "dependencies": {
-    "firebase-admin": "^14.5.0",
-    "firebase-functions": "^7.4.0",
-    "express": "^5.0.0",
-    "cors": "^2.8.5"
-  }
-}
-```
-
-If `firebase.json` contains a `functions.runtime` key it overrides `package.json` — set it to `nodejs22` (or `nodejs24`) consistently in one place only.
-
-**Express integration (one function, all routes):**
-
-```js
-// functions/index.js (CommonJS shown; ESM with "type":"module" also supported)
-const { onRequest } = require('firebase-functions/https'); // v7 flat subpath; 'firebase-functions/v2/https' also resolves
-const { logger } = require('firebase-functions');
-const express = require('express');
-const cors = require('cors');
-const { authMiddleware, requireRole } = require('./middleware/rbac');
-
-const app = express();
-app.use(cors({ origin: true }));
-app.use(express.json());
-app.use(authMiddleware); // verify Firebase ID token from Authorization: Bearer <token>
-
-app.get('/api/classes', requireRole(['admin','teacher','student']), listClasses);
-app.post('/api/meetings', requireRole(['teacher','admin']), createMeeting);   // generates jitsi_room_name server-side
-app.post('/api/exams/:id/submit', requireRole(['student']), submitExam);      // server-enforced window + auto-grade
-
-exports.api = onRequest({ region: 'us-central1', maxInstances: 5 }, app);
-```
-
-- Gen 2 HTTP functions are Cloud Run functions; `onRequest(app)` mounts the whole Express app under the function name prefix (`.../api/...`).
-- Enforce RBAC twice: Firestore Security Rules (custom claims) **and** `requireRole` middleware in every route. Exam start/duration and auto-grading must be computed from server time (`admin.firestore.FieldValue.serverTimestamp()` / `Date.now()` on the server), never from client input.
-- Use `admin.messaging().sendEachForMulticast()` for FCM and prune tokens that return `410 Gone` / `messaging/registration-token-not-registered` from each user's `fcm_tokens` array.
-- Keep functions **region-pinned** and **low-memory** (256 MiB) to stay inside free GB-seconds.
-
----
-
-## FCM Web: VAPID + service worker + PWA wiring (exact path)
-
-1. **Generate VAPID keys** (Phase 1, user does this in their own fresh project): Firebase Console → **Settings (gear) → General → Cloud Messaging → Web configuration → Web Push certificates → Generate key pair**. Copy the **public** key (base64url string). Store only a placeholder in the repo.
-2. **Request permission + token** on web only (do on login, in response to a user gesture — browsers silently/block deny otherwise):
+### Web: popup, and no `google_sign_in`
 
 ```dart
-final messaging = FirebaseMessaging.instance;
-await messaging.requestPermission(); // user gesture required on web
-String? token;
-if (DefaultFirebaseOptions.currentPlatform == DefaultFirebaseOptions.web) {
-  token = await messaging.getToken(vapidKey: const String.fromEnvironment('VAPID_PUBLIC_KEY'));
-} else {
-  token = await messaging.getToken();
-}
-// append token to users/{uid}.fcm_tokens (FieldValue.arrayUnion), remove on logout (arrayRemove)
-FirebaseMessaging.onMessage.listen(_showForegroundToast); // local toast via flutter_local_notifications
+final provider = GoogleAuthProvider();
+// Call directly from onPressed so the popup keeps the user gesture.
+final cred = await FirebaseAuth.instance.signInWithPopup(provider);
 ```
 
-   - Also register `onRegistered`/`onTokenRefresh` listeners so rotated Firebase Installation IDs are re-saved; prune dead tokens server-side.
-3. **`web/firebase-messaging-sw.js`** (background delivery). Use the Firebase **compat** SDK via `importScripts` (modular JS can't be loaded this way), with a pinned current version — verify the latest `firebasejs` version at install time; the Firebase codelab uses an old `9.6.10`, do not copy that literal:
+- **Popup, not redirect.** `signInWithPopup` is Firebase's recommended web path. `signInWithRedirect` hits the "missing initial state" failure on Chrome 115+, Firefox 109+ and Safari 16.1+ when `authDomain` is a different origin, because of third-party storage partitioning. Use redirect only if popups are impossible *and* `authDomain` is served from your own domain.
+- **Why not `google_sign_in` on web:** in 7.x the web plugin returns `false` for `supportsAuthenticate` and `authenticate()` throws. Google Identity Services only allows a button the SDK itself renders (`renderButton()` from `google_sign_in_web/web_only.dart`). Firebase Auth already handles the popup, so the `google-signin-client_id` meta tag is unnecessary on web.
+- **`signInWithProvider` vs `signInWithPopup`:** `signInWithProvider` is the native path for providers such as Apple, Microsoft, Twitter and GitHub. For Google, the Firebase docs use `signInWithPopup` on web and `google_sign_in` + `signInWithCredential` on native. Do not use `signInWithProvider(GoogleAuthProvider())`.
+- **Authorized domains:** add `localhost`, the Vercel domain and the new Altare frontend domain under Firebase Console → Authentication → Settings → Authorized domains, or you get `auth/unauthorized-domain`.
+- **Popup blockers:** call `signInWithPopup` synchronously in the tap handler (no `await` before it). Handle `auth/popup-blocked` by telling the user to allow popups, or by falling back to redirect.
+- **COOP header:** if the host sends `Cross-Origin-Opener-Policy: same-origin`, the popup can hang (flutterfire issue #18299). Do not set COOP on the frontend; if one is required, use `same-origin-allow-popups`.
+
+### Android / iOS: `google_sign_in`, then a Firebase credential
+
+```dart
+await GoogleSignIn.instance.initialize(/* clientId on iOS; serverClientId on Android if needed */);
+final account = await GoogleSignIn.instance.authenticate();
+final idToken = account.authentication.idToken;
+await FirebaseAuth.instance.signInWithCredential(
+  GoogleAuthProvider.credential(idToken: idToken),
+);
+```
+
+- **Android:** register SHA-1/SHA-256 fingerprints for every build config (debug and release) in Firebase. `google-services.json` must contain a *web* OAuth client (`client_type: 3`) or `initialize` must receive `serverClientId`; otherwise you get "serverClientId must be provided on Android".
+- **iOS/macOS:** add the reversed client ID URL scheme to `Info.plist`.
+- **Platforms:** Android, iOS, macOS and Web only. **Linux and Windows are not supported** by `google_sign_in` 7.2.0 → Google login is web + mobile as required; keep email/password on desktop and document it.
+- **Provisioning is the hidden work:** `users/{uid}` creation is admin-only in `firestore.rules`, and `requireRole` needs a custom claim. A brand-new Google user therefore has no role and is denied. Choose one: (a) admin pre-creates the user by email (Firebase's trusted-provider behavior keeps the same uid when the user later signs in with Google), or (b) add an idempotent server endpoint that creates a missing `users/{uid}` with a **fixed default role** (`student`) and sets the claim via `claimsService`; never accept a role from the client. Teachers/admins stay admin-created.
+
+---
+
+## Valkey Caching (Altare 64 MB)
+
+### Client choice: node-redis 6.4.0, not ioredis
+
+| | `redis` (node-redis) 6.4.0 | `ioredis` 6.2.0 |
+|---|---|---|
+| Altare documented | **Yes** — their Valkey page shows node-redis | No |
+| Single instance over `rediss://` | Yes | Yes |
+| Sentinel / Cluster | Yes, separate helpers | Yes, built in |
+| Maintenance | Official Redis client, v6 current | Now under Redis Inc. maintainers; v6 current |
+| Why pick it here | One managed instance, no cluster, Altare's own example | Only if you already use ioredis or need Sentinel/Cluster |
+
+**Pick exactly one.** Adding both duplicates connection handling for zero benefit.
+
+### Connection configuration
 
 ```js
-importScripts('https://www.gstatic.com/firebasejs/<PINNED_VERSION>/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/<PINNED_VERSION>/firebase-messaging-compat.js');
-const firebaseConfig = { /* placeholders: apiKey, authDomain, projectId, messagingSenderId, appId */ };
-firebase.initializeApp(firebaseConfig);
-const messaging = firebase.messaging();
-messaging.onBackgroundMessage((payload) => {
-  self.registration.showNotification(payload.notification.title, {
-    body: payload.notification.body,
-    data: payload.data,
-  });
+const { createClient } = require('redis');
+
+const client = createClient({
+  url: process.env.REDIS_URL,                 // rediss://default:<password>@host:port
+  socket: {
+    tls: true,                                // implied by rediss://, explicit is safe
+    rejectUnauthorized: false,                // Altare's cert is instance-specific;
+                                             // pass the downloaded CA instead if you want verification
+    servername: process.env.REDIS_HOST,       // only if the TLS handshake fails without SNI
+    connectTimeout: 5000,
+    reconnectStrategy: (retries) => Math.min(retries * 100, 3000),
+  },
+  disableOfflineQueue: true,                   // fail fast during an outage instead of queuing
+  commandOptions: { timeout: 250 },            // a slow cache must never slow the API
 });
-self.addEventListener('notificationclick', (event) => { /* focus/open app route */ });
+
+client.on('error', (err) => logger.warn('valkey', err.message)); // MANDATORY: without a listener the process exits
+await client.connect();
 ```
 
-4. **Register the service worker** in `web/index.html`. Flutter's default `flutter_service_worker.js` registration must be removed/commented so it does not fight the FCM worker:
+All of these options (`socket.tls`, `socket.servername`, `socket.connectTimeout`, `socket.reconnectStrategy`, `disableOfflineQueue`, `commandOptions.timeout`) are documented node-redis client configuration.
 
-```html
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () =>
-    navigator.serviceWorker.register('/firebase-messaging-sw.js'));
-}
-</script>
+### Altare Valkey facts that shape the design
+
+- **TLS is mandatory** and the URL starts with `rediss://`; username is `default` with a password. Connect the instance to the app and Altare injects `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_USERNAME`, `REDIS_TLS`.
+- **Memory:** Always Free is 64 MB, but with the default RDB persistence only **38 MB** is available for data (48 MB memory-only). Keep values small, cap cache entries, and never cache whole collections.
+- **Eviction:** the default is `noeviction`, which makes writes fail once memory is full. For a cache set `allkeys-lru` in Settings → Data.
+- **TTL on every key** (30–300 s + jitter for lists, shorter for volatile data). A cache without TTL is a memory leak.
+- **Clients:** 128 max. Use **one client per Node process** (node-redis multiplexes commands over one socket; pooling is unnecessary). Altare allows up to 8 processes per app, still far below 128. Never create a client per request.
+- **Regions:** US, Europe, Asia. Pick the region closest to users and to Firestore `asia-south2`.
+
+### What to cache (and what never to)
+
+| Cache | Never cache |
+|-------|-------------|
+| Exam list per class, sanitized exam metadata/questions **without** `correct_option_index` | Correct answers, grading results, submissions |
+| Class metadata, teacher listings for admin pages | Auth tokens, custom claims, permission decisions that must revoke instantly |
+| Dashboard aggregate counts with a short TTL | User PII collections, FCM tokens |
+
+Key scheme: `v1:<resource>:<id>` with explicit invalidation on writes (publish/edit/delete). A fail-open wrapper (`get`/`set`/`del`/`invalidate`, hit/miss/error counters, 250 ms timeout, `isReady` check) must return `null` on any cache error so a cache outage never 500s the API.
+
+---
+
+## Capacity / Load Validation
+
+### Tooling
+
+- **k6 2.4.0** — recommended. Free OSS, JavaScript scenarios, arrival-rate executors, thresholds, no server dependency. Install the binary; do not add it to the app.
+- **autocannon 9.0.0** — optional, for one-endpoint raw throughput. It cannot log in users or model an exam flow.
+- **artillery 2.0.34** — unnecessary. YAML is nice, but it is a heavier install (requires Node ≥ 22.18, pulls Playwright), and 100 VUs of HTTP is well within k6's comfort zone.
+
+### Emulator-first harness (zero Firestore quota)
+
+1. Start `firebase emulators:start --only auth,firestore --project demo-educonnect` (or wrap the whole test in `emulators:exec`).
+2. Seed with the Admin SDK: 100 students, 5 teachers, classes, one or two published exams, attempts.
+3. Run the API directly against the emulators:
+   `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node functions/server.js`
+   (`functions/src/config/firebase.js` already documents that the Admin SDK honours these variables.)
+4. In k6 `setup()`, obtain an ID token per virtual user from the Auth emulator REST endpoint (`accounts:signInWithPassword`); no real credentials are needed.
+5. Scenarios: exam list, exam detail, draft autosave, dashboard; ramp 0 → 100 VUs; thresholds p95 < 500 ms locally and error rate < 1 %.
+
+### Measuring capacity honestly
+
+The emulator enforces **no quota**, so latency alone is not a capacity result. Instrument `functions/src/services/firestoreService.js` (or a test-only wrapper) to count document reads and writes per route, then multiply by a documented 100-user day and compare with the free quotas: **50K reads, 20K writes, 20K deletes per day** (they reset daily and do not roll over).
+
+Illustrative budget for one 60-minute exam with 50 students (to be replaced by measured counts):
+
+| Path | Requests/hour | Firestore reads | Firestore writes |
+|------|---------------|-----------------|------------------|
+| Exam list (cached 95 %) | 6,000 | ~300 | 0 |
+| Exam detail (cached 90 %) | 6,000 | ~600 | 0 |
+| Draft autosave every 10 s | 18,000 | 0 | **18,000** |
+| Submit | 50 | 50 | 50 |
+
+This is why the write quota, not CPU, is the limit: a 5-second autosave would alone exceed the 20K daily write quota with 50 students in one hour. Debounce to 10 s or more, write only changed answers, and never write on unchanged keystrokes. Reads are the other limit: uncached collection scans multiply fast, which is exactly what the Valkey layer and the hot-path fixes address.
+
+- **Real-network smoke only:** 5–10 VUs for a few minutes against Altare with a dedicated test Firebase project (or strict alerts). Never run the 100-VU scenario against production Firestore. Emulator latency is not production latency; conclusions from the emulator are about operation counts and correctness, not milliseconds.
+- **Watch the per-document write rate** (~1 sustained write/s). Per-student submission documents are fine; shared counters or fan-out documents are the risk.
+
+### Hot paths to fix alongside the tests
+
+The current code shows exactly where the reads and writes go:
+
+- `examService.js`: student exam list does `classes where student_ids array-contains uid` **plus** `exams where status == published` (a full scan of every published exam) → query exams by the student's class IDs, cache the per-class result, invalidate on publish.
+- `examService.js`: draft autosave `exam_drafts.doc(draftId).set(...)` on every autosave → debounce and diff answers.
+- `adminRoutes.js`: `users where role == teacher .get()` with no limit → `limit()` + `startAfter()` cursor pagination.
+
+---
+
+## Altare Deployment
+
+### Backend app (`functions/`)
+
+- **Root directory:** `functions/`; **Runtime:** Node 24 (Altare's default; matches `engines`).
+- **Start command:** from `Procfile` (`web: node server.js`) or `node server.js`.
+- **Health check path:** `/health` (already implemented in `functions/app.js`).
+- **Variables:** `FIREBASE_SERVICE_ACCOUNT_JSON` (secret), `REDIS_URL` (injected by Connect), `CORS_ORIGINS` (frontend + Vercel origins), `NODE_ENV=production`. `PORT` is injected by Altare; `server.js` already reads it.
+- **Region:** the Altare region nearest your users and Firestore (`asia-south2`).
+- **Always Free pool:** 6 GB memory, 150 % CPU, 10 GB disk, 4 server slots. The API needs only 256–512 MB; the Flutter build is build-time only.
+
+### Frontend app (Flutter web)
+
+**Recommended: a separate Altare Static Site app.** Flutter is not in Altare's Node 24 build image, so the build command installs it exactly like the proven `vercel.json` does:
+
+```bash
+git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git /tmp/flutter
+cd app && /tmp/flutter/bin/flutter pub get
+/tmp/flutter/bin/flutter build web --release --dart-define=API_BASE_URL="$API_BASE_URL"
 ```
 
-5. **PWA installability:** `web/manifest.json` with `name`, `short_name`, `start_url`, `display: standalone`, `background_color`, `theme_color`, and icons (192/512 PNG). For iOS 16.4+ Add-to-Home-Screen push, the app must be installed to the home screen **before** requesting permission; include `apple-touch-icon` in `index.html`. PWA requires HTTPS (or localhost) — a secure context is non-negotiable for the Push API.
-6. **Desktop fallback:** Firestore real-time listeners on `users/{uid}` (watch a `notifications` subcollection or `fcm`-style events collection) → show `flutter_local_notifications` when a new event arrives. Document honestly: this only works while the app is running; it is not true OS-level push.
+Output directory: `app/build/web`. Hash-based routing means no SPA fallback is required.
+
+**Fallback:** a tiny Express static-server app if you need a SPA fallback, custom COOP/cache headers for the Google popup, or the static runtime cannot build Flutter. That adds only `express` to a small `web/` package, no Flutter package.
+
+**Wiring:** `API_BASE_URL=https://<api-app>.go.altare.global/api` (the server strips an optional `/api` prefix). Add the frontend origin to the backend CORS allow-list and to Firebase Auth authorized domains. **Keep `vercel.json` until Altare is verified** as a rollback target.
 
 ---
 
 ## Installation
 
 ```bash
-# Flutter packages — prefer `flutter pub add` to auto-resolve current compatible versions
+# Flutter (new in v1.2)
 cd app
-flutter pub add flutter_riverpod firebase_core firebase_auth cloud_firestore firebase_messaging \
-  flutter_local_notifications jitsi_meet_flutter_sdk url_launcher
-# optional: flutter pub add hooks_riverpod
-flutter pub get
+flutter pub add google_sign_in          # resolves 7.2.0
 
-# Firebase CLI + Functions
-npm install -g firebase-tools
+# Backend
 cd functions
-npm init -y
-npm install firebase-admin@^14.5.0 firebase-functions@^7.4.0 express@^5.0.0 cors@^2.8.5
+npm install redis@6.4.0                 # exact pin, matching the repo's exact-pin style
+npm install -D autocannon@9.0.0         # optional quick throughput check
 
-# Dev / codegen
-dart pub global activate flutterfire_cli
-flutterfire configure     # placeholder project in this environment
+# k6 is a binary, not npm:
+# https://grafana.com/docs/k6/latest/set-up/install-k6/   (v2.4.0)
+
+# Altare CLI (optional; the console works too)
+curl -fsSL https://altare.gg/install.sh | sh
 ```
 
 ---
@@ -195,12 +249,15 @@ flutterfire configure     # placeholder project in this environment
 
 | Recommended | Alternative | When to Use Alternative |
 |-------------|-------------|-------------------------|
-| Riverpod 3 | BLoC / Cubit, `provider`, `get_it`+`injectable` | Only if team already has deep BLoC investment; Riverpod is locked by the brief and needs less boilerplate for auth/async state. |
-| Gen 2 Functions + Express | Gen 1 Functions, standalone Cloud Run/NestJS server, callable-only functions | Gen 1 is legacy (Node 20 decommission, no concurrency). A separate server violates "no separate server hosting" and adds cost. Callable functions are fine for app-internal calls but awkward for arbitrary REST routing/webhooks. |
-| Node 22 / 24 | Node 20/18 | Decommissioned/deprecated — never for a new project. |
-| `jitsi_meet_flutter_sdk` (mobile) + iframe/webview/external (web/desktop) | `jitsi_meet_wrapper` (unmaintained), older `jitsi_meet` package, livekit/agora (paid beyond free tier) | Only the official SDK is Jitsi-maintained; third-party wrappers lag native SDKs. Paid CPaaS violates the free-tier constraint. |
-| Firestore real-time listeners for desktop notifications | Local polling / email | Email is explicitly out of scope; polling wastes battery/quota. |
-| Firebase Hosting for the PWA build (recommended addition) | Netlify/Vercel/GitHub Pages | All are free, but Firebase Hosting keeps one console, one domain, and has free 10 GB storage / 360 MB-day transfer. GitHub Pages works if you want zero Firebase coupling for the static shell. |
+| `signInWithPopup` (web) | `signInWithRedirect` | Only when popups are impossible **and** `authDomain` is served from your own domain (avoids storage-partitioning failures). |
+| `google_sign_in` + `signInWithCredential` (mobile) | `signInWithProvider(GoogleAuthProvider())` | Not for Google. `signInWithProvider` is the native path for Apple/Microsoft/Twitter/GitHub. |
+| node-redis 6.4.0 | ioredis 6.2.0 | If you already use ioredis elsewhere or need Sentinel/Cluster. Not here. |
+| k6 2.4.0 | artillery 2.0.34 | If the team strongly prefers YAML config; it is heavier and buys nothing at 100 VUs. |
+| k6 2.4.0 | autocannon 9.0.0 | Quick single-endpoint throughput only; no auth or multi-step scenarios. |
+| Altare Static Site | Vercel (current) | Stay on Vercel if Altare's Flutter build time or static-runtime headers become a problem. Both are free; Vercel is already proven. |
+| Altare Valkey | In-process `Map` / `lru-cache` | Only for per-process micro-caching; it does not survive restarts or share across processes. |
+| Altare App Hosting (API) | Cloud Functions Gen 2 | Keep Gen 2 for push triggers or Blaze-only features; Altare hosts the HTTP API without Blaze. |
+| Emulator load tests | Real-project load tests | Never at 100 VUs; a 5–10 VU smoke test on a dedicated test project is the maximum. |
 
 ---
 
@@ -208,75 +265,66 @@ flutterfire configure     # placeholder project in this environment
 
 | Avoid | Why | Use Instead |
 |-------|-----|-------------|
-| Cloud Functions **Gen 1** (`firebase-functions/v1`) | Legacy runtime; Node 20 decommissioned 2026-10-30, Node 18 deprecated, no request concurrency, being pushed to migrate | Gen 2 (`firebase-functions/https` or `/v2/https`) |
-| **Node 18 / Node 20** for Functions | Deprecated / decommissioned — deploys fail | Node 22 (or 24 for Gen 2) |
-| `firebase-functions` **v3 or older** / `firebase-admin` **≤13** | Missing Gen 2 APIs; `firebase-admin` 14 requires Node ≥22 anyway | `firebase-functions ^7.4`, `firebase-admin ^14.5` |
-| `firebase_auth: latest_version` or guessing pins | `latest_version` is not a valid constraint; stale training-data pins break `pub get` | `flutter pub add` and verify on pub.dev |
-| **`jitsi_meet_flutter_sdk` on Web** | Package explicitly lists Web ❌ | Jitsi iframe API or `url_launcher` on Web |
-| `webview_flutter` on Web / Linux / Windows | Package supports only Android/iOS/macOS | iframe (Web), external launch (Linux/Windows) |
-| **Self-hosted Jitsi / JaaS paid plan / any video recording** | Setup + hosting cost; video persistence explicitly out of scope | Public `meet.jit.si`, P2P, zero server-side video |
-| Firebase **Realtime Database** | Second database adds complexity; Firestore already covers schema + listeners | Firestore |
-| Client-side authoritative exam timing/grading | Client clock and code are untrusted; violates requirement | Server-enforced window in a Cloud Function using server time |
-| Legacy FCM server key / deprecated registration-token APIs; storing raw push endpoints | Deprecated by Firebase; FIDs are the supported model, dead tokens must be pruned | Firebase Installation IDs, `sendEachForMulticast()`, prune `410 Gone` |
-| Old `firebasejs` v7/v8 `gstatic` URLs copied from 2022-era tutorials in `firebase-messaging-sw.js` | Outdated compat SDK; breaks with current Firebase config | Pin a current `firebasejs` compat version |
-| Firebase **Extensions** for critical paths | Extensions service shuts down 2027-03-31; most run on Gen 1 | Own Cloud Functions |
-| Provider / global singletons for auth state | Loses testability and lifecycle handling; project locked to Riverpod | Riverpod providers |
-| Treating a **GCP budget alert as a spend cap** | A budget does not stop usage; only alerts | `maxInstances`, budget alerts, and (last resort) disabling billing |
+| `google_sign_in` on **Web** | 7.x web cannot authenticate (`authenticate()` throws); GIS only offers its own button | `FirebaseAuth.instance.signInWithPopup(GoogleAuthProvider())` |
+| `signInWithRedirect` as the default web flow | "missing initial state" with third-party storage partitioning | Popup |
+| `signInWithProvider` for Google | Wrong path for Google | Popup (web) / `google_sign_in` (native) |
+| Adding the `google-signin-client_id` meta tag | Only needed by `google_sign_in_web`, which we do not use for login | Nothing |
+| `ioredis` **and** `redis` together | Two clients, duplicated connection handling | `redis` 6.4.0 only |
+| `connect-redis` / `express-session` | The API is stateless bearer-token auth | Existing middleware |
+| `redis-om`, `bullmq`, `@upstash/redis`, `@vercel/kv` | Extra layers or external services for a 64 MB cache | Plain node-redis |
+| Cache entries with no TTL, or default `noeviction` | 38 MB fills and writes start failing | TTL on every key + `allkeys-lru` |
+| A Redis client per request | Exhausts the 128-client allowance | One singleton client per process |
+| `express-rate-limit` backed by Valkey in this milestone | Adds write load to a 64 MB cache for a feature that is not required | Skip it; revisit if abuse appears |
+| Running load tests against production Firestore | Burns the 50K reads / 20K writes daily quota and can break real users | Emulator + counted operations |
+| Artillery or a SaaS load-testing service | Cost and complexity for 100 users | k6 OSS |
+| Docker just to deploy the app | Altare runs GitHub repos directly | App Hosting |
+| Switching Altare off Node 24 | Repo `engines` are 24; 20/22 add deprecation risk | Node 24 |
+| Deleting `vercel.json` early | Removes the working rollback path | Keep until Altare is verified |
+| `dotenv` in production | Altare injects variables | Read `process.env` directly |
 
 ---
 
 ## Stack Patterns by Variant
 
-**If targeting Web push specifically:**
-- VAPID public key is a runtime `--dart-define`, never a committed constant; service worker config placeholders are filled by Phase 1 setup script.
-- Use `onMessage` for foreground and `firebase-messaging-sw.js` for background; test in an HTTPS context.
+**If the Altare frontend build is too slow:** build Flutter web in CI (or locally) and deploy a prebuilt static directory from a `web-deploy` branch. Never commit build output to `main`.
 
-**If running Functions locally during any phase:**
-- Use the emulator suite exclusively; point the Flutter app at `10.0.2.2` (Android emulator) / `localhost` for desktop/web via a `--dart-define` API base URL. This is the primary mechanism for honoring the $0 budget.
+**If TLS to Valkey fails with `ECONNRESET`:** set `socket.servername` to `REDIS_HOST` (SNI). If certificate validation fails, download the instance certificate in the console and pass it as `socket.ca` instead of disabling verification.
 
-**If Jitsi moderator controls are needed (teacher):**
-- Set `isModerator: true` in `JitsiMeetConferenceOptions` on Android/iOS; on Web, iframe API `executeCommand` supplies equivalent controls. Document that `meet.jit.si` public rooms have no JWT auth — room-name secrecy is the control.
+**If Valkey is unavailable:** fail open to Firestore, log and count errors, and never block sign-in or exam submission.
 
-**If target platform is desktop (Linux/Windows/macOS):**
-- No native FCM; rely on Firestore listeners + `flutter_local_notifications` (works only while app is open).
-- Jitsi: webview embed on macOS, external launch on Linux/Windows.
+**If the Google popup is blocked:** confirm `authDomain` is on your own domain before falling back to redirect; otherwise prompt the user to allow popups.
+
+**If a desktop build needs Google login:** it is unsupported on Linux/Windows by `google_sign_in`; keep email/password there and document the limitation.
 
 ---
 
 ## Version Compatibility
 
-| Package | Compatible With | Notes |
-|---------|-----------------|-------|
-| Flutter 3.50.0 / Dart 3.14.0 | all recommended packages | 3.50 is new (2026-11-11); if a plugin shows issues, drop to 3.47.9 (Dart 3.13.7) — but check Jitsi's `>=3.38` and local-notifications 23.x's `>=3.44` floors. |
-| firebase_core 5.2.0, firebase_auth 7.1.0, cloud_firestore 7.1.0, firebase_messaging 17.1.0 | each other | FlutterFire packages cross-depend on matching platform interfaces; upgrade them as a set via `flutter pub add`. Firebase BoM 4.11.0 (Mar 2026) pins native Android/Apple/JS SDKs. |
-| riverpod / flutter_riverpod / hooks_riverpod 3.5.0 | Dart ≥3.12 | Keep all three on the same version if more than one is used. |
-| jitsi_meet_flutter_sdk 13.2.0 | Flutter ≥3.38, Android minSdk 24–26 / compileSdk 35+, iOS 15.1+ | README and GitHub main disagree on exact minSdk (24 vs 26) — set **26** to be safe. Web unsupported. |
-| flutter_local_notifications 23.x | Flutter ≥3.44, Dart ≥3.12, Android compileSdk 37 / AGP 9.1.1 | Aligns with Flutter 3.50 defaults; if staying on 3.47, use the 22.x line instead. |
-| webview_flutter 4.14.1 | Android SDK 24+, iOS 13+, macOS 10.15+ | No Web/Linux/Windows. |
-| firebase-functions 7.x + firebase-admin 14.x | Node 22 or 24 | `firebase-admin` 14 refuses Node <22. Use `firebase-functions ^7.4.0`. |
-
----
-
-## Billing / Free-Tier Reality (must be documented in Phase 1)
-
-- **Cloud Functions Gen 2 requires the Blaze (pay-as-you-go) plan and a billing account.** Spark cannot run Functions at all. The locked decision (Blaze + $0 budget) is correct but must be explained honestly: Blaze has **no hard spend cap by default**.
-- **No-cost quota retained on Blaze (per project, current 2026-11-22):** Functions 2M invocations/month, 400K GB-seconds, 200K CPU-seconds, 5 GB egress; Cloud Build 120 min/day; Artifact Registry 500 MB; Firestore 50K reads + 20K writes + 20K deletes **per day** (resets ~midnight PT, does not roll over), 1 GiB stored; Auth 50K MAU (email/password); FCM free; Hosting 10 GB stored / 360 MB/day transfer.
-- **A Google Cloud budget/alert is not a hard cap** — it only notifies. Real guardrails: set `maxInstances` (e.g. 3–5) on every function, keep memory at 256 MiB, use the emulator for all development, set budget alerts at $0/$1, and (true stop) be prepared to disable billing. Note that exceeding 500 MB of function container storage incurs small Artifact Registry charges.
-- **Cost driver to watch:** Firestore reads (real-time listeners bill a read on each update) and security-rule `get()` lookups. Paginate and cache; keep the `notifications` fan-out writes bounded.
+| Package A | Compatible With | Notes |
+|-----------|-----------------|-------|
+| `google_sign_in` 7.2.0 | Flutter 3.50.1 / Dart 3.14, `firebase_auth` 7.1.0 | Android 21+, iOS 12+, macOS 10.15+, Web (button only); **not Linux/Windows** |
+| `google_sign_in_android` 7.2.20 | `google_sign_in` 7.2.0 (`^7.1.0`) | Latest transitive, published 2026-11-30 |
+| `google_sign_in_web` 1.1.3 | `google_sign_in` 7.2.0 (`^1.1.0`) | GIS-based; `renderButton` only |
+| `redis` 6.4.0 | Node ≥ 20 (project Node 24) | RESP2/RESP3; works with Valkey 8 unchanged |
+| `ioredis` 6.2.0 | Node ≥ 20 | Alternative only; do not add both |
+| k6 2.4.0 | Independent binary | Scripts using `http` are unchanged |
+| `artillery` 2.0.34 | Node ≥ 22.18 | Not recommended |
+| `firebase-admin` 14.5.1 | Node 24 on Altare | Already requires Node ≥ 22 |
+| Altare Valkey 64 MB | node-redis 6.4.0 | 128 clients, 38 MB data with RDB, TLS required |
 
 ---
 
 ## Sources
 
-- Flutter 3.50 / Dart 3.14 announcement and release notes — flutter.dev/blog/whats-new-in-flutter-3-50, docs.flutter.dev/release/release-notes, dart.dev/blog/announcing-dart-3-14 (published 2026-11-11; MEDIUM).
-- `firebase_core` 5.2.0, `firebase_auth` 7.1.0, `cloud_firestore` 7.1.0, `firebase_messaging` 17.1.0 — pub.dev package/versions pages, publisher `firebase.google.com` (fetched 2026-11-22; MEDIUM).
-- Riverpod 3.5.0 — pub.dev `riverpod`, `flutter_riverpod`, `hooks_riverpod` version pages + changelog (2026-11-06; MEDIUM).
-- `jitsi_meet_flutter_sdk` 13.2.0 + platform support — pub.dev package/versions/changelog and jitsi.github.io/handbook Flutter SDK page (MEDIUM).
-- `flutter_local_notifications` 23.0.3 and `webview_flutter` 4.14.1 — pub.dev package/version pages (MEDIUM).
-- Functions Gen 2 Node runtimes, Express `onRequest(app)`, and billing FAQ — firebase.google.com/docs/functions/{manage-functions,http-events,faq-and-troubleshooting}, Cloud Run functions release notes (2026-11; MEDIUM).
-- FCM web VAPID + `firebase-messaging-sw.js` — firebase.google.com/docs/cloud-messaging/{web,flutter}/get-started and firebase.flutter.dev/docs/messaging/usage (2026-11; MEDIUM).
-- Blaze no-cost quotas / budget-not-a-cap — firebase.google.com/pricing and firebase.google.com/docs/projects/billing/firebase-pricing-plans (2026-11; MEDIUM).
+- pub.dev `google_sign_in` 7.2.0, `google_sign_in_web` 1.1.3, `google_sign_in_android` 7.2.20 (fetched 2026-12-22) — HIGH for versions and platform support.
+- Firebase docs, Social authentication for Flutter (`firebase.google.com/docs/auth/flutter/federated-auth`, fetched 2026-12-22) — HIGH for popup vs provider guidance.
+- Firebase docs, signInWithRedirect best practices + FlutterFire issue #18299 (COOP) via WebSearch, 2026-12-22 — MEDIUM.
+- npm registry: `redis` 6.4.0, `ioredis` 6.2.0, `autocannon` 9.0.0, `artillery` 2.0.34 (fetched 2026-12-22) — HIGH.
+- node-redis README and `docs/client-configuration.md` (fetched 2026-12-22) — HIGH for TLS and client options.
+- Altare docs: App Hosting (`docs.altare.gg/apps`), Valkey (`docs.altare.gg/databases/valkey`), Plans, Resources and limits (fetched 2026-12-22) — HIGH.
+- k6 v2.4.0 release notes (GitHub API, published 2026-11-12) — HIGH.
+- Repo `docs/BILLING.md` for Firestore quota cycles, plus Firebase emulator guidance via WebSearch (2026-12-22) — HIGH for the emulator/quota reasoning.
 
 ---
-*Stack research for: EduConnect (Flutter + Firebase Gen 2 ed-tech, free-tier-first)*
-*Researched: 2026-11-22*
+*Stack research for: EduConnect v1.2 Deploy & Scale*
+*Researched: 2026-12-22*

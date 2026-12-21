@@ -1,171 +1,179 @@
 # Project Research Summary
 
 **Project:** EduConnect
-**Domain:** Cross-platform (6-target) Flutter ed-tech + Firebase Gen 2 serverless backend, free-tier-first — live Jitsi classes + server-graded MCQ exams
-**Researched:** 2026-11-22
+**Domain:** Cross-platform Ed-Tech (Flutter 6-target client + one Express API over Firebase Auth / Firestore / FCM), milestone **v1.2 Deploy & Scale**
+**Researched:** 2026-12-22
 **Confidence:** MEDIUM
 
 ## Executive Summary
 
-EduConnect is a role-based (admin/teacher/student) live-class + exam platform built from one Flutter codebase across Web PWA, Android, iOS, Linux, Windows, and macOS, backed entirely by Firebase's serverless stack. The expert pattern for this shape is a **split data path**: the untrusted Flutter client reads non-sensitive data directly from Firestore under Security Rules (realtime, cheap), while every privileged or authoritative operation — role assignment, room-name generation, exam timing/grading, notification fan-out — goes through a **single Cloud Functions Gen 2 Express app** using the Admin SDK (which bypasses Rules). The server is authoritative for roles, room names, exam windows, and grades; the client is trusted with nothing that matters. This is the architectural spine the roadmap must protect.
+EduConnect v1.2 is not a greenfield build. It layers four scaling capabilities onto a shipped Ed-Tech app whose RBAC deliberately re-reads fresh authority on every privileged request: full hosting on Altare, Google social login, a Valkey cache in front of Firestore, and a documented 100-user capacity validation, plus the read/write hot-path fixes that make the last two meaningful. The researched consensus is that **deployment is the hub of the milestone**: the web origin must exist before Google's popup can be authorized, Valkey's `REDIS_URL` is injected by Altare, and capacity numbers only describe reality if they are measured against the final deployment. The correct build order is therefore deploy foundation → identity → hot-path fixes → caching → measurement, even though the brief lists the features in a different order.
 
-The recommended approach is Flutter 3.50 / Dart 3.14 + Riverpod 3 + Material 3, Firebase Auth/Firestore/FCM + Gen 2 Functions, public `meet.jit.si`, and emulator-first development inside a Blaze project guarded by real spend caps. Build backend-first in the user's five phases (P1→P2→P3→P4→P5): the client consumes the backend contract, so defining it first prevents insecure direct writes that would otherwise be torn out later. The brief's entire specified feature set is correctly treated as v1 — a working schedule → push → join → graded loop *is* the MVP.
+The recommended technical approach is deliberately narrow. Google login is `google_sign_in` 7.2.0 on Android/iOS/macOS only and `signInWithPopup(GoogleAuthProvider())` on web; no SDK is added for web. Valkey is reached with one lazy node-redis 6.4.0 singleton over `rediss://` against the 64 MB Always Free instance (~38 MB usable with persistence). Capacity is proven with k6 2.4.0 against the Firebase emulator plus a counting Firestore proxy, never against the real project. Hosting is Altare App Hosting for the Express API (Node 24, `$PORT`, `/health`), with the Flutter web build served either by a second Altare app or by the same Express app. No new database, no session store, no job queue, no paid service.
 
-Three risk clusters dominate and must be surfaced now, not at planning time. **(1) The brief is technically wrong in three places:** `jitsi_meet_flutter_sdk` has no Web support, public `meet.jit.si` cannot guarantee teacher admit/mute-others moderation, and a Blaze "$0 budget alert" is not a hard spend cap. **(2) Security-critical data paths:** Firestore Rules cannot hide fields, so an exam doc readable by students leaks the entire answer key; roles can be self-escalated; custom-claims propagate through cached ID tokens and cause false denials after promotion. **(3) Six-target delivery cost** is the real build/test burden. Mitigations: platform-strategy facade for Jitsi with honest documented fallbacks, deny-student-exam-reads plus a sanitized function, server-time grading with idempotency, Admin-SDK-only role writes with `getIdToken(true)` + Riverpod rebuild, emulator-first development, and a six-target build matrix every phase.
+The dominant risk is not performance; it is correctness under caching. The v1.1 decision that caller permissions are re-read per request exists so revocation is instant, and a naive cache of `users/{uid}` would silently reverse it. The second risk is identity plumbing: a fresh Google user has an Auth record but no `users/{uid}` document and no role claim, so without an explicit provisioning policy and a terminal "pending access" screen the user spins forever behind a 403. The third risk is deployment mechanics that look healthy but are dead: a deploy root that cannot resolve `express`, a `API_BASE_URL` compiled to localhost, or a mangled service-account variable that silently falls back to ADC behind a green `/health`. Each of these has a specific, testable prevention in PITFALLS.md, and the roadmap should treat those tests as acceptance criteria, not as documentation.
 
 ## Key Findings
 
 ### Recommended Stack
 
-Single codebase, mature stable versions, nothing exotic. Full detail in `STACK.md`. **Version policy:** every pin below was verified on pub.dev / official docs on 2026-11-22; use `flutter pub add <pkg>` to resolve compatible versions and re-check at Phase 1 — never literal `latest_version`, never hand-typed stale pins.
+Only four additions are needed (details in `STACK.md`): `google_sign_in` 7.2.0 (mobile only), `redis` (node-redis) 6.4.0 in `functions/`, k6 2.4.0 as a local binary, and Altare App Hosting + managed Valkey 8 as the deployment target. The existing Flutter 3.50.1 / Riverpod 3.5 / Express 5.3 / Node 24 / firebase-admin 14.5.1 stack is locked and unchanged.
 
 **Core technologies:**
-- **Flutter 3.50 / Dart 3.14** — six targets from one codebase; stable channel only; satisfies floors for Jitsi (≥3.38) and local-notifications (≥3.44).
-- **Riverpod 3.5.0** (`flutter_riverpod`; optional `hooks_riverpod`) — locked by brief; native loading/error state, testable without `BuildContext`.
-- **FlutterFire set** — `firebase_core 5.2.0`, `firebase_auth 7.1.0`, `cloud_firestore 7.1.0`, `firebase_messaging 17.1.0`; upgrade as a set; realtime listeners double as the desktop notification fallback.
-- **Cloud Functions Gen 2** — `firebase-functions ^7.4.0`, `firebase-admin ^14.5.0`, `express ^5`, `cors`, **Node 22**; one `onRequest(app)` Express deployment hosts all routes (no separate server).
-- **Jitsi** — `jitsi_meet_flutter_sdk 13.2.0` on Android/iOS **only** (see pitfalls); Jitsi IFrame API for Web, webview on macOS, external `url_launcher` on Linux/Windows.
-- **Support** — `flutter_local_notifications 23.0.3` (desktop fallback), `webview_flutter 4.14.1` (macOS), `url_launcher`, emulator suite + Firebase/FlutterFire CLI.
+- **`google_sign_in` 7.2.0** — native Google account picker on Android/iOS/macOS. Its 7.x API is `initialize()` → `authenticate()`; v6 `signIn()` snippets no longer compile. It has **no Linux or Windows implementation**, so those desktop targets keep email/password with honest copy.
+- **`firebase_auth` 7.1.0 (`signInWithPopup`)** — the web Google path. Do not use `google_sign_in` on web (its 7.x web plugin cannot authenticate) and do not use `signInWithProvider` for Google (that is the native path for Apple/Microsoft/GitHub). Prefer popup over redirect: redirect hits "missing initial state" under third-party storage partitioning.
+- **`redis` (node-redis) 6.4.0** — Altare's own Valkey docs use it; one client multiplexes every command over one socket. Pick exactly one client (not ioredis too). Requires an `error` listener or the Node process exits.
+- **Altare App Hosting (Node 24) + managed Valkey 8 (64 MB)** — matches the repo's `engines.node: 24`; TLS-only `rediss://`; 128 clients. Always Free pool is 6 GB memory / 150 % CPU / 4 server slots per docs, though some help pages still say 4 GB / 125 % / one app slot.
+- **k6 2.4.0** — free, scriptable, arrival-rate scenarios with thresholds; a binary, not an app dependency. `autocannon` is optional for single-endpoint throughput.
 
-**Avoid:** Gen 1 Functions, Node 18/20 (deprecated/decommissioned), Firestore field-level assumptions, self-hosted/JaaS video, paid CPaaS, Firebase Extensions (shut down 2027-03-31), Realtime Database.
+**Version facts are HIGH confidence (read from pub.dev, npm, Altare docs on 2026-12-22); integration recommendations are MEDIUM.**
 
 ### Expected Features
 
-Full landscape in `FEATURES.md`. The brief's v1 scope is the right MVP; shed order under pressure is fixed.
+From `FEATURES.md`. The milestone's launch set is P1 for everything:
 
 **Must have (table stakes):**
-- Role-aware auth + three *distinct* dashboards (not one re-skinned shell) with adaptive nav.
-- Admin user CRUD, class/batch + teacher/student assignment, product assignment by email (push-only), 3-counter monitoring dashboard.
-- Teacher: assigned rosters, meeting scheduling with **server-generated** room name + push join link, MCQ exam create/publish, results view.
-- Student: aggregated home, in-app Jitsi join, timed attempt (shuffle/countdown/auto-submit), immediate grade.
-- Server-enforced exam window + auto-grading; FCM token lifecycle + all three triggers; desktop fallback; installable PWA + six-target docs.
+- **One Altare deployment serving Flutter web and the API** with correct cache headers, SPA fallback that excludes `/api` and assets, `/health`, platform secrets, authorized domains and a rollback story.
+- **Google sign-in on web + Android/iOS/macOS**, honestly hidden on Linux/Windows, with a decided first-sign-in provisioning path, admin-assign-role-by-uid, and an account-exists link flow (pending credential → sign in with existing method → link). Never provision a privileged role.
+- **Valkey fail-open cache-aside** on a small allow-list of non-authoritative reads, with TTLs, `allkeys-lru`, invalidation on the owning write paths, and a documented hit ratio.
+- **A written capacity model** covering every traffic class (not just admin), with a reproducible 100-user scenario, headroom %, the binding constraint and a max-load estimate.
+- **Hot-path fixes:** bounded student exam query, debounced/coalesced draft autosave, cursor-paginated admin lists.
 
-**Should have (differentiators):**
-- One codebase → six targets; zero-cost operation; zero server-side video; seamless teacher→student live-class flow; hard-to-guess server room names; free-tier exam-integrity stack; multi-device FCM cleanup; honest documented platform limits.
+**Should have (after validation):** Google link-from-profile and provider badges, cache single-flight/negative caching/warmer, automated load harness with per-route instrumentation, CI build+deploy pipeline with previews and uptime alerts, `--web-content-hash`.
 
-**Defer (v1.x / v2+):** refined moderator controls, self-host URL, question banks, attendance, notification center (v1.x); payments, rich exam types, offline caching, recording/archives, AI proctoring (v2+/excluded). Never shed server-side exam enforcement or token cleanup.
+**Defer (v2+):** blocking `beforeSignIn` (needs Identity Platform), extra social providers/SSO, multi-region or paid hosting, wider caching once invalidation discipline is proven. Sign in with Apple is a P3 decision if iOS ships Google login.
+
+**Anti-features confirmed by research:** role inferred from a Google email domain or display name; a default `teacher`/`admin` role for social sign-ups; a separate Google-only user collection; client-created `users` documents; caching the caller profile or exam authority; write-behind caching; treating Valkey as durable storage; offset/increasing-limit pagination; proving capacity on emulator latency alone; running the load test against production; two Altare apps on a one-app plan; long cache lifetimes on `index.html` or service workers; runtime configuration of `API_BASE_URL`.
 
 ### Architecture Approach
 
-The defining decision is the split data path (client reads Firestore directly under Rules; all authority in one Gen 2 Express app via Admin SDK). `JitsiMeetingRoom` is a platform-strategy facade, not a single plugin. Full detail in `ARCHITECTURE.md`.
+From `ARCHITECTURE.md`. The target architecture keeps one Express API on Altare (Node 24, `$PORT`, `0.0.0.0`, `/health` before auth) talking to Firebase through a service-account JSON, plus a managed Valkey instance in the same region. The cache is governed by an **authority boundary enforced structurally**: every cache key must come from a builder in `cacheKeys.js`, and a unit test asserts the exported set equals the allow-list. Cacheable: sanitized student exam metadata, student meeting metadata, teacher class lists, admin dashboard counts (TTL 30–60 s). Never cacheable: `users/{uid}` caller profile/permissions, exam questions/answer key/window, `exam_attempts`, `submissions`, Jitsi room names, drafts, audit/rate-limit docs, ID tokens.
 
-**Major components:**
-1. **Flutter client (UI + Riverpod)** — adaptive shell, feature UIs, client-side shuffle/countdown, FCM token registration, deep links, Jitsi facade.
-2. **Firestore Security Rules** — gate direct client reads; deny student exam reads; role from `request.auth.token.role`; Admin SDK bypasses them.
-3. **Cloud Functions Express app** — `verifyIdToken` + `requireRole` on every route; owns claims, room names, exam grading, FCM fan-out, all privileged writes.
-4. **Data layer (Firestore)** — `users`, `classes`, `meetings`, `exams`, `submissions` (exact brief schema).
-5. **FCM + Jitsi** — delivery-only push; P2P video with zero server-side persistence.
-
-**Rule of thumb:** if a write changes someone else's data, sets a role/mark, generates a secret, or sends a notification → Cloud Function. If it's an owner-authorized read of non-sensitive data → direct Firestore under Rules.
+**Major components (new/modified):**
+1. **`config/cache.js` + `services/cacheService.js` + `constants/cacheKeys.js`** (new) — lazy singleton Valkey client, fail-open read-through/delete-on-write with counters, and the closed key allow-list.
+2. **`services/sessionBootstrapService.js` + `POST /auth/bootstrap`** (new) — idempotent first-sign-in identity reconciliation: create exactly one least-privilege `users/{uid}` in a transaction with a duplicate-email guard, then write a merged custom claim; the client forces one token refresh. Body carries nothing.
+3. **`app/lib/core/auth/google_sign_in.dart` + `session_bootstrap.dart` + `pending_access_screen.dart`** (new) and `auth_gate.dart`/`auth_providers.dart` (modified) — platform-branched Google credential, bootstrap participation in role resolution, and a three-state gate that distinguishes "resolving" from "no role" (a terminal pending screen with Retry/Sign out, not an endless spinner).
+4. **Domain services `examService`, `meetingService`, `classService`, `permissionService`, `firestoreService`** (modified) — bounded queries, cache invalidation after commit, cursor listing helpers.
+5. **`scripts/loadtest/`** (new) — seed, emulator token minting, counting Firestore `Proxy` injected through existing `__setFirestoreProvider` seams, scenarios, and a report that maps operations → quota % → max users.
+6. **`docs/CAPACITY.md` and `docs/CACHING.md`** (new) — operational documentation; `BUILD.md §10` cross-links rather than duplicating.
 
 ### Critical Pitfalls
 
-Top five from `PITFALLS.md` (seven documented total):
+From `PITFALLS.md` (33 items; the top ones):
 
-1. **Claims propagation race** — Admin SDK `setCustomUserClaims` succeeds but the cached ID token still carries the old role → false `permission-denied` after promotion. `setCustomUserClaims` also **overwrites all** claims; merging is mandatory. Fix: client `getIdToken(true)` + rebuild Riverpod role provider after provisioning; read role only from `verifyIdToken`/`request.auth.token.role`, never the request body; Admin SDK only for role writes (<1000 bytes).
-2. **Exam answer-key leak / role escalation** — Firestore Rules cannot hide `correct_option_index`; a student-readable exam doc leaks the whole key. A `me == uid` update rule lets students self-promote `users.role`. Fix: deny student reads of `exams`; serve sanitized questions via `getExamForStudent`; grade server-side; make role immutable to clients; lock `submissions` to owner; never ship `if true` / blanket `auth != null`. Emulator adversarial tests are mandatory.
-3. **Jitsi SDK has no Web support; public moderation is capped** — v13.3.4 supports Android (min API 26) / iOS (15.1+) only; Web ❌, desktop none. Public `meet.jit.si` cannot do lobby/JWT/admit-mute-others (maintainer-confirmed); first joiner becomes moderator. Fix: platform-strategy facade (native SDK mobile / iframe Web / webview macOS / external Linux-Windows); teacher pre-joins; moderator controls are best-effort and documented. Server-generate `crypto.randomBytes(...)` room names; `welcomePageEnabled: false`.
-4. **Exam integrity gaps** — client `DateTime.now()`, client-side grace, client-submitted `submitted_at`, in-memory answers, duplicate submissions. Fix: server-time window (`start_time ≤ now ≤ start_time + duration + 1 min grace`), offset-corrected countdown resynced on reconnect, incremental autosave, deterministic `submission_id = examId + '_' + uid` for idempotency, `auto_submitted: true`; never trust client time or marks.
-5. **Blaze billing surprise + FCM token lifecycle** — Gen 2 requires a billing account; a budget alert does **not** stop charges; a real Cloud Run functions spend cap + `maxInstances` + 256 MiB + emulator-first development are required to honor $0. Separately, appended tokens duplicate/rotated tokens leak after logout and dead tokens waste sends. Fix: keyed token store with device ID + timestamp, `onTokenRefresh`, delete invalid tokens from `sendEachForMulticast.responses[]`, prune >30-day tokens; VAPID + root-served service worker + iOS Home-Screen PWA.
+1. **A Google-first user lands on an infinite spinner** (Auth user, no `users` doc, no role claim; `AuthGate` renders `_pending()` forever and `/auth/me` is behind `requireRole`). Avoid: explicit provisioning policy, distinct pending screen with sign-out and "Check again", a role-less recovery read behind `authenticate` only, admin assign-role-by-uid. Test a fresh Google user end to end.
+2. **The admin-created email account collides with Google sign-in (both orders).** Admin `createUser({email})` registers a password provider with no password; Google later gets `account-exists-with-different-credential` with no recovery. Reverse order makes `POST /admin/users` throw a generic 500. Avoid: `getUserByEmail` first, typed `409 USER_EXISTS` offering "assign role to this account", explicit linking policy, never auto-merge.
+3. **Caching the caller profile/permissions or exam authority** resurrects revoked access or leaks the answer key. Avoid: write the rule down next to `authorizePrivileged`, enforce via the key allow-list test, adversarial tests (revoke → retry must 403; demote → must `TOKEN_STALE`; cancel/unpublish mid-attempt → server still enforces).
+4. **The web Google popup hangs or reports `popup-closed-by-user` while open** (strict COOP header, unauthorized Altare domain, lost user gesture). Avoid: no COOP or `same-origin-allow-popups`, authorized domains for every serving host, call `signInWithPopup` directly in the tap handler, redirect fallback with `getRedirectResult()`.
+5. **The 100-user load test burns the real quota.** Avoid: `demo-` project id + emulator, pre-minted tokens, dummy FCM tokens, operation counts via the counting proxy; at most a tiny snapshotted live smoke test.
+6. **Altare deploys the repo root while the API's dependencies live in `functions/`** → `MODULE_NOT_FOUND` behind a green health check. Avoid: choose and document one deploy root; verify a clean clone with `rm -rf node_modules && npm ci && npm start`.
+7. **The web bundle is built with the default localhost `API_BASE_URL`.** It is a compile-time `--dart-define`; a runtime env var does nothing. Avoid: build with the Altare URL, copy the artifact where `.altareignore` includes it, stamp the build visibly.
+8. **Express 5 SPA fallback** (`app.get('*')` throws at startup on path-to-regexp v8; ordering can swallow the API). Avoid: `health → API routers → static → app.get('/{*splat}') → JSON 404 for /api/*`.
+9. **Mangled service-account env var silently falls back to ADC** behind a green `/health`. Avoid: base64 JSON or careful `\n` handling, validate at startup and fail loudly, assert emulator vars are absent, post-deploy authenticated read+write smoke test.
+10. **Valkey operational traps** (`noeviction` fills at 38 MB; TTL-less keys; per-request clients; cache outage becoming API outage; stampede at TTL expiry; serialization drift; TTL-only invalidation). Avoid: `allkeys-lru` set in the console (CONFIG is managed), TTL everywhere, one client, 100–300 ms timeouts with fail-open, jitter + single-flight, cache the exact response payload, delete-on-write after commit.
 
 ## Implications for Roadmap
 
-The user's five phases (P1–P5) are confirmed as the correct order by dependency analysis — backend-first, rules drafted early but finalized last. Keep phase-gated execution (ask before starting the next phase).
+The four research files converge on a five-phase milestone. Ordering differs from the brief's listing in one important way: **hot-path fixes precede caching and capacity validation**, because a cache built over an unbounded scan validates the wrong system, and capacity numbers measured before the fixes describe the old system.
 
-### Phase 1: Structure & Firebase Setup
-**Rationale:** Establishes repo layout, schema/API contract, and tooling before code; no real credentials needed.
-**Delivers:** `/app` + `/functions` layout, placeholder `firebase_options.dart`, root Firebase config, Firestore rules **draft**, VAPID + service-account guidance, `scripts/setClaims.js`.
-**Addresses:** all cross-cutting foundation; six-target build matrix scaffolding.
-**Avoids:** Blaze billing surprise — document *bluntly* that Gen 2 needs a billing account, a budget alert is not a cap, and a Cloud Run spend cap + `maxInstances` + emulator-first dev are mandatory (Pitfall 5).
-**Research flag:** billing/quota specifics and Jitsi dependency decision need verification.
+### Phase 1: Altare Deployment Foundation
+**Rationale:** Everything else lands on this origin. The frontend host must exist before Google's popup can be authorized, Valkey connection is provisioned here, and capacity measurement is meaningless until the shipped deployment is the measured one. It is also where the "looks done but isn't" deploy failures live.
+**Delivers:** A live Altare deployment: chosen and documented deploy root with one lockfile; Express serving `/health`, `/api/*`, the Flutter web build with correct cache headers and SPA fallback exclusions; `API_BASE_URL` baked at build time; base64 service-account secret with startup validation; `REDIS_URL` connected (cache plumbing present but disabled/no-op); authorized domains for the Altare host; rollback path; Valkey set to `allkeys-lru` with memory-only persistence in the app's region.
+**Addresses:** One-app Altare deploy, cache headers, SPA fallback, health check, secrets, authorized domains.
+**Avoids:** Pitfalls 11–14, 25, 26, 29, 32, 33; also prepares 3.
+**Research flag:** **Needs a timeboxed spike first.** The Always Free app-slot question is unresolved (docs say 4 server slots / 6 GB; help pages say one app / 4 GB). The safe default is a single Express app that serves both the static build and `/api` — it works under either answer. Static-site runtime header control is also under-documented.
 
-### Phase 2: Cloud Functions (backend contract)
-**Rationale:** Owns every authoritative write; defines the HTTPS API the client consumes. Sequential before Flutter.
-**Delivers:** `onRequest(app)` Express app, global auth + `requireRole` middleware, claims service + refresh channel, notification service, meeting/exam services, **all** routes.
-**Addresses:** server-enforced exam window/grading, server room-name generation, FCM fan-out, claims.
-**Avoids:** answer-key leak (design sanitized projection + deny-student-reads schema now), claims race (merge claims + refresh channel), client-trust pitfalls; test with emulator only.
-**Research flag:** deeper research on Gen 2 cold-start/billing controls + emulator setup; validate sanitization design against the fixed schema.
+### Phase 2: Google Social Login
+**Rationale:** Identity changes the invariant "every Auth user has a profile and a role", so it needs the deployed origin to be tested for real and must land before caching (cache invalidation hooks include role changes).
+**Delivers:** `POST /auth/bootstrap` with the transactional duplicate-email guard and merged claim; admin assign-role-by-uid and typed 409 on create-user; platform-branched Google button (web popup, mobile SDK, hidden on Linux/Windows) with account-exists link flow; three-state `AuthGate` with a pending-access screen (Retry / Sign out); FCM side effects still driven by `authStateChanges`.
+**Addresses:** Google social login table stakes; role-pending recovery.
+**Avoids:** Pitfalls 1–5, 15, 16, 30.
+**Uses:** `google_sign_in` 7.2.0, `firebase_auth` popup, `claimsService.setRole`.
+**Research flag:** Light research; patterns are well documented. The one thing to verify against the real project is the "one account per email" setting and trusted-provider behavior for @gmail.com vs other domains.
 
-### Phase 3: Flutter Core
-**Rationale:** Can now call real endpoints; lays navigation/state groundwork for features.
-**Delivers:** bootstrap, auth screen, `auth_provider`, role router + adaptive shell/dashboards, FCM token handler, web `manifest.json` + `firebase-messaging-sw.js`.
-**Addresses:** role-aware auth + three distinct shells, token lifecycle, web push + PWA install.
-**Avoids:** claims race (force `getIdToken(true)` + rebuild Riverpod role here), FCM web pitfalls (VAPID, SW scope, background + foreground handlers), platform guards.
-**Research flag:** mostly standard patterns — skip research-phase, but smoke-test web push/VAPID end-to-end.
+### Phase 3: Read/Write Hot-Path Fixes
+**Rationale:** These are prerequisites for both the cache and the capacity model. Fixing them first gives the cache stable, bounded paths to sit on and shrinks the model's biggest lines.
+**Delivers:** `listStudentExams` constrained by the student's class ids (chunked `in`, existing composite index) instead of scanning all published exams; client autosave with 2 s trailing debounce + 5 s max wait + in-flight coalescing + unchanged-skip + flush on submit; cursor pagination (`limit + 1`, opaque `(ts, id)` cursor, `{items,next_cursor,has_more}`) copied from the shipped announcements/audit pattern for admin users/classes/teachers, with Flutter providers appending and de-duplicating.
+**Addresses:** The three hot-path fixes.
+**Avoids:** Pitfalls 22–24.
+**Research flag:** **Standard patterns — skip research-phase.** The cursor pattern is already proven twice in this repo; the composite index already exists.
 
-### Phase 4: Jitsi + Exams + Admin Management
-**Rationale:** Vertical features plug into the finished shell and backend; highest-value functional work, built last among features.
-**Delivers:** `JitsiMeetingRoom` facade + scheduling flow, Exam Portal (offset timer, shuffle, autosave, auto-submit), admin user/class CRUD + monitoring.
-**Addresses:** embedded live-class flow, timed exam attempt, immediate results, admin management.
-**Avoids:** Jitsi Web/moderation pitfalls (facade + honest fallbacks; teacher pre-joins), exam integrity gaps (server offset + autosave + idempotency).
-**Research flag:** **highest-priority spike** — validate Jitsi web iframe / desktop embed and confirm public-instance moderator ceiling before promising admit/mute; validate desktop webview. This is where the brief correction lands.
+### Phase 4: Valkey Caching Layer
+**Rationale:** Only after the authority boundary is documented and the hot paths are bounded. Caching before Phase 3 would cache an unbounded scan; caching before Phase 2 would miss the role-change invalidation hook.
+**Delivers:** `config/cache.js`, `cacheService`, `cacheKeys` with the allow-list test; cache-aside on student exam list, student meeting list, teacher classes, admin dashboard counts; delete-on-write invalidation from exam publish/close, meeting changes, class membership/archive, and permission revoke; fail-open with 250 ms command timeout and error listener; hit/miss/error counters exposed at admin-only `GET /admin/cache/stats`; documented hit-ratio definition and measurement window.
+**Addresses:** Valkey caching table stakes and the documented hit ratio.
+**Avoids:** Pitfalls 6–9, 17–20, 27, 31.
+**Uses:** node-redis 6.4.0, Valkey 8 (64 MB, TLS, `allkeys-lru`).
 
-### Phase 5: Rules Final + Build Docs + Tests
-**Rationale:** Rules correctness requires knowing every read/write path; validation closes the system.
-**Delivers:** finalized `firestore.rules` against real access patterns, per-platform build/run docs, unit/widget/integration tests, six-target build matrix green.
-**Addresses:** security hardening, delivery docs, quality gate.
-**Avoids:** answer leak / role escalation (adversarial malicious-student emulator tests), cross-platform build failures (Lighthouse PWA audit, desktop min window size, all six targets compile).
-**Research flag:** rules finalization + adversarial test design need deeper research.
+### Phase 5: 100-User Capacity Validation
+**Rationale:** It is a measurement, not a feature; it depends on Phases 1–4 being done so the numbers describe the fixed, cached, deployed system.
+**Delivers:** `scripts/loadtest/` (seed of 100 users / 10 classes / 50 exams, emulator token minting, counting Firestore proxy, scenarios for baseline day / exam day / announcement burst / admin paging), and `docs/CAPACITY.md` with assumptions, per-action operation counts, daily totals, % of 50K reads / 20K writes / 20K deletes, headroom %, binding constraint, `max_users` formula and the exact reproduce command. Cross-link from `BUILD.md §10`. A short budgeted live cross-check against Altare with console usage snapshot is an operator step.
+**Addresses:** The capacity model, scenario, max-load estimate, separate estimates from measurements.
+**Avoids:** Pitfalls 10, 21, 28.
+**Research flag:** **Needs research-phase support** if the harness instrumentation (Proxy over Firestore, aggregation weighting convention) proves tricky during planning.
 
 ### Phase Ordering Rationale
 
-- **Backend-first is non-negotiable:** exam integrity, RBAC, room-name secrecy, and notification fan-out are server-authoritative; client-first would invite insecure writes.
-- **P2→P3 sequential:** client consumes the backend's HTTPS contract. P4's meetings/exams/admin are independent verticals buildable in any sub-order.
-- **Rules drafted in P1, finalized in P5:** the schema contract is pinned early, but correct rules require all access paths to be known.
-- **Pitfalls are phased:** billing/claims/token groundwork in P1–P3; platform and exam-timer spikes in P4; adversarial verification in P5.
+- **Deployment first** because Google web login (authorized domains), Valkey (`REDIS_URL`) and capacity measurement all hang off the deployed origin. It is the only ordering all four research files agree on.
+- **Identity before caching** because invalidation hooks must include role/permission changes, and the pending-access state is a prerequisite for testing revocation scenarios.
+- **Hot-path fixes before caching and capacity** because a cache over an unbounded scan and a model over the old code both validate the wrong system.
+- **Capacity last** because it consumes everything before it; `PITFALLS.md` explicitly keeps this dependency even if the roadmap renumbers.
+- **One-app deploy is the safe default** for Phase 1: it satisfies the one-app reading of Always Free and still works if 4 slots exist.
 
 ### Research Flags
 
-**Needs deeper research / spike during planning:**
-- **Phase 1:** Gen 2 billing/quota specifics; confirm Cloud Run spend cap actually governs Functions.
-- **Phase 2:** Gen 2 cold-start + billing controls, emulator setup; sanitized-exam design vs. fixed schema.
-- **Phase 4 (critical):** Jitsi web IFrame API + desktop webview embedding; public `meet.jit.si` moderator ceiling — decide whether to document a limitation or escalate self-hosting (currently Out of Scope).
-- **Phase 5:** Firestore rules finalization + adversarial emulator test design.
+Phases likely needing deeper research during planning:
+- **Phase 1:** Altare static-site runtime details, header control, app-slot count, deploy-root layout, `API_BASE_URL` origin-vs-`/api` documentation conflict (FIREBASE.md §10 says `.../api`; the client already appends `/api/` and would produce `/api/api/...`).
+- **Phase 5:** load-harness instrumentation design and how to weight aggregation queries in the operation count.
 
-**Standard patterns (skip research-phase):**
-- **Phase 3:** auth UI, Riverpod state, adaptive routing, FCM client handler are well-documented — plan directly, but smoke-test web push.
+Phases with standard patterns (skip research-phase):
+- **Phase 3:** cursor pagination and debounce are established, already-shipped patterns in this repo.
+- **Phase 2:** Firebase Google sign-in flows are well documented; only project-level settings need verification.
+- **Phase 4:** the design is well specified by the research; the work is disciplined implementation plus adversarial tests.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | MEDIUM | Versions verified directly on pub.dev / official docs (2026-11-22); websearch partially unavailable, so classify-confidence rates findings MEDIUM. No Context7 MCP; greenfield — no implementation to validate against. |
-| Features | MEDIUM | Feature set HIGH (verbatim from authoritative `PROJECT.md`); platform constraints MEDIUM (official pub.dev/Jitsi/FCM docs); moderator feasibility LOW (flagged, unverified). |
-| Architecture | MEDIUM | Official Firebase/pub.dev docs cross-checked; greenfield project means no codebase to validate. |
-| Pitfalls | MEDIUM | Most findings cross-checked against official docs; community-only items (iOS PWA push, server-timer patterns) tagged LOW inline. |
+| Stack | MEDIUM–HIGH | Versions and provider facts are HIGH (read from pub.dev/npm/Altare docs on 2026-12-22); integration recommendations are MEDIUM. |
+| Features | MEDIUM | Milestone scope is HIGH (PROJECT.md); platform behavior verified against official docs (MEDIUM); codebase facts HIGH. |
+| Architecture | MEDIUM | Repo code read directly is HIGH; Altare platform facts MEDIUM; capacity numbers are an illustrative model until measured. |
+| Pitfalls | MEDIUM | Codebase-grounded findings HIGH; platform behavior MEDIUM; community-only patterns LOW. |
 
-**Overall confidence:** MEDIUM — conclusions are actionable and consistent across four independent research files; the honest ceiling is set by a greenfield project, partially unavailable websearch, and two genuinely unresolved platform questions (Jitsi web embed, public moderation).
+**Overall confidence:** MEDIUM
 
 ### Gaps to Address
 
-- **Jitsi moderator feasibility on public `meet.jit.si`** — admit/mute-others is unverified and likely unavailable; spike in Phase 4, document as best-effort, or escalate the self-host decision. Do not promise it in v1 UI copy.
-- **Jitsi web/desktop embedding** — validate IFrame API (Web) + webview (macOS) + external launch (Linux/Windows) with room-name passing; Phase 4 spike, with external-link fallback.
-- **Exam answer-key no-leak** — confirm deny-student-reads + sanitized function against the fixed `exams` schema; prove via emulator tests that no path exposes `correct_option_index` (Phase 3/5).
-- **Blaze $0 enforcement** — confirm budget alert + Cloud Run spend cap + `maxInstances` behavior; verify in console; emulator-first throughout (Phase 2/2).
-- **Claims propagation UX** — decide where the client calls `getIdToken(true)` (after provisioning response vs. auth listener); implement in Phase 3.
-- **Lower priority:** re-verify iOS 16.4+ Home-Screen web-push behavior in the target PWA; re-run competitor feature check when search tooling is available.
+- **Altare Always Free app slots / resources:** docs (4 servers, 6 GB, 150 %) disagree with help pages (1 app, 4 GB, 125 %). Resolve in the console during Phase 1; build the one-app Express-static variant, which is correct either way.
+- **Altare static-site runtime specifics:** build command/output configuration, header control, whether a static app consumes a server slot. Timebox a spike; keep Vercel as fallback until Altare is green.
+- **Firebase "one account per email" setting and trusted-provider behavior:** must be verified against the real project (no credentials in this environment). Decide the linking policy before building the conflict UX.
+- **Valkey certificate:** decide `rejectUnauthorized:false` vs pinning the downloaded instance CA.
+- **`API_BASE_URL` documentation conflict:** the deployed value must be the Altare **origin only**; fix `FIREBASE.md §10` and add a startup assertion or test.
+- **Real quota usage:** only the Firebase console / Cloud Monitoring can show billed reads; the emulator model is an estimate. A short operator-run live cross-check is required to close the loop.
+- **Flutter toolchain is not installed in this environment:** web build, Google button and autosave changes need operator UAT on a device.
+- **macOS Google sign-in** is supported per pub.dev but unproven in this repo.
 
 ## Sources
 
-Websearch (Brave/WebSearch) was **partially unavailable** this run; findings lean on official docs fetched directly, and version numbers were **verified directly on pub.dev / official package and Firebase docs pages on 2026-11-22**. Confidence seam: official docs cross-checked = MEDIUM; community-only = LOW; no HIGH tier claimed because the project is greenfield.
+### Primary (HIGH confidence)
+- Repository code read directly (2026-12-22): `functions/src/**` (`middleware.js`, `config/firebase.js`, routes, services), `app/lib/core/**`, `firestore.rules`, `firestore.indexes.json`, `.altareignore`, `package.json`, `docs/BUILD.md §10`, `docs/BILLING.md`, `FIREBASE.md`.
+- pub.dev: `google_sign_in` 7.2.0, `google_sign_in_web` 1.1.3, `google_sign_in_android` 7.2.20 (fetched 2026-12-22).
+- npm registry: `redis` 6.4.0, `ioredis` 6.2.0, `autocannon` 9.0.0, `artillery` 2.0.34 (fetched 2026-12-22).
+- node-redis README and client-configuration docs.
+- Altare docs: App Hosting (`docs.altare.gg/apps`), Valkey (`docs.altare.gg/databases/valkey`), plans/resources (fetched 2026-12-22).
+- k6 v2.4.0 release notes (2026-11-12).
 
-### Primary (HIGH-trust project source)
-- `PROJECT.md` — authoritative brief: schema, features, constraints, out-of-scope, five phases (source of truth for feature set).
+### Secondary (MEDIUM confidence)
+- Firebase official docs: Google/federated auth for Flutter and JS, custom claims, account linking, `fetchSignInMethodsForEmail` deprecation, authorized domains, Firestore billing/quotas/listeners/rules reads, FCM token best practices, emulator suite.
+- Flutter docs: `google_sign_in` migration, build-and-release web (cache headers, `--web-content-hash`).
+- Express 5 migration guide and path-to-regexp v8 routing.
+- Valkey/Redis docs: LRU cache configuration, memory optimization, OOM errors.
+- Google Identity / Android client authentication (SHA fingerprints, `serverClientId`).
 
-### Secondary (MEDIUM confidence — official docs / pub.dev, verified 2026-11-22)
-- Flutter 3.50 / Dart 3.14 — flutter.dev blog + release notes; dart.dev announcement (2026-11-11).
-- FlutterFire versions (firebase_core 5.2.0, firebase_auth 7.1.0, cloud_firestore 7.1.0, firebase_messaging 17.1.0) and Riverpod 3.5.0 — pub.dev package/version pages, publisher `firebase.google.com`.
-- `jitsi_meet_flutter_sdk` 13.2.0/13.3.4 platform table — pub.dev + jitsi.github.io/handbook; maintainer comment on GitHub issue #42 (public-instance moderation ceiling).
-- Jitsi IFrame API — jitsi.github.io/handbook/docs/dev-guide/dev-guide-iframe.
-- `flutter_local_notifications` 23.0.3, `webview_flutter` 4.14.1 — pub.dev version pages.
-- Firebase Functions Gen 2 (Node runtimes, `onRequest(app)`, quotas, billing) — firebase.google.com/docs/functions/* and pricing/FAQ.
-- Firebase Auth custom claims, Firestore Rules conditions/insecure rules, FCM send + token management + web client — firebase.google.com/docs/{auth,firestore,cloud-messaging}/*.
-
-### Tertiary (LOW confidence — community / inference, validate in implementation)
-- iOS 16.4+ Home-Screen web-push behavior and duplicate-push reports — community guides.
-- Server-authoritative exam timer / clock-skew offset / autosave patterns — community posts.
-- LMS competitor feature comparison (Google Classroom, Moodle, Zoom Education) — domain knowledge; not live cross-checked.
+### Tertiary (LOW confidence)
+- Community write-ups on COOP/popup issues (cors.dev, firebase/flutterfire #12819/#18299, firebase-js-sdk #8541), cache stampede defenses, service-account env-var handling, Android SHA-1 troubleshooting. Used only as corroboration; needs validation during implementation.
 
 ---
-*Research completed: 2026-11-22*
+
+*Research completed: 2026-12-22*
 *Ready for roadmap: yes*
