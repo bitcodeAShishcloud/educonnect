@@ -14,7 +14,20 @@ const { getFirestore: adminGetFirestore } = require('firebase-admin/firestore');
 const { getMessaging: adminGetMessaging } = require('firebase-admin/messaging');
 
 if (getApps().length === 0) {
-  initializeApp();
+  // Altare App Hosting (and similar plain Node hosts) cannot rely on ADC
+  // files, so allow the full service-account JSON via FIREBASE_SERVICE_ACCOUNT_JSON.
+  // On Cloud Functions / emulators this branch stays the plain ADC default.
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (raw) {
+    try {
+      const serviceAccount = JSON.parse(raw);
+      initializeApp({ credential: require('firebase-admin/app').cert(serviceAccount) });
+    } catch {
+      initializeApp();
+    }
+  } else {
+    initializeApp();
+  }
 }
 
 function getAuth() {

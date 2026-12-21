@@ -184,6 +184,33 @@ Vercel → Project → **Settings → Environment Variables**:
 
 ---
 
+## 10. Backend host karo — Altare (Always Free, NO billing) ⭐
+
+Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chalane ke liye Altare App Hosting (Always Free) use karo** — tumhara Express API (`functions/src`) plain Node server ke roop mein wahan chalega.
+
+**Altare par kya set hai (repo mein ready):**
+- `functions/server.js` — `0.0.0.0:$PORT` par listen karta hai, `/api` prefix strip karta hai
+- `functions/app.js` — `/health` endpoint (Altare health check ke liye), `stripApiPrefix` option
+- `functions/Procfile` — `web: node server.js`
+- Root `package.json` — Altare framework detection (Node 24)
+- `.altareignore` — Flutter app/docs ko deploy se exclude (lean deploy)
+
+**Altare console mein steps:**
+1. https://console.altare.gg → **Apps → New app → GitHub repository** → `bitcodeAShishcloud/educonnect` connect karo
+2. **Root directory:** `functions/` (backend yahan hai)
+3. **Build and run** check karo: Runtime Node 24, Start command `node server.js` (Procfile se auto)
+4. **Deployments → Settings → Health and caching** mein **Health check path:** `/health` set karo
+5. **Variables** mein ye daalo:
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` = service account JSON ka poora content (step 6 se, secret rakho)
+   - *(optional)* `PORT` Altare khud set karta hai, mat chhedo
+6. Deploy hone ke baad URL milega: `https://<app-name>.go.altare.global`
+
+**Firestore access Altare se:** `functions/src/config/firebase.js` pehle `FIREBASE_SERVICE_ACCOUNT_JSON` env padhta hai, nahi to ADC (`initializeApp()` default). Isliye Altare env mein JSON dena **zaroori** hai — warna backend Firestore ko access nahi karega.
+
+**Vercel env mein:** `API_BASE_URL=https://<app-name>.go.altare.global/api`
+
+---
+
 ## 11. Billing safety (zaroor padho)
 
 - **Blaze plan zaroori hai** Gen 2 Functions ke liye — Spark par deploy nahi hoga.

@@ -1,0 +1,16 @@
+# Altare App Hosting — deploy exclude (keep the Always Free deploy lean)
+app/
+docs/
+scripts/
+.planning/
+.gsd/
+.git/
+.github/
+node_modules/
+**/node_modules/
+**/build/
+**/.dart_tool/
+**/test/
+*.log
+firebase-debug.log
+firestore-debug.log

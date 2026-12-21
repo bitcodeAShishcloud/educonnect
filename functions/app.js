@@ -16,8 +16,31 @@ const { createExamRouter } = require('./src/routes/examRoutes');
 const { createMeetingRouter } = require('./src/routes/meetingRoutes');
 const { createAnnouncementRouter } = require('./src/routes/announcementRoutes');
 
-function createApp() {
+function createApp(options = {}) {
+  const { stripApiPrefix = false } = options;
   const app = express();
+
+  // Plain-server hosts (Altare App Hosting) have no function-name prefix, so
+  // callers built for the Gen 2 /api/* URLs need the prefix removed before
+  // routing. The default (Cloud Function) path keeps requiresApiPrefix=false
+  // semantics: onRequest already supplies /api, nothing is stripped.
+  if (stripApiPrefix) {
+    app.use((req, _res, next) => {
+      if (req.url === '/api') {
+        req.url = '/';
+      } else if (req.url.startsWith('/api/')) {
+        req.url = req.url.slice(4);
+      }
+      next();
+    });
+  }
+
+  // Health check for deployment platforms (Altare App Hosting / Cloud Run).
+  // Mounted before authenticate so probes need no token; returns only a
+  // liveness flag — no project, version or credential detail leaks.
+  app.get('/health', (req, res) => {
+    res.status(200).json({ ok: true });
+  });
 
   app.use(cors({ origin: true }));
   app.use(express.json());
