@@ -75,12 +75,28 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| DEPLOY-01 | Phase 12 — Altare Deployment Foundation | Pending |
+| DEPLOY-02 | Phase 12 — Altare Deployment Foundation | Pending |
+| DEPLOY-03 | Phase 12 — Altare Deployment Foundation | Pending |
+| DEPLOY-04 | Phase 12 — Altare Deployment Foundation | Pending |
+| GOOGLE-01 | Phase 13 — Google Social Login | Pending |
+| GOOGLE-02 | Phase 13 — Google Social Login | Pending |
+| GOOGLE-03 | Phase 13 — Google Social Login | Pending |
+| GOOGLE-04 | Phase 13 — Google Social Login | Pending |
+| GOOGLE-05 | Phase 13 — Google Social Login | Pending |
+| HOTPATH-01 | Phase 14 — Read/Write Hot-Path Fixes | Pending |
+| HOTPATH-02 | Phase 14 — Read/Write Hot-Path Fixes | Pending |
+| HOTPATH-03 | Phase 14 — Read/Write Hot-Path Fixes | Pending |
+| CACHE-01 | Phase 15 — Valkey Caching Layer | Pending |
+| CACHE-02 | Phase 15 — Valkey Caching Layer | Pending |
+| CACHE-03 | Phase 15 — Valkey Caching Layer | Pending |
+| CACHE-04 | Phase 15 — Valkey Caching Layer | Pending |
 
 **Coverage:**
 - v1 requirements: 16 total
-- Mapped to phases: 0
-- Unmapped: 16 ⚠️ (filled by the roadmap)
+- Mapped to phases: 16 (12 → 4, 13 → 5, 14 → 3, 15 → 4)
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-12-22*
-*Last updated: 2026-12-22 after initial v1.2 definition*
+*Last updated: 2026-12-22 after roadmap creation (v1.2: 4 phases, Phases 12–15)*
