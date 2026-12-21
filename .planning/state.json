@@ -1,43 +1,12 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.1 — Admin Control Center (In Progress)",
-  "phases": [
-    {
-      "number": "6",
-      "name": "Permission Model & Audit Foundation",
-      "status": "complete"
-    },
-    {
-      "number": "7",
-      "name": "Admin-on-Behalf Actions",
-      "status": "complete"
-    },
-    {
-      "number": "8",
-      "name": "Exam Continuity & Cancel/Unpublish",
-      "status": "complete"
-    },
-    {
-      "number": "9",
-      "name": "Class Overrides & Safe Cascades",
-      "status": "complete"
-    },
-    {
-      "number": "10",
-      "name": "Broadcast Announcements",
-      "status": "complete"
-    },
-    {
-      "number": "11",
-      "name": "Hardening & Adversarial Verification",
-      "status": "complete"
-    }
-  ],
+  "milestone": "v1.2",
+  "phases": [],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-discuss-phase",
+    "label": "Discuss the first phase",
+    "reason": "Project initialized — plan your first phase"
   },
-  "updated_at": "2026-12-14T14:39:27.907Z"
+  "updated_at": "2026-12-21T18:58:45.764Z"
 }

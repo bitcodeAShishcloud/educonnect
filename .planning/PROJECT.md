@@ -8,17 +8,16 @@ EduConnect is a cross-platform Ed-Tech application built from a single Flutter c
 
 A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
 
-## Current Milestone: v1.1 Admin Control Center
+## Current Milestone: v1.2 Deploy & Scale
 
-**Goal:** Give admins complete operational control over the platform: grant or revoke each teacher's ability to schedule classes and create exams, act on any teacher's behalf, override any class, cancel or unpublish anything, broadcast announcements, and audit every privileged action.
+**Goal:** Take EduConnect from partial deployment to a fully deployed, capacity-verified app: frontend and backend hosted on Altare (Firebase Auth/Firestore/FCM stay on Google's free tier), Google social login, and a caching/optimization layer that measurably cuts Firestore reads and writes.
 
 **Target features:**
-- Permission control for teachers (`scheduleClasses`, `createExams`; default blocked) with an audit trail
-- Admin acts for any teacher: schedule/end meetings, create/publish/close exams, view any results
-- Class overrides: reassign teacher, add/remove students, delete classes
-- Cancel any meeting / unpublish any exam (in-progress exam attempts finish)
-- Announcements pushed to a user, a class, or everyone
-- Global audit log of privileged admin actions
+- Full app hosting on Altare Always Free (frontend + backend), with `API_BASE_URL` wiring and a live health check
+- Google social login button (the Firebase Google provider is already enabled in the project)
+- Valkey (Redis-compatible) caching layer on Altare's Always Free 64 MB instance, scoped to non-authoritative reads only
+- 100-user capacity validation with documented max-load numbers against the Firestore free quotas
+- Read/write hot-path fixes: student exam list scan, draft autosave debounce, admin list pagination
 
 ## Requirements
 
@@ -31,18 +30,19 @@ A teacher can run a live class and an exam for their students, and every student
 - ✓ Flutter client core: sign-in, role routing, three adaptive dashboards, FCM token lifecycle, PWA/SW, desktop fallback and claims refresh — Phase 3
 - ✓ Full role feature verticals: admin CRUD/classes/products/monitoring, teacher meetings/exams/results, student home/live join/timed exam/result, fail-closed rules and all three push triggers — Phase 4
 - ✓ Finalized fail-closed Firestore rules with adversarial emulator proof, six-target build/run docs, honest test/build matrix and PWA limitations — Phase 5
+- ✓ Admin Control Center: teacher permissions, on-behalf actions, class overrides, cancellations, announcements and the privileged audit log (20/20 requirements) — v1.1 milestone
 
 ### Active
 
-All Active requirements are hypotheses until shipped and validated. v1.0 shipped and archived; the v1.1 scope is defined under `## Current Milestone` above and in the milestone's REQUIREMENTS.
+All Active requirements are hypotheses until shipped and validated. v1.0 and v1.1 shipped and archived; the v1.2 scope is defined under `## Current Milestone` above and in the milestone's REQUIREMENTS.
 
-**Admin Control (v1.1)**
-- [x] Grant or revoke each teacher's class-scheduling and exam-creation permission (default blocked) — Phase 6
-- [x] Act on behalf of any teacher: schedule or end meetings, create, publish or close exams, view any results — Phase 7
-- [x] Override any class: reassign its teacher, add or remove students, delete it — Phase 9 (archive preserves results)
-- [x] Cancel any meeting or unpublish any exam, keeping in-progress exam attempts finishable — Phase 8
-- [x] Broadcast announcements to a user, a class, or everyone — Phase 10
-- [x] Review an audit log of every privileged admin action — Phase 6
+**Deploy & Scale (v1.2)**
+- [ ] The backend API is live on Altare Always Free, and the web frontend reaches it through `API_BASE_URL`
+- [ ] A user can sign in with Google from the login screen (web popup and native mobile flow)
+- [ ] Repeat reads for cacheable, non-authoritative data are served from Valkey instead of Firestore, with a documented hit ratio
+- [ ] A 100-user load scenario is validated against the Firestore free quotas, with documented headroom and a max-load estimate
+- [ ] Student exam listing and draft autosave cost measurably fewer Firestore reads/writes, verified by tests
+- [ ] Admin list surfaces are paginated so reads stay bounded as data grows
 
 ### Out of Scope
 
@@ -107,4 +107,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-13 after Phase 11 (v1.1 complete)*
+*Last updated: 2026-12-22 after starting milestone v1.2 (Deploy & Scale)*
