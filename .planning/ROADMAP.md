@@ -57,7 +57,7 @@
 **Operator UAT**: Google sign-in on real Android/iOS devices, the web popup on the deployed origin, the account-conflict link flow, and the Linux/Windows copy need an operator device run (no devices or live Google credentials here).
 **Plans:** 7 plans
 **Wave 1**
-- [ ] 13-01-PLAN.md
+- [x] 13-01-PLAN.md
 - [ ] 13-03-PLAN.md
 
 **Wave 2** *(blocked on Wave 1 completion)*
