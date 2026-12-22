@@ -5,16 +5,16 @@ milestone_name: Deploy & Scale (In Progress)
 current_phase: 12
 current_phase_name: Altare Deployment Foundation
 status: executing
-stopped_at: Completed 12-02-PLAN.md
-last_updated: "2026-12-22T02:31:55.449Z"
+stopped_at: Completed 12-03-PLAN.md
+last_updated: "2026-12-22T02:38:01.826Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 12 execution started
-state_head: 14fcec8b00159e743d9a4bdb4a361c0a1b09584c
+state_head: b31c82be909d036eb6796231428f2495fb6fdebd
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 4
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 12 (Altare Deployment Foundation) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Ready to execute
 Last activity: 2026-12-22 — Phase 12 execution started
 
@@ -56,6 +56,7 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 12 P01 | 4min | 2 tasks | 5 files |
 | Phase 12 P02 | 2min | 1 tasks | 5 files |
+| Phase 12 P03 | 6min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -74,6 +75,8 @@ Full historical decision log lives in PROJECT.md Key Decisions table and the arc
 - [v1.2]: `API_BASE_URL` is the Altare origin only — `ApiClient.buildUri` already appends `/api/`; `FIREBASE.md §10` says `.../api` and must be corrected (`/api/api/...` → 404).
 - [Phase 12]: stripApiPrefix mode gated a dedicated API router on req.isApiRequest and applied authenticate per API group plus a /auth-scoped auth group, leaving createApp() Cloud Function path unchanged — Pathless authenticate would run for static/SPA requests and unmatched /api paths, causing 401 instead of public static/SPA and JSON 404 responses (plan checker blocker)
 - [Phase 12]: Content-hashed basenames alone get immutable Cache-Control; shell/workers/entry/manifest revalidate because the default Flutter web build does not content-hash assets — Blanket immutable would serve stale unhashed assets until v2 PERF-01 adds --web-content-hash (PITFALL 25)
+- [Phase 12]: scripts/build-web.sh gates API_BASE_URL on an origin-only regex (no path/query/trailing slash /api suffix or loopback host) before Flutter runs and rejects a bundle with a loopback default or missing origin before replacing public/ — A wrong /api-suffixed env or localhost-baked bundle would double /api or ship a dead loopback URL into the committed public/ bundle
+- [Phase 12]: FIREBASE.md §10–§13: Altare deploys from repo root with Node 24/npm start//health and raw-or-base64 FIREBASE_SERVICE_ACCOUNT_JSON; Vercel remains the documented rollback with origin-only API_BASE_URL until live Altare UAT passes — Operator runbook and build script must agree on the root deploy manifest and on ApiClient.buildUri appending /api/ itself
 
 ### Pending Todos
 
@@ -106,8 +109,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-22T02:31:55.359Z
-Stopped at: Completed 12-02-PLAN.md
+Last session: 2026-12-22T02:38:00.720Z
+Stopped at: Completed 12-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
