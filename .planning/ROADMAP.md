@@ -54,8 +54,22 @@
   4. A user whose email already has a password account can resolve the conflict by signing in with the existing method and linking Google, with no auto-merge.
   5. (P2) A signed-in user can link Google from their profile and see which providers are linked.
 **Research flags**: Verify the project's "one account per email" setting and trusted-provider behavior against the real Firebase project; confirm the popup path from the Altare origin and the unproven macOS `google_sign_in` path.
-**Operator UAT**: Google sign-in on real Android/iOS devices, the web popup on the deployed origin, the account-conflict link flow, and the Linux/Windows copy need an operator device run (no Flutter toolchain here).
-**Plans**: TBD
+**Operator UAT**: Google sign-in on real Android/iOS devices, the web popup on the deployed origin, the account-conflict link flow, and the Linux/Windows copy need an operator device run (no devices or live Google credentials here).
+**Plans:** 7 plans
+**Wave 1**
+- [ ] 13-01-PLAN.md
+- [ ] 13-03-PLAN.md
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 13-02-PLAN.md
+- [ ] 13-04-PLAN.md
+- [ ] 13-05-PLAN.md
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 13-06-PLAN.md
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 13-07-PLAN.md
 **UI hint**: yes
 
 ### Phase 14: Read/Write Hot-Path Fixes
@@ -68,7 +82,7 @@
   3. Admin users / classes / teachers lists are cursor-paginated with bounded page reads: `limit + 1` probe, opaque `(ts, id)` cursor, `{items, next_cursor, has_more}`, matching the shipped announcements/audit projection (replacing the unbounded `listDocuments` calls on `GET /admin/users` and peers).
   4. Admin list screens append and de-duplicate rows across pages with no gaps and no duplicate rows on timestamp ties, and existing first-page consumers keep working.
 **Research flags**: Standard patterns — skip research-phase. The cursor projection ships twice already (announcements, audit log) and `exams(class_id, status)` is already declared in `firestore.indexes.json`.
-**Operator UAT**: The Flutter client changes (autosave in the exam attempt screen, paginated admin lists) need a device run (no Flutter toolchain here).
+**Operator UAT**: The Flutter client changes (autosave in the exam attempt screen, paginated admin lists) need a device run (no devices here; the local Flutter toolchain runs widget tests).
 **Plans**: TBD
 **UI hint**: yes
 
@@ -101,7 +115,7 @@ Phases execute in numeric order: 12 → 13 → 14 → 15
 
 - v1.2 research: `.planning/research/SUMMARY.md` (STACK, FEATURES, ARCHITECTURE, PITFALLS alongside it).
 - Capacity validation (CAPACITY-01, LOAD-01) is deferred to v2 by the user on 2026-12-22 and has no phase in this milestone.
-- Flutter toolchain is not installed in this environment: web/mobile UI changes need operator UAT at end of phase.
+- Flutter toolchain is available locally at `/home/oncehuman/flutter-350/bin/flutter` (Flutter 3.50.1 / Dart 3.14.0); real-device and live-provider checks still need operator UAT at end of phase.
 - v1.1 archive: `.planning/milestones/v1.1-ROADMAP.md`, `.planning/milestones/v1.1-REQUIREMENTS.md`, `.planning/milestones/v1.1-phases/`, `.planning/milestones/v1.1-MILESTONE-AUDIT.md`.
 - v1.0 archive: `.planning/milestones/v1.0-ROADMAP.md`, `.planning/milestones/v1.0-REQUIREMENTS.md`, `.planning/milestones/v1.0-phases/`, `.planning/milestones/v1.0-MILESTONE-AUDIT.md`.
 - Known limitations and operator UAT are recorded in `.planning/WINDOWS.md`, `docs/BUILD.md`, and `docs/TEST-RESULTS.md`.
