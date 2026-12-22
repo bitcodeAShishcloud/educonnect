@@ -69,7 +69,7 @@
 - [x] 13-06-PLAN.md
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 13-07-PLAN.md
+- [x] 13-07-PLAN.md
 **UI hint**: yes
 
 ### Phase 14: Read/Write Hot-Path Fixes
