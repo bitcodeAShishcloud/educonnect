@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../notifications/announcement_topic.dart';
+import 'google_auth.dart';
 
 /// Verbatim allow-list from functions/src/middleware.js:10.
 /// No fourth role value is introduced on the client.
@@ -30,6 +31,9 @@ Future<void> signOut() async {
   // never throws, so sign-out always proceeds.
   await syncAnnouncementTopic(subscribe: false);
   await FirebaseAuth.instance.signOut();
+  // Best-effort local Google session clear on native; a no-op on web/desktop
+  // and it never throws, so EduConnect sign-out always succeeds.
+  await clearGoogleSession();
 }
 
 /// Last successfully decoded role, retained across provider invalidations so a
