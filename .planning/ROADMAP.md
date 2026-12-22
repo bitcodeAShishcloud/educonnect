@@ -83,7 +83,10 @@
   4. Admin list screens append and de-duplicate rows across pages with no gaps and no duplicate rows on timestamp ties, and existing first-page consumers keep working.
 **Research flags**: Standard patterns — skip research-phase. The cursor projection ships twice already (announcements, audit log) and `exams(class_id, status)` is already declared in `firestore.indexes.json`.
 **Operator UAT**: The Flutter client changes (autosave in the exam attempt screen, paginated admin lists) need a device run (no devices here; the local Flutter toolchain runs widget tests).
-**Plans**: TBD
+**Plans:** 3 plans
+- [ ] 14-01-PLAN.md — Bound student exam list by enrolled class ids (chunked `class_id in` + `status == published`) with bounded-read tests
+- [ ] 14-02-PLAN.md — Debounced/coalesced exam draft autosave (2 s trailing, 5 s max wait, in-flight coalescing, skip unchanged, flush on submit)
+- [ ] 14-03-PLAN.md — Cursor-paginated admin users/classes/teachers API + Flutter append/dedupe consumers and Load more UI
 **UI hint**: yes
 
 ### Phase 15: Valkey Caching Layer
