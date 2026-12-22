@@ -1,12 +1,33 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.2",
-  "phases": [],
+  "milestone": "v1.2 — Deploy & Scale (In Progress)",
+  "phases": [
+    {
+      "number": "12",
+      "name": "Altare Deployment Foundation",
+      "status": "in_progress"
+    },
+    {
+      "number": "13",
+      "name": "Google Social Login",
+      "status": "pending"
+    },
+    {
+      "number": "14",
+      "name": "Read/Write Hot-Path Fixes",
+      "status": "pending"
+    },
+    {
+      "number": "15",
+      "name": "Valkey Caching Layer",
+      "status": "pending"
+    }
+  ],
   "next": {
-    "command": "/gsd-discuss-phase",
-    "label": "Discuss the first phase",
-    "reason": "Project initialized — plan your first phase"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 1 of 4 · 0% · executing"
   },
-  "updated_at": "2026-12-21T18:58:45.764Z"
+  "updated_at": "2026-12-22T02:22:27.605Z"
 }
