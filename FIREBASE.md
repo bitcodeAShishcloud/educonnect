@@ -52,10 +52,19 @@ firebase use --add educonnect-prod   # ye .firebaserc update karega — personal
 
 ## 3. Authentication ON karo
 
-Firebase Console → **Authentication** → **Sign-in method** → **Email/Password** → **Enable** → Save.
+Firebase Console → **Authentication** → **Sign-in method** → **Email/Password** aur **Google** dono **Enable** karo → Save. Google provider ke liye **Project support email** set karna zaroori hai.
 
-- Sirf email/password enable karo, Google/social abhi nahi.
-- Pehla admin user: Authentication → **Users** → Add user (example: `admin@your-domain.com`).
+- **Pehla admin user:** Authentication → **Users** → Add user (example: `admin@your-domain.com`).
+- **One account per email:** Authentication → **Settings** mein "One account per email address" **enabled hi rakho** — email/password aur Google dono ek hi uid par link hote hain.
+
+### Google provider setup (web + mobile)
+
+- **Authorized domains:** Firebase Console → **Authentication → Settings → Authorized domains** mein deployed Altare host add karo — sirf host, koi scheme/path nahi (e.g. `educonnect.go.altare.global`; Altare deploy steps §10 mein hain). Ye domain web Google popup ke liye zaroori hai; bina iske popup `unauthorized-domain` par fail hoga.
+- **Web client ID:** Web OAuth client Firebase Console → **Project settings → General → Your apps → Web app** se milta hai; web popup ise automatically use karta hai — alag se kuch pass karne ki zaroorat nahi.
+- **Android:** native `google_sign_in` ko Firebase-compatible ID token ke liye **Web OAuth client ID** chahiye. Build ke waqt do: `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web client id>` — app ise `String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID')` se padhta hai.
+- **iOS / macOS:** native SDK apna client ID `GoogleService-Info.plist` ke reversed client ID se padhta hai — alag `--dart-define` ki zaroorat nahi.
+- **Linux / Windows:** in par Google sign-in **nahi** hai; UI sirf email/password copy dikhati hai.
+- ⚠️ **Client secret, OAuth secret, service-account JSON ya koi real credential kabhi commit nahi karna.** Docs mein sirf public client IDs placeholders (`<web client id>`) ke roop mein hain — real values local config/console mein hi rahengi.
 
 ---
 
@@ -190,7 +199,7 @@ Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chala
 5. **Variables** mein ye daalo:
    - `FIREBASE_SERVICE_ACCOUNT_JSON` = service account JSON ka poora content — raw JSON ya base64-encoded JSON (dono accepted). Startup par strictly validate hota hai; galat ya missing value par server loudly fail hota hai (koi silent ADC fallback nahi). Secret rakho.
    - *(optional)* `PORT` Altare khud set karta hai, mat chhedo
-6. **Firebase Auth authorized domain:** Firebase Console → **Authentication → Settings → Authorized domains** mein `<app-name>.go.altare.global` add karo — sirf host, koi scheme/path nahi (e.g. `educonnect.go.altare.global`).
+6. **Firebase Auth authorized domain:** Firebase Console → **Authentication → Settings → Authorized domains** mein `<app-name>.go.altare.global` add karo — sirf host, koi scheme/path nahi (e.g. `educonnect.go.altare.global`). Ye web Google sign-in popup ke liye bhi zaroori hai (details §3 mein).
 7. **Flutter web bundle** apni machine par `scripts/build-web.sh` se banao: `API_BASE_URL` = Altare origin only (`https://<app-name>.go.altare.global` — koi `/api` suffix nahi, kabhi localhost nahi), phir resulting `public/` commit/push karo. `ApiClient.buildUri` khud `/api/` append karta hai. Runtime env var is compiled URL ko nahi badal sakta — ye build ke waqt `--dart-define` se bake hota hai.
 8. Deploy hone ke baad URL milega: `https://<app-name>.go.altare.global`
 
@@ -229,6 +238,7 @@ Vercel → Project → **Settings → Environment Variables**:
 - [ ] Firebase project bana + Blaze upgrade + billing safety (step 12)
 - [ ] Web app registered, config local `firebase_options.dart` mein (step 2)
 - [ ] Email/Password auth ON (step 3)
+- [ ] Google provider ON + support email set, Altare host Authorized domains mein, Android `GOOGLE_SERVER_CLIENT_ID` = web client ID (step 3, 10)
 - [ ] Firestore database created (step 4)
 - [ ] VAPID public key `.env` mein, private key kahin commit nahi (step 5)
 - [ ] Service account JSON repo ke bahar, `GOOGLE_APPLICATION_CREDENTIALS` set (step 6)
