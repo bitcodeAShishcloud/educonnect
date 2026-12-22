@@ -5,16 +5,16 @@ milestone_name: Deploy & Scale (In Progress)
 current_phase: 12
 current_phase_name: Altare Deployment Foundation
 status: executing
-stopped_at: Roadmap created for v1.2 — Phase 12 ready to plan
-last_updated: "2026-12-22T02:22:56.833Z"
+stopped_at: Completed 12-01-PLAN.md
+last_updated: "2026-12-22T02:28:28.406Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 12 execution started
-state_head: a2a10fe665dc97337408195cdb4a45741c15c89b
+state_head: 60008380fc3b75113eb9a6c7007661911830de7d
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 4
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 12 (Altare Deployment Foundation) — EXECUTING
-Plan: 1 of 4
-Status: Executing Phase 12
+Plan: 2 of 4
+Status: Ready to execute
 Last activity: 2026-12-22 — Phase 12 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -50,6 +50,11 @@ Progress: [░░░░░░░░░░] 0%
 | 15 Valkey Caching Layer | TBD | TBD | — |
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 12 P01 | 4min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -66,6 +71,8 @@ Full historical decision log lives in PROJECT.md Key Decisions table and the arc
 - [v1.2]: Deploy-first ordering — deployment is the hub (authorized origin for Google popup, `REDIS_URL` from Altare, cache must sit on bounded hot paths); capacity validation deferred to v2 by the user.
 - [v1.2]: One Altare app where the Express server serves both the Flutter web build and `/api` is the safe default (Always Free app-slot count is contradictory across Altare docs); Vercel stays as the rollback.
 - [v1.2]: `API_BASE_URL` is the Altare origin only — `ApiClient.buildUri` already appends `/api/`; `FIREBASE.md §10` says `.../api` and must be corrected (`/api/api/...` → 404).
+- [Phase 12]: stripApiPrefix mode gated a dedicated API router on req.isApiRequest and applied authenticate per API group plus a /auth-scoped auth group, leaving createApp() Cloud Function path unchanged — Pathless authenticate would run for static/SPA requests and unmatched /api paths, causing 401 instead of public static/SPA and JSON 404 responses (plan checker blocker)
+- [Phase 12]: Content-hashed basenames alone get immutable Cache-Control; shell/workers/entry/manifest revalidate because the default Flutter web build does not content-hash assets — Blanket immutable would serve stale unhashed assets until v2 PERF-01 adds --web-content-hash (PITFALL 25)
 
 ### Pending Todos
 
@@ -98,8 +105,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-22
-Stopped at: Roadmap created for v1.2 — Phase 12 ready to plan
+Last session: 2026-12-22T02:28:15.174Z
+Stopped at: Completed 12-01-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
