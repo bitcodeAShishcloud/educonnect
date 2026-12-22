@@ -217,9 +217,13 @@ function fakeFirestore(initial = {}, events = []) {
 function fakeAuth(events = []) {
   const claimsWrites = [];
   const deleted = [];
+  const unknownUids = new Set();
+  const getUserCalls = [];
   return {
     claimsWrites,
     deleted,
+    unknownUids,
+    getUserCalls,
     async createUser({ email }) {
       return { uid: `auth-${email}`, email };
     },
@@ -229,7 +233,11 @@ function fakeAuth(events = []) {
       events.push('auth-delete');
     },
     async getUser(uid) {
-      return { uid, customClaims: {} };
+      getUserCalls.push(uid);
+      if (unknownUids.has(uid)) {
+        throw Object.assign(new Error('no user record'), { code: 'auth/user-not-found' });
+      }
+      return { uid, email: `${uid}@example.test`, customClaims: {} };
     },
     async setCustomUserClaims(uid, claims) {
       claimsWrites.push({ uid, claims });
@@ -340,6 +348,7 @@ test('a second admin can demote when another admin remains', async () => {
         uid: 'a2',
         role: 'student',
         tokenRefreshRequired: true,
+        created: false,
       });
       assert.equal(fake.store.users.a2.role, 'student');
 
@@ -420,10 +429,11 @@ test('teacher -> student deletes permissions; a change TO teacher preserves them
   );
 });
 
-test('the claims route returns 404 for an unknown target', async () => {
+test('the claims route returns 404 for an Auth-unknown target', async () => {
   const events = [];
   const fake = fakeFirestore({ users: { a1: admin('a1') } }, events);
   const auth = fakeAuth(events);
+  auth.unknownUids.add('ghost');
   await withProviders(fake, auth, () =>
     withServer(async (base) => {
       const res = await request(base, 'POST', '/auth/claims', 'a1:admin', {
@@ -431,7 +441,10 @@ test('the claims route returns 404 for an unknown target', async () => {
         role: 'teacher',
       });
       assert.equal(res.status, 404);
+      assert.equal((await res.json()).error.code, 'NOT_FOUND');
       assert.equal(auth.claimsWrites.length, 0);
+      assert.equal(fake.store.users.ghost, undefined);
+      assert.equal(successRows(fake).length, 0);
     })
   );
 });

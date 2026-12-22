@@ -71,6 +71,17 @@ async function getAuthUser(uid) {
   return authProvider().getUser(uid);
 }
 
+// Exact email lookup for the admin create precheck. An unknown email is a
+// normal miss (null); every other Auth failure propagates.
+async function findAuthUserByEmail(email) {
+  try {
+    return await authProvider().getUserByEmail(email);
+  } catch (err) {
+    if (err?.code === 'auth/user-not-found') return null;
+    throw err;
+  }
+}
+
 // --- Firestore document helpers (all document-level, no collection scans) --
 
 async function createDocument(collection, docId, data) {
@@ -286,6 +297,7 @@ module.exports = {
   deleteAuthUser,
   updateAuthUser,
   getAuthUser,
+  findAuthUserByEmail,
   createDocument,
   getDocument,
   listDocuments,

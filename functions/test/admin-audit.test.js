@@ -241,6 +241,13 @@ function fakeAuth() {
     async getUser(uid) {
       return { uid, customClaims: {} };
     },
+    async getUserByEmail(email) {
+      // No pre-existing Auth account for the seeded emails: the duplicate
+      // precheck misses and the create proceeds.
+      const err = new Error(`no user record for ${email}`);
+      err.code = 'auth/user-not-found';
+      throw err;
+    },
     async setCustomUserClaims(uid, claims) {
       calls.push({ kind: 'claims', uid, claims });
     },

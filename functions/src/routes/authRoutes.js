@@ -196,14 +196,55 @@ function createAuthRouter() {
           );
         }
 
+        // The Auth account is the source for a missing profile's email/name.
+        // An unknown uid is a typed 404 before any transaction or audit write.
+        let targetAuthUser;
+        try {
+          targetAuthUser = await getAuthUser(uid);
+        } catch (err) {
+          if (err?.code === 'auth/user-not-found') {
+            throw new ApiError('NOT_FOUND', 404, 'user not found');
+          }
+          throw err;
+        }
+        if (
+          typeof targetAuthUser.email !== 'string' ||
+          targetAuthUser.email.length === 0
+        ) {
+          throw new ApiError('INVALID_EMAIL', 422, 'target account has no email');
+        }
+
         const actor = callerOf(req);
         const firestore = db();
+        let created = false;
         await firestore.runTransaction(async (transaction) => {
           const ref = firestore.collection('users').doc(uid);
           const snap = await transaction.get(ref);
           if (!snap.exists) {
-            throw new ApiError('NOT_FOUND', 404, 'user not found');
+            // uid-only recovery (13-CONTEXT): the admin assigned a role to a
+            // signed-in account that was never provisioned. Create the locked
+            // schema from the Auth record and audit the create; there is no
+            // previous admin role, so the last-admin guard does not apply.
+            created = true;
+            transaction.set(
+              ref,
+              buildUserDoc(uid, targetAuthUser.email, role, targetAuthUser.displayName)
+            );
+            recordWithin(
+              transaction,
+              firestore,
+              buildEntry({
+                actor,
+                action: AUDIT_ACTIONS.USER_CREATE,
+                targetType: 'user',
+                targetId: uid,
+                summary: { role },
+                outcome: 'success',
+              })
+            );
+            return;
           }
+          created = false;
           const user = snap.data() ?? {};
           const from = user.role ?? null;
           attemptedFrom = from;
@@ -239,7 +280,7 @@ function createAuthRouter() {
 
         // Only after the document transaction resolves.
         const result = await setRole(uid, role);
-        res.status(200).json(result);
+        res.status(200).json({ ...result, created });
       } catch (err) {
         // A refused last-admin action audits best-effort: an audit failure can
         // never replace the typed 409 (A-15).

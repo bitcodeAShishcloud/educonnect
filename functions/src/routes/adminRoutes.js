@@ -25,6 +25,7 @@ const {
   createAuthUser,
   deleteAuthUser,
   updateAuthUser,
+  findAuthUserByEmail,
   buildUserDoc,
   buildClassDoc,
   getDocument,
@@ -95,9 +96,9 @@ function createAdminRouter() {
   // POST /api/admin/users — create an Auth user, delegate the target-role
   // claim to the merge-safe claims service, then persist the locked schema.
   router.post('/users', async (req, res, next) => {
+    // Hoisted so the catch can map a create race back to the same typed 409.
+    const { email, role, name } = req.body ?? {};
     try {
-      const { email, role, name } = req.body ?? {};
-
       if (typeof email !== 'string' || email.length === 0) {
         throw new ApiError('INVALID_EMAIL', 422, 'email is required');
       }
@@ -114,6 +115,19 @@ function createAdminRouter() {
           'INVALID_ROLE',
           422,
           `invalid role '${role}'; allowed roles: ${ALLOWED_ROLES.join(', ')}`
+        );
+      }
+
+      // Auth is the sign-in identity: creating a second credential for one
+      // email is refused before any write, with the existing uid so the admin
+      // can recover by assigning a role to it instead (13-UI-SPEC copy).
+      const existing = await findAuthUserByEmail(email);
+      if (existing) {
+        throw new ApiError(
+          'USER_EXISTS',
+          409,
+          'An account already exists for this email',
+          { uid: existing.uid }
         );
       }
 
@@ -147,6 +161,25 @@ function createAdminRouter() {
 
       res.status(200).json({ ...claim, email });
     } catch (err) {
+      // The precheck is not atomic with createUser: a concurrent create can
+      // still reach Auth. Map its duplicate error to the same typed 409 (uid
+      // when a follow-up lookup succeeds, omitted otherwise) and never audit.
+      if (
+        !(err instanceof ApiError) &&
+        err?.code === 'auth/email-already-exists' &&
+        typeof email === 'string'
+      ) {
+        const raced = await findAuthUserByEmail(email).catch(() => null);
+        next(
+          new ApiError(
+            'USER_EXISTS',
+            409,
+            'An account already exists for this email',
+            raced?.uid ? { uid: raced.uid } : undefined
+          )
+        );
+        return;
+      }
       next(err);
     }
   });
