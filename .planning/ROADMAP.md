@@ -34,13 +34,14 @@
   5. The operator has a documented, usable rollback (Vercel or the previous deployment) that stays in place until Altare is verified, and the Altare Always Free app-slot count is resolved from the console — the one-app Express-serves-both layout is the default because it works under either answer.
 **Research flags**: Timeboxed spike on Altare Always Free limits (docs say 4 server slots / 6 GB / 150%; help pages say one app / 4 GB / 125%) and header control for the static build; resolve in the console. Fix `FIREBASE.md §10` and `docs/BUILD.md` (`.../api` → origin only; `ApiClient.buildUri` already appends `/api/`).
 **Operator UAT**: The Flutter web build is produced on a toolchain-equipped machine (no Flutter SDK in this environment). Operator verifies the build against the Altare origin, deep-link refresh, sign-in, and data load from the deployed URL.
-**Plans:** 3 plans
+**Plans:** 4 plans
 **Wave 1**
-- [ ] 12-01-PLAN.md — Single-origin Express host (static/SPA/API JSON 404 + cache headers), root deploy manifest + lockfile + Procfile, loud service-account validation
-- [ ] 12-02-PLAN.md — Fail-loud web build script (origin-only API_BASE_URL, public/ sync + stamp) and corrected FIREBASE.md §10–§13 / docs/BUILD.md
+- [ ] 12-01-PLAN.md — Single-origin Express host (static/SPA/API JSON 404 with per-API-group auth + cache headers), loud service-account validation, plain-Node boot precondition
+- [ ] 12-02-PLAN.md — Repo-root deploy manifest: four exact root deps, generated root lockfile, root Procfile, `.altareignore` check and parity test
+- [ ] 12-03-PLAN.md — Fail-loud web build script (origin-only API_BASE_URL, `public/` sync + stamp), corrected FIREBASE.md §10–§13 and docs/BUILD.md, doc-contract test
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 12-03-PLAN.md — Operator checkpoint: Altare app + authorized domain, bundle built against the Altare origin and committed to public/, live UAT + Vercel rollback
+- [ ] 12-04-PLAN.md — Operator checkpoint: Altare app + authorized domain, bundle built against the Altare origin and committed to `public/`, live UAT + Vercel rollback
 
 ### Phase 13: Google Social Login
 **Goal**: A user can sign in with Google on web (popup) and native mobile, a first-time Google user gets exactly one least-privilege profile, and a signed-in user with no role lands on a terminal pending-access screen instead of an endless spinner — without breaking the existing sign-in FCM token lifecycle.
