@@ -26,6 +26,26 @@ const String kInvalidEmailCopy = 'Enter a valid email address.';
 
 const List<String> kAdminRoles = <String>['student', 'teacher', 'admin'];
 
+/// Admin assign-by-UID copy from the Phase 13 UI-SPEC Copywriting Contract.
+const String kAssignCardLabel = 'Assign role by UID';
+const String kAssignUidLabel = 'User ID (UID)';
+const String kAssignRoleHint = 'Select a role';
+const String kAssignUidMissingCopy = 'Enter the user ID.';
+const String kAssignRoleMissingCopy = 'Choose a role.';
+const String kAssignUnknownUserCopy =
+    'No account exists with that user ID. Check the ID and try again.';
+const String kAssignGenericErrorCopy =
+    "We couldn't assign that role. Check the user ID and try again.";
+const String kAssignLastAdminCopy = "You can't remove the last admin.";
+
+/// Fixed create-account duplicate copy; only `details.uid` is interpolated.
+String userExistsCopy(String? uid) {
+  if (uid == null || uid.isEmpty) {
+    return 'An account already exists for this email. Assign a role by UID instead.';
+  }
+  return 'An account already exists for this email (user ID: $uid). Assign a role by UID instead.';
+}
+
 bool isValidEmail(String value) {
   final trimmed = value.trim();
   if (!trimmed.contains('@')) return false;
@@ -76,8 +96,10 @@ class UsersScreen extends ConsumerStatefulWidget {
 class _UsersScreenState extends ConsumerState<UsersScreen> {
   final TextEditingController _email = TextEditingController();
   final TextEditingController _name = TextEditingController();
+  final TextEditingController _assignUid = TextEditingController();
   final FocusNode _emailFocus = FocusNode();
   String _newRole = 'student';
+  String? _assignRole;
 
   List<AdminUser> _users = const <AdminUser>[];
   bool _loading = true;
@@ -85,6 +107,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   String? _loadError;
   String? _actionError;
   bool _emailInvalid = false;
+  String? _assignStatus;
+  String? _assignError;
+  bool _assignUidMissing = false;
+  bool _assignRoleMissing = false;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
@@ -98,6 +124,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   void dispose() {
     _email.dispose();
     _name.dispose();
+    _assignUid.dispose();
     _emailFocus.dispose();
     super.dispose();
   }
@@ -156,6 +183,16 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       _email.clear();
       _name.clear();
       await _load();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.code == 'USER_EXISTS') {
+          final uid = e.details['uid'];
+          _actionError = userExistsCopy(uid is String ? uid : null);
+        } else {
+          _actionError = kAdminUsersErrorCopy;
+        }
+      });
     } on Object {
       if (!mounted) return;
       setState(() => _actionError = kAdminUsersErrorCopy);
@@ -190,6 +227,57 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     } on Object {
       if (!mounted) return;
       setState(() => _actionError = kAdminUsersErrorCopy);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _assignRoleByUid() async {
+    final uid = _assignUid.text.trim();
+    final role = _assignRole;
+    setState(() {
+      _assignUidMissing = uid.isEmpty;
+      _assignRoleMissing = role == null;
+      _assignError = null;
+      _assignStatus = null;
+    });
+    if (uid.isEmpty || role == null) return;
+
+    setState(() => _submitting = true);
+    try {
+      // The target uid/role are validated target fields; the caller remains
+      // authoritative only through the bearer token (T-13-29).
+      final response = await _api.postJson(
+        'auth/claims',
+        <String, dynamic>{'uid': uid, 'role': role},
+        allowed: const <String>{'uid', 'role'},
+      );
+      await handleTokenRefreshRequired(
+        ref.read(tokenRefreshRefProvider),
+        response is Map ? Map<String, dynamic>.from(response) : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        _assignStatus = 'Role updated to $role.';
+        _assignUid.clear();
+        _assignUidMissing = false;
+        _assignRoleMissing = false;
+      });
+      await _load();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.statusCode == 404) {
+          _assignError = kAssignUnknownUserCopy;
+        } else if (e.statusCode == 409 && e.code == 'LAST_ADMIN') {
+          _assignError = kAssignLastAdminCopy;
+        } else {
+          _assignError = kAssignGenericErrorCopy;
+        }
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() => _assignError = kAssignGenericErrorCopy);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -299,6 +387,114 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     );
   }
 
+  Widget _assignCard() {
+    return Card(
+      key: const Key('assign-role-card'),
+      color: const Color(0xFFE8F0FE),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text(
+              kAssignCardLabel,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('assign-uid'),
+              controller: _assignUid,
+              enabled: !_submitting,
+              decoration: const InputDecoration(labelText: kAssignUidLabel),
+              onChanged: (value) => setState(() {
+                _assignUidMissing = value.isNotEmpty && value.trim().isEmpty;
+                _assignError = null;
+              }),
+            ),
+            if (_assignUidMissing)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  kAssignUidMissingCopy,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: kDestructiveColor,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              key: const Key('assign-role'),
+              initialValue: _assignRole,
+              hint: const Text(kAssignRoleHint),
+              decoration: const InputDecoration(labelText: 'Role'),
+              items: kAdminRoles
+                  .map((role) => DropdownMenuItem<String>(
+                        value: role,
+                        child: Text(role),
+                      ))
+                  .toList(),
+              onChanged: _submitting
+                  ? null
+                  : (value) => setState(() {
+                        _assignRole = value;
+                        _assignRoleMissing = false;
+                      }),
+            ),
+            if (_assignRoleMissing)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  kAssignRoleMissingCopy,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: kDestructiveColor,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton(
+                key: const Key('assign-role-submit'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: kAccentColor,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: (_submitting || _assignUid.text.trim().isEmpty)
+                    ? null
+                    : _assignRoleByUid,
+                child: const Text('Assign role'),
+              ),
+            ),
+            if (_assignError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  _assignError!,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w400,
+                    color: kDestructiveColor,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Semantics(
+              key: const Key('assign-role-status'),
+              liveRegion: true,
+              child: Text(_assignStatus ?? ''),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _userRow(AdminUser user) {
     return ListTile(
       key: ValueKey<String>('user-${user.uid}'),
@@ -352,9 +548,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       children: <Widget>[
         Text('Accounts', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 16),
-        if (_actionError != null) const ErrorBanner(message: kAdminUsersErrorCopy),
+        if (_actionError != null) ErrorBanner(message: _actionError),
         if (_actionError != null) const SizedBox(height: 16),
         _createForm(),
+        const SizedBox(height: 24),
+        _assignCard(),
         const SizedBox(height: 24),
         if (_loading)
           const SizedBox(

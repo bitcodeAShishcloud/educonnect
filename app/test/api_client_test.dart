@@ -85,6 +85,138 @@ void main() {
     );
   });
 
+  test(
+    'error envelope details map is parsed and existing fields are preserved',
+    () async {
+      final fake = _FakeClient(
+        (_) => http.Response(
+          jsonEncode(<String, Object>{
+            'error': <String, Object>{
+              'code': 'USER_EXISTS',
+              'message': 'm',
+              'details': <String, Object>{'uid': 'u1'},
+            },
+          }),
+          409,
+        ),
+      );
+      final client = ApiClient(
+        baseUrl: 'http://localhost:5001',
+        httpClient: fake,
+        getIdToken: () async => 'test-token',
+      );
+
+      expect(
+        () => client.postJson(
+          'admin/users',
+          <String, dynamic>{'email': 'new@example.test', 'role': 'teacher'},
+          allowed: const <String>{'role'},
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 409)
+              .having((e) => e.code, 'code', 'USER_EXISTS')
+              .having((e) => e.message, 'message', 'm')
+              .having((e) => e.details['uid'], "details['uid']", 'u1'),
+        ),
+      );
+    },
+  );
+
+  test('error envelope without details exposes an empty details map', () async {
+    final fake = _FakeClient(
+      (_) => http.Response(
+        jsonEncode(<String, Object>{
+          'error': <String, String>{
+            'code': 'FORBIDDEN',
+            'message': 'Insufficient role',
+          },
+        }),
+        403,
+      ),
+    );
+    final client = ApiClient(
+      baseUrl: 'http://localhost:5001',
+      httpClient: fake,
+      getIdToken: () async => 'test-token',
+    );
+
+    expect(
+      () => client.getJson('admin/dashboard'),
+      throwsA(isA<ApiException>().having((e) => e.details, 'details', isEmpty)),
+    );
+  });
+
+  test(
+    'non-map error details is ignored and exposes an empty details map',
+    () async {
+      final fake = _FakeClient(
+        (_) => http.Response(
+          jsonEncode(<String, Object>{
+            'error': <String, Object>{
+              'code': 'LAST_ADMIN',
+              'message': 'Cannot remove the last admin',
+              'details': <String>['u1'],
+            },
+          }),
+          409,
+        ),
+      );
+      final client = ApiClient(
+        baseUrl: 'http://localhost:5001',
+        httpClient: fake,
+        getIdToken: () async => 'test-token',
+      );
+
+      expect(
+        () => client.postJson(
+          'auth/claims',
+          <String, dynamic>{'uid': 'u1', 'role': 'admin'},
+          allowed: const <String>{'uid', 'role'},
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.code, 'code', 'LAST_ADMIN')
+              .having((e) => e.details, 'details', isEmpty),
+        ),
+      );
+    },
+  );
+
+  test(
+    'details parsing leaves statusCode, code and message unchanged',
+    () async {
+      final fake = _FakeClient(
+        (_) => http.Response(
+          jsonEncode(<String, Object>{
+            'error': <String, Object>{
+              'code': 'INTERNAL',
+              'message': 'boom',
+              'details': <String, Object>{'uid': 'u9'},
+            },
+          }),
+          500,
+        ),
+      );
+      final client = ApiClient(
+        baseUrl: 'http://localhost:5001',
+        httpClient: fake,
+        getIdToken: () async => 'test-token',
+      );
+
+      expect(
+        () => client.getJson('admin/users'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 500)
+              .having((e) => e.code, 'code', 'INTERNAL')
+              .having((e) => e.message, 'message', 'boom')
+              .having((e) => e.details['uid'], "details['uid']", 'u9'),
+        ),
+      );
+    },
+  );
+
   test('missing token throws before any request is made', () async {
     final fake = _FakeClient((_) => http.Response('{}', 200));
     final client = ApiClient(

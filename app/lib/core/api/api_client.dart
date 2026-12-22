@@ -16,11 +16,16 @@ class ApiException implements Exception {
     required this.statusCode,
     required this.code,
     required this.message,
+    this.details = const <String, dynamic>{},
   });
 
   final int statusCode;
   final String code;
   final String message;
+
+  /// Additive envelope `error.details` map (empty when absent/non-map).
+  /// Callers may read only documented fixed values from it (e.g. `uid`).
+  final Map<String, dynamic> details;
 
   @override
   String toString() => 'ApiException($statusCode, $code): $message';
@@ -156,6 +161,7 @@ class ApiClient {
     }
     var code = 'INTERNAL';
     var message = 'Internal server error';
+    var details = const <String, dynamic>{};
     try {
       final decoded = jsonDecode(response.body);
       if (decoded is Map && decoded['error'] is Map) {
@@ -163,6 +169,10 @@ class ApiClient {
         if (envelope['code'] is String) code = envelope['code'] as String;
         if (envelope['message'] is String) {
           message = envelope['message'] as String;
+        }
+        final rawDetails = envelope['details'];
+        if (rawDetails is Map) {
+          details = Map<String, dynamic>.from(rawDetails);
         }
       }
     } on Object {
@@ -172,6 +182,7 @@ class ApiClient {
       statusCode: response.statusCode,
       code: code,
       message: message,
+      details: details,
     );
   }
 }

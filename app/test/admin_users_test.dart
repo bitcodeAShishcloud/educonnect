@@ -1,6 +1,7 @@
 // 04-03 Task 1 (TDD RED): admin account CRUD with claims-based role changes.
 // No Firebase, network or credentials — a recording http.Client stands in for
 // the one ApiClient seam, and the real error/empty widgets are exercised.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
@@ -25,29 +26,73 @@ class _Recorded {
   String toString() => '$method $path $body';
 }
 
+class _StubResponse {
+  const _StubResponse(this.status, this.body);
+
+  final int status;
+  final String body;
+}
+
 class _StubClient extends http.BaseClient {
   _StubClient({
     this.listBody = '[]',
     this.listStatus = 200,
     this.claimsBody = '{}',
-  });
+    this.claimsStatus = 200,
+    this.createBody = '{}',
+    this.createStatus = 200,
+    Map<String, _StubResponse>? routes,
+  }) : routes = routes ?? const <String, _StubResponse>{};
 
   final String listBody;
   final int listStatus;
   final String claimsBody;
+  final int claimsStatus;
+  final String createBody;
+  final int createStatus;
+
+  /// Optional per-path overrides keyed by the full request path
+  /// (e.g. `/api/auth/claims`, `/api/admin/users`).
+  final Map<String, _StubResponse> routes;
   final List<_Recorded> requests = <_Recorded>[];
+
+  /// When set, the next requests wait on this completer before responding so
+  /// tests can observe the in-flight disabled state.
+  Completer<void>? hold;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final body = request is http.Request ? request.body : null;
     requests.add(_Recorded(request.method, request.url.path, body));
 
+    final pending = hold;
+    if (pending != null) await pending.future;
+
+    final override = routes[request.url.path];
     final isList =
         request.method == 'GET' && request.url.path.endsWith('/admin/users');
     final isClaims =
         request.method == 'POST' && request.url.path.endsWith('/auth/claims');
-    final status = isList ? listStatus : 200;
-    final payload = isList ? listBody : isClaims ? claimsBody : '{}';
+    final isCreate =
+        request.method == 'POST' && request.url.path.endsWith('/admin/users');
+    final int status;
+    final String payload;
+    if (override != null) {
+      status = override.status;
+      payload = override.body;
+    } else if (isList) {
+      status = listStatus;
+      payload = listBody;
+    } else if (isClaims) {
+      status = claimsStatus;
+      payload = claimsBody;
+    } else if (isCreate) {
+      status = createStatus;
+      payload = createBody;
+    } else {
+      status = 200;
+      payload = '{}';
+    }
     return http.StreamedResponse(
       Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(payload)]),
       status,
@@ -82,6 +127,34 @@ Future<_StubClient> pumpUsers(
       ),
     ),
   );
+  await tester.pumpAndSettle();
+  return stub;
+}
+
+Future<void> selectAssignRole(WidgetTester tester, String role) async {
+  final dropdown = find.descendant(
+    of: find.byKey(const Key('assign-role')),
+    matching: find.byType(DropdownButton<String>),
+  );
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(role).last);
+  await tester.pumpAndSettle();
+}
+
+Future<_StubClient> submitAssignExpectingError(
+  WidgetTester tester, {
+  required int status,
+  required String envelope,
+}) async {
+  final stub = await pumpUsers(
+    tester,
+    client: _StubClient(claimsStatus: status, claimsBody: envelope),
+  );
+  await tester.enterText(find.byKey(const Key('assign-uid')), 'u9');
+  await tester.pump();
+  await selectAssignRole(tester, 'teacher');
+  await tester.tap(find.byKey(const Key('assign-role-submit')));
   await tester.pumpAndSettle();
   return stub;
 }
@@ -223,7 +296,10 @@ void main() {
       (tester) async {
     await pumpUsers(tester, client: _StubClient(listBody: oneUser));
 
-    await tester.tap(find.byKey(const Key('delete-u1')));
+    final deleteFinder = find.byKey(const Key('delete-u1'));
+    await tester.ensureVisible(deleteFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(deleteFinder);
     await tester.pumpAndSettle();
 
     expect(find.byType(AlertDialog), findsOneWidget);
@@ -263,5 +339,396 @@ void main() {
     expect(body['email'], 'new@example.test');
     expect(body['role'], 'student');
     expect(body.containsKey('uid'), isFalse, reason: 'caller cannot supply a uid');
+  });
+
+  testWidgets(
+    'assign card renders below create form with blank UID submit disabled even when list is empty',
+    (tester) async {
+      await pumpUsers(tester);
+
+      expect(find.text(kAdminUsersEmptyBody), findsOneWidget);
+      expect(find.byKey(const Key('assign-role-card')), findsOneWidget);
+      expect(find.text('Assign role by UID'), findsOneWidget);
+      expect(find.byKey(const Key('assign-uid')), findsOneWidget);
+      expect(find.text('User ID (UID)'), findsOneWidget);
+      expect(find.byKey(const Key('assign-role')), findsOneWidget);
+      expect(find.text('Select a role'), findsOneWidget);
+      expect(find.byKey(const Key('assign-role-submit')), findsOneWidget);
+      expect(find.text('Assign role'), findsOneWidget);
+      expect(find.byKey(const Key('assign-role-status')), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('assign-role-submit')))
+            .onPressed,
+        isNull,
+        reason: 'a blank UID disables Assign role',
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('assign-role-card'))).dy,
+        greaterThan(
+          tester.getTopLeft(find.byKey(const Key('create-email'))).dy,
+        ),
+        reason: 'assign card sits below the create-account card',
+      );
+    },
+  );
+
+  testWidgets(
+    'whitespace-only UID shows inline validation while disabled; missing role shows inline copy and sends no request',
+    (tester) async {
+      final stub = await pumpUsers(tester);
+
+      await tester.enterText(find.byKey(const Key('assign-uid')), '   ');
+      await tester.pump();
+      expect(find.text('Enter the user ID.'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('assign-role-submit')))
+            .onPressed,
+        isNull,
+      );
+
+      await tester.enterText(find.byKey(const Key('assign-uid')), 'u9');
+      await tester.pump();
+      expect(find.text('Enter the user ID.'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('assign-role-submit')))
+            .onPressed,
+        isNotNull,
+      );
+
+      await tester.tap(find.byKey(const Key('assign-role-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a role.'), findsOneWidget);
+      expect(
+        stub.requests.where(
+          (r) => r.method == 'POST' && r.path == '/api/auth/claims',
+        ),
+        isEmpty,
+        reason: 'a missing role must not send a request',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('assign-uid')))
+            .controller!
+            .text,
+        'u9',
+      );
+    },
+  );
+
+  testWidgets(
+    'assign role posts uid/role, shows success status, clears UID and reloads list',
+    (tester) async {
+      var refreshCalls = 0;
+      final stub = await pumpUsers(
+        tester,
+        client: _StubClient(
+          claimsBody:
+              '{"uid":"u9","role":"teacher","tokenRefreshRequired":true}',
+        ),
+        onRefresh: () async {
+          refreshCalls += 1;
+        },
+      );
+
+      await tester.enterText(find.byKey(const Key('assign-uid')), 'u9');
+      await tester.pump();
+      await selectAssignRole(tester, 'teacher');
+      await tester.tap(find.byKey(const Key('assign-role-submit')));
+      await tester.pumpAndSettle();
+
+      final posts = stub.requests
+          .where((r) => r.method == 'POST' && r.path == '/api/auth/claims')
+          .toList();
+      expect(posts, hasLength(1));
+      expect(jsonDecode(posts.single.body!), <String, dynamic>{
+        'uid': 'u9',
+        'role': 'teacher',
+      });
+      expect(refreshCalls, 1);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('assign-role-status')),
+          matching: find.text('Role updated to teacher.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('assign-uid')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(
+        stub.requests.where(
+          (r) => r.method == 'GET' && r.path == '/api/admin/users',
+        ),
+        hasLength(2),
+        reason: 'success reloads the user list',
+      );
+    },
+  );
+
+  testWidgets(
+    'assign 404 unknown user shows fixed copy and retains entered UID',
+    (tester) async {
+      final stub = await submitAssignExpectingError(
+        tester,
+        status: 404,
+        envelope: jsonEncode(<String, Object>{
+          'error': <String, String>{
+            'code': 'USER_NOT_FOUND',
+            'message': 'raw 404 message',
+          },
+        }),
+      );
+
+      expect(
+        find.text(
+          'No account exists with that user ID. Check the ID and try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('assign-uid')))
+            .controller!
+            .text,
+        'u9',
+      );
+      expect(find.text('raw 404 message'), findsNothing);
+      expect(
+        stub.requests.where(
+          (r) => r.method == 'POST' && r.path == '/api/auth/claims',
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets(
+    'assign 409 LAST_ADMIN shows fixed copy and retains entered UID',
+    (tester) async {
+      await submitAssignExpectingError(
+        tester,
+        status: 409,
+        envelope: jsonEncode(<String, Object>{
+          'error': <String, String>{
+            'code': 'LAST_ADMIN',
+            'message': 'raw 409 message',
+          },
+        }),
+      );
+
+      expect(find.text("You can't remove the last admin."), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('assign-uid')))
+            .controller!
+            .text,
+        'u9',
+      );
+      expect(find.text('raw 409 message'), findsNothing);
+    },
+  );
+
+  testWidgets('assign generic 500 shows fixed copy and retains entered UID', (
+    tester,
+  ) async {
+    await submitAssignExpectingError(
+      tester,
+      status: 500,
+      envelope: jsonEncode(<String, Object>{
+        'error': <String, String>{
+          'code': 'INTERNAL',
+          'message': 'raw 500 message',
+        },
+      }),
+    );
+
+    expect(
+      find.text(
+        "We couldn't assign that role. Check the user ID and try again.",
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('assign-uid')))
+          .controller!
+          .text,
+      'u9',
+    );
+    expect(find.text('raw 500 message'), findsNothing);
+  });
+
+  testWidgets(
+    'create 409 USER_EXISTS with details.uid shows uid conflict copy',
+    (tester) async {
+      await pumpUsers(
+        tester,
+        client: _StubClient(
+          createStatus: 409,
+          createBody: jsonEncode(<String, Object>{
+            'error': <String, Object>{
+              'code': 'USER_EXISTS',
+              'message': 'raw conflict message',
+              'details': <String, String>{'uid': 'u1'},
+            },
+          }),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('create-email')),
+        'existing@example.test',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Create Account').first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(
+        find.text(
+          'An account already exists for this email (user ID: u1). Assign a role by UID instead.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('raw conflict message'), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('create-email')))
+            .controller!
+            .text,
+        'existing@example.test',
+      );
+    },
+  );
+
+  testWidgets(
+    'create 409 USER_EXISTS without details.uid shows fallback copy',
+    (tester) async {
+      await pumpUsers(
+        tester,
+        client: _StubClient(
+          createStatus: 409,
+          createBody: jsonEncode(<String, Object>{
+            'error': <String, String>{
+              'code': 'USER_EXISTS',
+              'message': 'raw conflict message',
+            },
+          }),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('create-email')),
+        'existing@example.test',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Create Account').first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(
+        find.text(
+          'An account already exists for this email. Assign a role by UID instead.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('raw conflict message'), findsNothing);
+    },
+  );
+
+  testWidgets('in-flight assign disables card controls and row actions', (
+    tester,
+  ) async {
+    final stub = await pumpUsers(
+      tester,
+      client: _StubClient(listBody: oneUser),
+    );
+
+    await tester.enterText(find.byKey(const Key('assign-uid')), 'u9');
+    await tester.pump();
+    await selectAssignRole(tester, 'teacher');
+
+    stub.hold = Completer<void>();
+    await tester.tap(find.byKey(const Key('assign-role-submit')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('assign-uid'))).enabled,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('assign-role')),
+          )
+          .onChanged,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('assign-role-submit')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('create-email'))).enabled,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<DropdownButton<String>>(find.byKey(const Key('role-u1')))
+          .onChanged,
+      isNull,
+    );
+    expect(
+      tester.widget<IconButton>(find.byKey(const Key('delete-u1'))).onPressed,
+      isNull,
+    );
+    expect(
+      stub.requests.where(
+        (r) => r.method == 'POST' && r.path == '/api/auth/claims',
+      ),
+      hasLength(1),
+    );
+
+    await tester.tap(find.byKey(const Key('assign-role-submit')));
+    await tester.pump();
+    expect(
+      stub.requests.where(
+        (r) => r.method == 'POST' && r.path == '/api/auth/claims',
+      ),
+      hasLength(1),
+      reason: 'disabled button cannot send a second request',
+    );
+
+    stub.hold!.complete();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('assign-uid'))).enabled,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<DropdownButton<String>>(find.byKey(const Key('role-u1')))
+          .onChanged,
+      isNotNull,
+    );
+    expect(
+      tester.widget<IconButton>(find.byKey(const Key('delete-u1'))).onPressed,
+      isNotNull,
+    );
   });
 }
