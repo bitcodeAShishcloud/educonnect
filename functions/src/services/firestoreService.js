@@ -63,6 +63,14 @@ async function updateAuthUser(uid, fields) {
   await authProvider().updateUser(uid, fields);
 }
 
+// The Auth record for a signed-in uid (email, emailVerified, providerData,
+// displayName). The raw record stays server-side: routes project only the
+// fields they need. An unknown uid surfaces the Admin SDK's
+// `auth/user-not-found` error unchanged so callers can map it.
+async function getAuthUser(uid) {
+  return authProvider().getUser(uid);
+}
+
 // --- Firestore document helpers (all document-level, no collection scans) --
 
 async function createDocument(collection, docId, data) {
@@ -277,6 +285,7 @@ module.exports = {
   createAuthUser,
   deleteAuthUser,
   updateAuthUser,
+  getAuthUser,
   createDocument,
   getDocument,
   listDocuments,

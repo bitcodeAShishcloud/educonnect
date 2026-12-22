@@ -17,8 +17,14 @@ const {
   ALLOWED_ROLES,
 } = require('../middleware');
 const { setRole } = require('../services/claimsService');
-const { getDocument, db, adminRoleQuery } = require('../services/firestoreService');
-const { buildEntry, recordWithin, record } = require('../services/auditService');
+const {
+  getDocument,
+  getAuthUser,
+  buildUserDoc,
+  db,
+  adminRoleQuery,
+} = require('../services/firestoreService');
+const { buildEntry, recordWithin, record, runAuditedTransaction } = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 
 function callerOf(req) {
@@ -30,8 +36,105 @@ function callerOf(req) {
   };
 }
 
+// The only provider ids the client may ever see. The Account screen renders
+// exactly these two rows; anything else (facebook.com, apple.com, …) stays
+// server-side. Canonical order is the render order.
+const ALLOWED_PROVIDER_IDS = Object.freeze(['password', 'google.com']);
+
+// Projects an Auth record's providerData onto the allow-list: unknown ids are
+// dropped and duplicates collapse. Pure and exported for unit tests.
+function projectProviders(authUser) {
+  const ids = new Set((authUser?.providerData ?? []).map((entry) => entry?.providerId));
+  return ALLOWED_PROVIDER_IDS.filter((id) => ids.has(id));
+}
+
 function createAuthRouter() {
   const router = express.Router();
+
+  // POST /auth/bootstrap — first-sign-in provisioning (GOOGLE-02).
+  //
+  // Runs behind `authenticate` ONLY: a first-time user has no role claim yet,
+  // so requireRole would lock them out of the one route that can give them a
+  // profile. The request body is ignored entirely; eligibility and role come
+  // from the server-side Auth record and a fixed least-privilege policy.
+  //
+  // Only a verified Google-provider user is auto-provisioned, always as
+  // `student`. Other verified users stay pending for an admin to assign a
+  // role. The profile + its USER_CREATE audit row commit in one transaction;
+  // the claim is written after commit (document-first, claim-second).
+  router.post('/auth/bootstrap', async (req, res, next) => {
+    const uid = req.user.uid;
+    try {
+      let authUser;
+      try {
+        authUser = await getAuthUser(uid);
+      } catch (err) {
+        if (err?.code === 'auth/user-not-found') {
+          throw new ApiError('UNAUTHENTICATED', 401, 'Account not found');
+        }
+        throw err;
+      }
+      const email = typeof authUser.email === 'string' ? authUser.email : '';
+      const providerIds = (authUser.providerData ?? []).map((entry) => entry?.providerId);
+      const isGoogle = providerIds.includes('google.com');
+      if (isGoogle && authUser.emailVerified !== true) {
+        throw new ApiError('EMAIL_NOT_VERIFIED', 403, 'Google email is not verified');
+      }
+
+      const actor = callerOf(req);
+      const outcome = await runAuditedTransaction(async (transaction) => {
+        const firestore = db();
+        const ref = firestore.collection('users').doc(uid);
+        const snap = await transaction.get(ref);
+        if (snap.exists) {
+          // Idempotent: an existing profile is returned untouched, whatever
+          // its role. Bootstrap can never promote or demote anyone.
+          return {
+            result: { role: snap.data()?.role ?? null, provisioned: false },
+            audit: null,
+          };
+        }
+        if (!isGoogle) {
+          return { result: { role: null, provisioned: false }, audit: null };
+        }
+        if (email.length === 0) {
+          throw new ApiError('INVALID_EMAIL', 422, 'Google account has no email');
+        }
+        const duplicates = await transaction.get(
+          firestore.collection('users').where('email', '==', email)
+        );
+        if ((duplicates.docs ?? []).length > 0) {
+          throw new ApiError('USER_EXISTS', 409, 'An account already exists for this email');
+        }
+        transaction.set(ref, buildUserDoc(uid, email, 'student', authUser.displayName));
+        return {
+          result: { role: 'student', provisioned: true },
+          audit: buildEntry({
+            actor,
+            action: AUDIT_ACTIONS.USER_CREATE,
+            targetType: 'user',
+            targetId: uid,
+            summary: { role: 'student' },
+            outcome: 'success',
+          }),
+        };
+      });
+
+      if (!outcome.provisioned) {
+        res.status(200).json({ uid, role: outcome.role, provisioned: false });
+        return;
+      }
+      await setRole(uid, 'student');
+      res.status(200).json({
+        uid,
+        role: 'student',
+        provisioned: true,
+        tokenRefreshRequired: true,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // A read, not a privileged action: it must still answer when the document
   // role diverges from the token (the client needs the fresh state to recover),
@@ -39,9 +142,22 @@ function createAuthRouter() {
   router.get('/auth/me', requireRole(['admin', 'teacher', 'student']), async (req, res, next) => {
     try {
       const doc = await getDocument('users', req.user.uid);
+      // Providers are read live from Auth (never cached in the token or the
+      // profile). A token whose Auth account was deleted still answers with
+      // an empty provider list instead of a 500.
+      let authUser = null;
+      try {
+        authUser = await getAuthUser(req.user.uid);
+      } catch (err) {
+        if (err?.code !== 'auth/user-not-found') throw err;
+      }
+      const profileEmail =
+        typeof doc?.email === 'string' && doc.email.length > 0 ? doc.email : null;
       res.status(200).json({
         uid: req.user.uid,
         role: req.user.role,
+        email: profileEmail ?? authUser?.email ?? null,
+        providers: projectProviders(authUser),
         permissions: sanitizePermissions(doc?.permissions),
       });
     } catch (err) {
@@ -151,4 +267,4 @@ function createAuthRouter() {
   return router;
 }
 
-module.exports = { createAuthRouter };
+module.exports = { createAuthRouter, ALLOWED_PROVIDER_IDS, projectProviders };
