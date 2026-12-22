@@ -180,7 +180,7 @@ Reused unchanged from `app_theme.dart` with the explicit 60/30/10 split:
 
 > Shape-rooted UI *state* coverage for the Sign In form (Google button + platform note), Pending-access screen, Account screen, AppBar account icon and Admin assign-by-UID form. Empty-state and error-state **copy** lives in `## Copywriting Contract` above; this section references those rows rather than restating them.
 
-Applicable state considerations resolved: 30 covered, 3 backstop, 0 unresolved.
+Applicable state considerations resolved: 29 covered, 4 backstop, 0 unresolved.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
