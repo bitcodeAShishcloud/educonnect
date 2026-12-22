@@ -4,17 +4,17 @@ milestone: v1.2
 milestone_name: Deploy & Scale (In Progress)
 current_phase: 12
 current_phase_name: Altare Deployment Foundation
-status: executing
-stopped_at: Awaiting 12-04 operator checkpoint — Altare app + origin URL
-last_updated: "2026-12-22T02:38:48.030Z"
+status: verifying
+stopped_at: Completed 12-04-PLAN.md (bundle built; live Altare deploy/UAT deferred)
+last_updated: "2026-12-22T03:26:53.661Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 12 execution started
-state_head: 23268afd7e2efb4cf3b77bd5e4ffbcce94fbc173
+state_head: 5877c26acbf279b18a26e4101b7e1b855570aa47
 progress:
   total_phases: 4
   completed_phases: 0
   total_plans: 4
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 
 Phase: 12 (Altare Deployment Foundation) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-22 — Phase 12 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 12 P01 | 4min | 2 tasks | 5 files |
 | Phase 12 P02 | 2min | 1 tasks | 5 files |
 | Phase 12 P03 | 6min | 3 tasks | 5 files |
+| Phase 12 P04 | 8min | 1 tasks | 39 files |
 
 ## Accumulated Context
 
@@ -77,6 +78,7 @@ Full historical decision log lives in PROJECT.md Key Decisions table and the arc
 - [Phase 12]: Content-hashed basenames alone get immutable Cache-Control; shell/workers/entry/manifest revalidate because the default Flutter web build does not content-hash assets — Blanket immutable would serve stale unhashed assets until v2 PERF-01 adds --web-content-hash (PITFALL 25)
 - [Phase 12]: scripts/build-web.sh gates API_BASE_URL on an origin-only regex (no path/query/trailing slash /api suffix or loopback host) before Flutter runs and rejects a bundle with a loopback default or missing origin before replacing public/ — A wrong /api-suffixed env or localhost-baked bundle would double /api or ship a dead loopback URL into the committed public/ bundle
 - [Phase 12]: FIREBASE.md §10–§13: Altare deploys from repo root with Node 24/npm start//health and raw-or-base64 FIREBASE_SERVICE_ACCOUNT_JSON; Vercel remains the documented rollback with origin-only API_BASE_URL until live Altare UAT passes — Operator runbook and build script must agree on the root deploy manifest and on ApiClient.buildUri appending /api/ itself
+- [Phase 12]: Built and committed the Flutter web bundle against documented example origin https://educonnect.go.altare.global per user instruction while Altare app is not yet created; live deploy, authorized domain, Vercel rollback and UAT remain deferred, and the bundle must be rebuilt if the real Altare app origin differs. — User asked to run plan 12-04 (4/4) and continue; no Altare console access or app exists in this environment, so origin-independent automated work (build + verify + commit public/) was completed with explicit placeholder-origin and deferred-UAT disclosure.
 
 ### Pending Todos
 
@@ -91,6 +93,7 @@ None yet.
 - Valkey `allkeys-lru` + memory-only persistence must be set in the Altare console (CONFIG is managed); decide the TLS certificate stance.
 - Blaze budget alerts are not a hard cap; keep `maxInstances`, 256 MiB and emulator-first development.
 - Node 24 pinned for Functions (firebase-admin 14.5.1); verify on a Node 24 host.
+- Phase 12 live UAT deferred: Altare app not yet created; https://educonnect.go.altare.global/health returns HTTP 404 Cloudflare "This domain isn't set up". Operator must create/configure the Altare app, add the host to Firebase Auth authorized domains, keep Vercel rollback origin-only, rebuild public/ if the real origin differs, push/deploy, and run the 12-04 Task 3 UAT checklist before DEPLOY-01..04 are live-verified.
 
 ## Deferred Items
 
@@ -109,8 +112,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-22T02:38:47.935Z
-Stopped at: Awaiting 12-04 operator checkpoint — Altare app + origin URL
+Last session: 2026-12-22T03:26:53.555Z
+Stopped at: Completed 12-04-PLAN.md (bundle built; live Altare deploy/UAT deferred)
 Resume file: None
 
 ## Operator Next Steps
