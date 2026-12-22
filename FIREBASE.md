@@ -150,7 +150,7 @@ Deploy ke baad function URL milega, kuch is tarah:
 https://api-<hash>-uc.a.run.app/
 ```
 
-Us URL ko Vercel env mein `API_BASE_URL` daalna hai (step 10), aur Flutter build mein `--dart-define=API_BASE_URL=...` jayega.
+`API_BASE_URL` sirf Altare origin only hota hai (koi `/api` suffix nahi) aur build ke waqt `scripts/build-web.sh` ke `--dart-define` se compile hota hai — Altare deploy steps §10 mein, Vercel rollback §11 mein.
 
 **Guardrails pehle se code mein set hain** (`functions/index.js`): region `us-central1`, `maxInstances: 5`, memory `256MiB`, timeout 60s.
 
@@ -170,48 +170,51 @@ flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5001 --dart-de
 
 ---
 
-## 10. Vercel par env vars set karo
+## 10. Backend host karo — Altare (Always Free, NO billing) ⭐
+
+Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chalane ke liye Altare App Hosting (Always Free) use karo** — poora Express API (`functions/src`), committed Flutter web bundle (`public/`) aur `/health` ek hi Node server se serve hote hain.
+
+**Altare par kya set hai (repo mein ready):**
+- Root `package.json` + `package-lock.json` — wahi four exact runtime pins jo `functions/package.json` mein hain (`cors 2.8.6`, `express 5.3.0`, `firebase-admin 14.5.1`, `firebase-functions 7.4.0`), `start` = `node functions/server.js`
+- Root `Procfile` — `web: npm start` (fallback start command)
+- `functions/server.js` — `0.0.0.0:$PORT` par listen karta hai, `STATIC_DIR` default repo-root `public/`, credential missing ho to boot hi nahi karta
+- `functions/app.js` — ek hi origin par `/health`, `/api/*` (unknown API path par JSON 404), static bundle aur SPA fallback; har API group par `authenticate`
+- `public/` — committed Flutter web bundle + `public/build-info.json` build stamp
+- `.altareignore` — sirf local sources/caches exclude; `public/` aur `functions/` upload hote hain
+
+**Altare console mein steps:**
+1. https://console.altare.gg → **Apps → New app → GitHub repository** → `bitcodeAShishcloud/educonnect` connect karo
+2. **Root directory:** `.` (repo root — `functions/` backend aur committed `public/` bundle dono upload hote hain)
+3. **Build and run** check karo: Runtime **Node 24**, Start command `npm start` (root `Procfile` mein `web: npm start` fallback hai)
+4. **Deployments → Settings → Health and caching** mein **Health check path:** `/health` set karo
+5. **Variables** mein ye daalo:
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` = service account JSON ka poora content — raw JSON ya base64-encoded JSON (dono accepted). Startup par strictly validate hota hai; galat ya missing value par server loudly fail hota hai (koi silent ADC fallback nahi). Secret rakho.
+   - *(optional)* `PORT` Altare khud set karta hai, mat chhedo
+6. **Firebase Auth authorized domain:** Firebase Console → **Authentication → Settings → Authorized domains** mein `<app-name>.go.altare.global` add karo — sirf host, koi scheme/path nahi (e.g. `educonnect.go.altare.global`).
+7. **Flutter web bundle** apni machine par `scripts/build-web.sh` se banao: `API_BASE_URL` = Altare origin only (`https://<app-name>.go.altare.global` — koi `/api` suffix nahi, kabhi localhost nahi), phir resulting `public/` commit/push karo. `ApiClient.buildUri` khud `/api/` append karta hai. Runtime env var is compiled URL ko nahi badal sakta — ye build ke waqt `--dart-define` se bake hota hai.
+8. Deploy hone ke baad URL milega: `https://<app-name>.go.altare.global`
+
+**Firestore access Altare se:** `functions/src/config/firebase.js` `FIREBASE_SERVICE_ACCOUNT_JSON` ko raw JSON ya base64-encoded JSON dono form mein parse karta hai (literal `\n` wali private key bhi) aur startup par loudly validate karta hai. Altare par ye secret **zaroori** hai — plain-Node server bina `FIREBASE_SERVICE_ACCOUNT_JSON` ya emulator host variable ke boot hi nahi karta (koi silent ADC fallback nahi).
+
+---
+
+## 11. Vercel rollback (jab tak Altare verify na ho)
+
+Vercel deployment tab tak **documented rollback** rahega jab tak Altare par live UAT verify na ho jaye.
 
 Vercel → Project → **Settings → Environment Variables**:
 
 | Variable | Value |
 |----------|-------|
-| `API_BASE_URL` | `https://api-<hash>-uc.a.run.app` (step 8 wala URL) |
+| `API_BASE_URL` | `https://<app-name>.go.altare.global` (Altare origin only — koi `/api` suffix nahi) |
 
-`vercel.json` ki build command agar `API_BASE_URL` mile to use karti hai, nahi to bina define ke build karti hai. Firebase web config (`apiKey`, `appId`, etc.) Flutter app ke andar `firebase_options.dart` se aata hai — isliye step 2/7 zaroori hai build se pehle.
+`ApiClient.buildUri` khud `/api/` append karta hai, isliye env value sirf origin honi chahiye. Value badal kar **Redeploy** karo — rollback sirf ek env edit hai aur Vercel deployment free rehta hai. Firebase web config (`apiKey`, `appId`, etc.) Flutter app ke andar `firebase_options.dart` se aata hai — isliye step 2/7 zaroori hai build se pehle.
 
-**Hosting note:** Frontend Vercel par chalega; backend (Functions + Firestore) Firebase par hi rahega. Dono free-tier friendly hain.
-
----
-
-## 10. Backend host karo — Altare (Always Free, NO billing) ⭐
-
-Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chalane ke liye Altare App Hosting (Always Free) use karo** — tumhara Express API (`functions/src`) plain Node server ke roop mein wahan chalega.
-
-**Altare par kya set hai (repo mein ready):**
-- `functions/server.js` — `0.0.0.0:$PORT` par listen karta hai, `/api` prefix strip karta hai
-- `functions/app.js` — `/health` endpoint (Altare health check ke liye), `stripApiPrefix` option
-- `functions/Procfile` — `web: node server.js`
-- Root `package.json` — Altare framework detection (Node 24)
-- `.altareignore` — Flutter app/docs ko deploy se exclude (lean deploy)
-
-**Altare console mein steps:**
-1. https://console.altare.gg → **Apps → New app → GitHub repository** → `bitcodeAShishcloud/educonnect` connect karo
-2. **Root directory:** `functions/` (backend yahan hai)
-3. **Build and run** check karo: Runtime Node 24, Start command `node server.js` (Procfile se auto)
-4. **Deployments → Settings → Health and caching** mein **Health check path:** `/health` set karo
-5. **Variables** mein ye daalo:
-   - `FIREBASE_SERVICE_ACCOUNT_JSON` = service account JSON ka poora content (step 6 se, secret rakho)
-   - *(optional)* `PORT` Altare khud set karta hai, mat chhedo
-6. Deploy hone ke baad URL milega: `https://<app-name>.go.altare.global`
-
-**Firestore access Altare se:** `functions/src/config/firebase.js` pehle `FIREBASE_SERVICE_ACCOUNT_JSON` env padhta hai, nahi to ADC (`initializeApp()` default). Isliye Altare env mein JSON dena **zaroori** hai — warna backend Firestore ko access nahi karega.
-
-**Vercel env mein:** `API_BASE_URL=https://<app-name>.go.altare.global/api`
+**Hosting note:** Jab tak Altare verified nahi, Vercel production rollback ke roop mein ready rakho; backend Altare par aur Firebase Auth/Firestore/FCM Firebase par — sab free-tier friendly.
 
 ---
 
-## 11. Billing safety (zaroor padho)
+## 12. Billing safety (zaroor padho)
 
 - **Blaze plan zaroori hai** Gen 2 Functions ke liye — Spark par deploy nahi hoga.
 - **Budget alert ≠ spend cap.** Alert sirf notify karta hai, kharcha nahi rokta.
@@ -221,9 +224,9 @@ Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chala
 
 ---
 
-## 12. Checklist — sab tick ho jaye to app live hai
+## 13. Checklist — sab tick ho jaye to app live hai
 
-- [ ] Firebase project bana + Blaze upgrade + billing safety (step 11)
+- [ ] Firebase project bana + Blaze upgrade + billing safety (step 12)
 - [ ] Web app registered, config local `firebase_options.dart` mein (step 2)
 - [ ] Email/Password auth ON (step 3)
 - [ ] Firestore database created (step 4)
@@ -231,9 +234,14 @@ Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chala
 - [ ] Service account JSON repo ke bahar, `GOOGLE_APPLICATION_CREDENTIALS` set (step 6)
 - [ ] Pehla admin: claims script + `users.role` document (step 7)
 - [ ] `firebase deploy --only firestore:rules,firestore:indexes,functions` successful (step 8)
-- [ ] Function URL mila, `API_BASE_URL` Vercel env mein set (step 10)
+- [ ] Altare app created: root directory `.`, runtime Node 24, start `npm start`, health check `/health` (step 10)
+- [ ] `FIREBASE_SERVICE_ACCOUNT_JSON` Altare variables mein set (raw JSON ya base64, secret kabhi commit nahi) (step 10)
+- [ ] Altare host `<app-name>.go.altare.global` Firebase Auth **Authorized domains** mein add (step 10)
+- [ ] Web bundle `scripts/build-web.sh` se Altare origin only par build karke `public/` mein commit (step 10)
+- [ ] `https://<app-name>.go.altare.global/health` `{"ok":true}` return karta hai (step 10)
+- [ ] Deep-link refresh + sign-in + data load Altare origin par verified (step 10)
 - [ ] Emulator par local test pass (step 9)
-- [ ] Vercel redeploy — site load, login try
+- [ ] Vercel rollback ready: env `API_BASE_URL` = Altare origin only, redeploy karke site load/login try (step 11)
 
 ---
 
@@ -247,4 +255,4 @@ Cloud Functions Gen 2 ko Blaze chahiye hota hai. **Bina billing ke backend chala
 
 ---
 
-*Last updated: 2026-12-20 — consolidated from docs/SETUP.md + docs/BILLING.md + docs/BUILD.md*
+*Last updated: 2026-12-22 — consolidated from docs/SETUP.md + docs/BILLING.md + docs/BUILD.md*

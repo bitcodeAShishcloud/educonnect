@@ -43,6 +43,42 @@ flutter build web --no-wasm-dry-run   # Web build executed here -> build/web (ex
 
 A passing Web build proves only that `build/web` was emitted. It is **not** proof of PWA installability or push delivery — see §5.
 
+#### Web deploy build (Altare)
+
+The Altare deploy root is the repository root: `npm start` runs `node functions/server.js`, which serves the committed `public/` bundle together with `/api/*` and `/health` from one origin. Build the web bundle against your own Altare origin — see [`FIREBASE.md`](../FIREBASE.md) §10 for the Altare console steps and the Firebase Auth authorized-domain setup (not duplicated here):
+
+```bash
+API_BASE_URL=https://<app>.go.altare.global scripts/build-web.sh   # Web deploy bundle -> repo-root public/ + build-info.json
+```
+
+To force the pinned Flutter SDK (for example when another Flutter is first on `PATH`), override `FLUTTER_BIN`:
+
+```bash
+FLUTTER_BIN=/home/oncehuman/flutter-350/bin/flutter API_BASE_URL=https://<app>.go.altare.global scripts/build-web.sh   # Web deploy bundle with pinned Flutter -> public/
+```
+
+`API_BASE_URL` is a compile-time `--dart-define` read by `app/lib/core/api/api_providers.dart`; it must be the Altare origin only (scheme + host, no `/api` suffix and never localhost). `ApiClient.buildUri` appends `/api/` itself, and a runtime environment variable does nothing — the URL is baked into the bundle at build time. The script refuses a bad or loopback `API_BASE_URL` before Flutter runs, replaces `public/` wholesale (no stale files survive), and stamps `public/build-info.json` with `api_base_url`, `commit`, `built_at`, `app_version` and `bundle`. Commit the refreshed `public/` so the deploy uploads it. This deploy build was **not** run in this environment; verification status lives only in [`docs/TEST-RESULTS.md`](TEST-RESULTS.md).
+
+A clean clone can verify the root deploy manifest before deploying:
+
+```bash
+rm -rf node_modules   # Deploy root: drop any local root modules
+```
+
+```bash
+npm ci   # Deploy root: install the four pinned runtime dependencies from root package-lock.json
+```
+
+```bash
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9 npm start   # Deploy root: boot check with an emulator host precondition
+```
+
+```bash
+FIREBASE_SERVICE_ACCOUNT_JSON="$(cat /secure/path/serviceAccount.json)" npm start   # Deploy root: boot check with service-account JSON (keep the secret out of the repo)
+```
+
+Bare `npm start` refuses to boot without `FIREBASE_SERVICE_ACCOUNT_JSON` (raw or base64 service-account JSON) or an emulator host variable (`FIREBASE_AUTH_EMULATOR_HOST` / `FIRESTORE_EMULATOR_HOST`) because startup validation is loud — the clean-clone smoke must supply `FIREBASE_SERVICE_ACCOUNT_JSON` in the environment or use the emulator-host-prefixed boot check above. These clean-clone commands are documented operator steps; a command that was not recorded in `docs/TEST-RESULTS.md` is never reported as green.
+
 ### Android (AAB + split APK)
 
 ```bash
