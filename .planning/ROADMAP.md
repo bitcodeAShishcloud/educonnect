@@ -34,10 +34,10 @@
   5. The operator has a documented, usable rollback (Vercel or the previous deployment) that stays in place until Altare is verified, and the Altare Always Free app-slot count is resolved from the console — the one-app Express-serves-both layout is the default because it works under either answer.
 **Research flags**: Timeboxed spike on Altare Always Free limits (docs say 4 server slots / 6 GB / 150%; help pages say one app / 4 GB / 125%) and header control for the static build; resolve in the console. Fix `FIREBASE.md §10` and `docs/BUILD.md` (`.../api` → origin only; `ApiClient.buildUri` already appends `/api/`).
 **Operator UAT**: The Flutter web build is produced on a toolchain-equipped machine (no Flutter SDK in this environment). Operator verifies the build against the Altare origin, deep-link refresh, sign-in, and data load from the deployed URL.
-**Plans:** 1/4 plans executed
+**Plans:** 2/4 plans executed
 **Wave 1**
 - [x] 12-01-PLAN.md — Single-origin Express host (static/SPA/API JSON 404 with per-API-group auth + cache headers), loud service-account validation, plain-Node boot precondition
-- [ ] 12-02-PLAN.md — Repo-root deploy manifest: four exact root deps, generated root lockfile, root Procfile, `.altareignore` check and parity test
+- [x] 12-02-PLAN.md — Repo-root deploy manifest: four exact root deps, generated root lockfile, root Procfile, `.altareignore` check and parity test
 - [ ] 12-03-PLAN.md — Fail-loud web build script (origin-only API_BASE_URL, `public/` sync + stamp), corrected FIREBASE.md §10–§13 and docs/BUILD.md, doc-contract test
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -92,7 +92,7 @@ Phases execute in numeric order: 12 → 13 → 14 → 15
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 12. Altare Deployment Foundation | 1/4 | In Progress | - |
+| 12. Altare Deployment Foundation | 2/4 | In Progress | - |
 | 13. Google Social Login | TBD | Not started | - |
 | 14. Read/Write Hot-Path Fixes | TBD | Not started | - |
 | 15. Valkey Caching Layer | TBD | Not started | - |
