@@ -21,6 +21,7 @@
 // auth listener unregisters this device's FCM token (NOTIF-02).
 import 'package:flutter/material.dart';
 
+import '../../features/auth/account_screen.dart';
 import '../auth/auth_providers.dart';
 import '../notifications/desktop_notice.dart';
 import '../notifications/local_platform.dart';
@@ -166,6 +167,27 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     _select(index);
   }
 
+  /// Neutral account entry present on every role shell and every breakpoint.
+  /// Pushes the Account screen on the root navigator so the back arrow returns
+  /// to the dashboard with its selected section intact.
+  Widget _appBarAccountButton() {
+    return Semantics(
+      label: 'Account',
+      button: true,
+      child: IconButton(
+        key: const Key('appbar-account'),
+        tooltip: 'Account',
+        icon: const Icon(Icons.account_circle_outlined, color: Colors.black87),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        onPressed: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const AccountScreen()),
+          );
+        },
+      ),
+    );
+  }
+
   /// The AppBar action covers every breakpoint (compact bottom bar and
   /// medium/expanded rail alike), so no role dashboard can hide sign out.
   Widget _appBarSignOutButton() {
@@ -244,7 +266,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            actions: <Widget>[_appBarSignOutButton()],
+            actions: <Widget>[_appBarAccountButton(), _appBarSignOutButton()],
           ),
           bottomNavigationBar: compact
               ? NavigationBarTheme(

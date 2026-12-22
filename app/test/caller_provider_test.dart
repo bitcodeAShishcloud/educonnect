@@ -121,6 +121,46 @@ void main() {
     expect(empty.canCreateExams, isFalse);
   });
 
+  test('Caller.fromJson projects email and the allow-listed provider ids', () {
+    final caller = Caller.fromJson(<String, dynamic>{
+      'uid': 'u1',
+      'role': 'teacher',
+      'email': 'teacher@example.test',
+      'providers': <dynamic>[
+        'password',
+        'google.com',
+        'password',
+        'unknown',
+        7,
+        null,
+      ],
+    });
+
+    expect(caller.email, 'teacher@example.test');
+    expect(caller.providers, <String>['password', 'google.com']);
+    expect(
+      () => caller.providers.add('password'),
+      throwsUnsupportedError,
+    );
+
+    final noEmail = Caller.fromJson(<String, dynamic>{
+      'uid': 'u2',
+      'role': 'student',
+      'email': 42,
+      'providers': 'password',
+    });
+    expect(noEmail.email, isNull);
+    expect(noEmail.providers, isEmpty);
+    expect(noEmail.providers, isA<List<String>>());
+
+    final missing = Caller.fromJson(<String, dynamic>{
+      'uid': 'u3',
+      'role': 'admin',
+    });
+    expect(missing.email, isNull);
+    expect(missing.providers, isEmpty);
+  });
+
   test('callerProvider reads /auth/me through the bearer seam', () async {
     final stub = _StubClient(<http.Response>[
       _me(<String, dynamic>{'scheduleClasses': true}),
