@@ -11,11 +11,14 @@ const { isPermissionKey } = require('./constants/permissions');
 const ALLOWED_ROLES = ['admin', 'teacher', 'student'];
 
 class ApiError extends Error {
-  constructor(code, status, message) {
+  constructor(code, status, message, details) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    // Optional, explicitly supplied safe payload (e.g. the existing uid on a
+    // USER_EXISTS conflict). Only errorHandler's owned branch may serialize it.
+    this.details = details;
   }
 }
 
@@ -210,7 +213,14 @@ function errorHandler(err, _req, res, _next) {
   const status = owned ? err.status : 500;
   const code = owned ? err.code : 'INTERNAL';
   const message = owned ? err.message : 'Internal server error';
-  res.status(status).json({ error: { code, message } });
+  const payload = { code, message };
+  // Additive only: an ApiError that supplied details gets them nested under
+  // `error.details`; every other response keeps the exact legacy envelope and
+  // a non-ApiError can never leak an arbitrary `details` property.
+  if (owned && err.details !== undefined) {
+    payload.details = err.details;
+  }
+  res.status(status).json({ error: payload });
 }
 
 module.exports = {
