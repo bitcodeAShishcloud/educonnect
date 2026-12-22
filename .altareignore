@@ -1,3 +1,8 @@
+# Altare App Hosting deploys from the repo root: installs with `npm ci` and
+# starts with `npm start` -> `node functions/server.js`. Keep `public/` (the
+# committed Flutter web bundle) and `functions/` (the Express API) in the
+# uploaded tree; exclude local-only sources and caches to keep the Always Free
+# deploy lean.
 # Altare App Hosting — deploy exclude (keep the Always Free deploy lean)
 app/
 docs/
