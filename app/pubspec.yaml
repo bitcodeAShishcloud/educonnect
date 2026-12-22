@@ -27,6 +27,10 @@ dependencies:
   jitsi_meet_flutter_sdk: 13.3.4
   webview_flutter: 4.14.1
   http: 1.6.0
+  # Exact human-approved pin for native Google sign-in (Android/iOS/macOS).
+  # Web uses the Firebase Auth Google provider; this package is never called
+  # on web. Verified against Flutter 3.50.1 / Dart 3.14.0.
+  google_sign_in: 7.2.0
   # Exact human-approved pin for the Linux/Windows external Jitsi launch.
   url_launcher: 6.3.3
 
