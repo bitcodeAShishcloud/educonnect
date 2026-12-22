@@ -100,7 +100,11 @@
   4. Cache hit/miss/error counters are recorded and exposed at an admin-only stats route, and the hit ratio is documented in `docs/CACHING.md` from a stated measurement window.
   5. (P2) Cache hardening: single-flight on misses, negative caching, and per-route metrics.
 **Research flags**: Design is specified by research; the work is disciplined implementation plus adversarial tests. Decide the Valkey certificate stance (`rejectUnauthorized: false` vs pinning the instance CA) and confirm `allkeys-lru` in the console (CONFIG is managed).
-**Plans**: TBD
+**Plans**: 4 plans
+- [ ] 15-01-PLAN.md — Cache foundation: `redis` 6.4.0 pin/parity, lazy fail-open config/TLS, four-namespace allow-list, cache service (single-flight, negative TTL, 250 ms timeout, stats, invalidation helpers)
+- [ ] 15-02-PLAN.md — Rollout: cached student exams/meetings, new `GET /teacher/classes`, cached admin dashboard, admin cache stats route, post-commit invalidation hooks, structural/adversarial tests
+- [ ] 15-03-PLAN.md — Flutter teacher roster reads the cached `GET teacher/classes` API path + tests
+- [ ] 15-04-PLAN.md — `docs/CACHING.md` runbook + env docs + web bundle rebuild + full verification
 
 ## Progress
 
