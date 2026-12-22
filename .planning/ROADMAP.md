@@ -58,7 +58,7 @@
 **Plans:** 7 plans
 **Wave 1**
 - [x] 13-01-PLAN.md
-- [ ] 13-03-PLAN.md
+- [x] 13-03-PLAN.md
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 13-02-PLAN.md
