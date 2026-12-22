@@ -5,11 +5,11 @@ milestone_name: Deploy & Scale (In Progress)
 current_phase: 12
 current_phase_name: Altare Deployment Foundation
 status: executing
-stopped_at: Completed 12-03-PLAN.md
-last_updated: "2026-12-22T02:38:01.826Z"
+stopped_at: Awaiting 12-04 operator checkpoint — Altare app + origin URL
+last_updated: "2026-12-22T02:38:48.030Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 12 execution started
-state_head: b31c82be909d036eb6796231428f2495fb6fdebd
+state_head: 23268afd7e2efb4cf3b77bd5e4ffbcce94fbc173
 progress:
   total_phases: 4
   completed_phases: 0
@@ -109,8 +109,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-22T02:38:00.720Z
-Stopped at: Completed 12-03-PLAN.md
+Last session: 2026-12-22T02:38:47.935Z
+Stopped at: Awaiting 12-04 operator checkpoint — Altare app + origin URL
 Resume file: None
 
 ## Operator Next Steps
