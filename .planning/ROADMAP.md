@@ -66,7 +66,7 @@
 - [x] 13-05-PLAN.md
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 13-06-PLAN.md
+- [x] 13-06-PLAN.md
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 13-07-PLAN.md
