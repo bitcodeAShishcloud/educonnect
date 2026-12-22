@@ -16,7 +16,6 @@ const express = require('express');
 const {
   ApiError,
   ALLOWED_ROLES,
-  sanitizePermissions,
   resolveActionContext,
 } = require('../middleware');
 const { setRole } = require('../services/claimsService');
@@ -32,7 +31,6 @@ const {
   listDocuments,
   countCollection,
   adminRoleQuery,
-  listClasses,
   getClass,
   patchClassInTransaction,
 } = require('../services/firestoreService');
@@ -54,6 +52,11 @@ const {
   unpublishExam,
 } = require('../services/examService');
 const { sendAnnouncement, estimateRecipients, listAnnouncements } = require('../services/announcementService');
+const {
+  listUsersPage,
+  listClassesPage,
+  listTeachersPage,
+} = require('../services/adminListService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable. Teacher changes go exclusively through
@@ -184,10 +187,13 @@ function createAdminRouter() {
     }
   });
 
-  // GET /api/admin/users — empty result is [] (assumption A-PLAT-03-EMPTY).
-  router.get('/users', async (_req, res, next) => {
+  // GET /api/admin/users?limit=&cursor= — newest-first page envelope
+  // `{ items, has_more, next_cursor }`; an empty result is the envelope, not [].
+  router.get('/users', async (req, res, next) => {
     try {
-      res.status(200).json(await listDocuments('users'));
+      res.status(200).json(
+        await listUsersPage({ limit: req.query.limit, cursor: req.query.cursor })
+      );
     } catch (err) {
       next(err);
     }
@@ -383,10 +389,13 @@ function createAdminRouter() {
     }
   });
 
-  // GET /api/admin/classes — an empty collection is [] (never an error).
-  router.get('/classes', async (_req, res, next) => {
+  // GET /api/admin/classes?limit=&cursor= — newest-first page envelope
+  // `{ items, has_more, next_cursor }`; an empty collection is the envelope.
+  router.get('/classes', async (req, res, next) => {
     try {
-      res.status(200).json(await listClasses());
+      res.status(200).json(
+        await listClassesPage({ limit: req.query.limit, cursor: req.query.cursor })
+      );
     } catch (err) {
       next(err);
     }
@@ -679,24 +688,14 @@ function createAdminRouter() {
     }
   });
 
-  // GET /api/admin/teachers — the permissions screen projection: teacher
-  // documents only, with the fields the admin UI renders and the default-deny
-  // permission map. Sorted by email for a stable list.
-  router.get('/teachers', async (_req, res, next) => {
+  // GET /api/admin/teachers?limit=&cursor= — the permissions screen projection:
+  // teacher documents only, newest-first by (created_at, document id), with the
+  // exact fields the admin UI renders and the default-deny permission map.
+  router.get('/teachers', async (req, res, next) => {
     try {
-      const snap = await db().collection('users').where('role', '==', 'teacher').get();
-      const teachers = (snap.docs ?? [])
-        .map((doc) => {
-          const data = doc.data() ?? {};
-          return {
-            uid: data.uid ?? doc.id,
-            email: data.email ?? null,
-            name: data.name ?? null,
-            permissions: sanitizePermissions(data.permissions),
-          };
-        })
-        .sort((a, b) => String(a.email).localeCompare(String(b.email)));
-      res.status(200).json(teachers);
+      res.status(200).json(
+        await listTeachersPage({ limit: req.query.limit, cursor: req.query.cursor })
+      );
     } catch (err) {
       next(err);
     }

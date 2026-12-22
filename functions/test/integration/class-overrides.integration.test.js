@@ -833,9 +833,9 @@ test('archive at 120/120 scale with concurrent repeats: zero orphans, one claim,
   assert.equal(meetingCancelled.length, 120);
 
   // The class survives in the admin listing, marked archived.
-  const listing = await apiRequest('GET', '/admin/classes', admin.idToken);
+  const listing = await apiRequest('GET', '/admin/classes?limit=100', admin.idToken);
   assert.equal(listing.status, 200);
-  const listed = (await listing.json()).find((row) => row.class_id === classId);
+  const listed = (await listing.json()).items.find((row) => row.class_id === classId);
   assert.ok(listed, 'the archived class is still listed');
   assert.ok(listed.archived_at !== undefined, 'the listing carries the archive marker');
   assert.deepEqual(listed.student_ids, [student.uid]);

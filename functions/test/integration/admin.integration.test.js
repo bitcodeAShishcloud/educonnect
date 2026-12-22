@@ -178,11 +178,22 @@ test('unauthenticated call to POST /api/admin/users is rejected with 401', async
 
 // --- Task 2 expansion: remaining verbs, class creation, dashboard -----------
 
-test('GET /api/admin/users returns 200 with an array (empty result is [])', async () => {
+test('GET /api/admin/users returns 200 with a pagination envelope', async () => {
   const admin = await createUserWithRole('admin', 'admin');
   const response = await apiRequest('GET', '/admin/users', admin.idToken);
   assert.equal(response.status, 200);
-  assert.ok(Array.isArray(await response.json()));
+  const body = await response.json();
+  assert.equal(Array.isArray(body), false);
+  assert.deepEqual(Object.keys(body).sort(), ['has_more', 'items', 'next_cursor']);
+  assert.ok(Array.isArray(body.items));
+  assert.equal(typeof body.has_more, 'boolean');
+  assert.ok(body.next_cursor === null || typeof body.next_cursor === 'string');
+
+  const limited = await apiRequest('GET', '/admin/users?limit=1', admin.idToken);
+  assert.equal(limited.status, 200);
+  const limitedBody = await limited.json();
+  assert.ok(limitedBody.items.length <= 1);
+  assert.ok(limitedBody.next_cursor === null || typeof limitedBody.next_cursor === 'string');
 });
 
 test('GET /api/admin/users/:uid returns the persisted user', async () => {

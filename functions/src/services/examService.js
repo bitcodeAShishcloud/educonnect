@@ -195,11 +195,14 @@ async function listTeacherExams(actor) {
 }
 
 // Student-facing list of published exams in classes the verified uid is
-// enrolled in (G8, T-04-18). Two narrow Admin SDK queries — classes by the
-// uid's array membership and exams by published status — need no new composite
-// index. Both the query and the in-memory filter enforce the published gate,
-// and projectExamMetadata is the same field-by-field whitelist the teacher
-// list uses: no questions, correct_option_index or unknown field can cross.
+// enrolled in (G8, T-04-18). Two narrow Admin SDK queries: classes by the
+// uid's array membership, then exams chunked by at most 10 class ids with
+// `class_id in` + `status == published` (reusing the existing
+// exams(class_id, status) composite index). An empty enrollment returns []
+// without querying exams at all. Both the query and the in-memory filter
+// enforce the published gate, and projectExamMetadata is the same field-by-field
+// whitelist the teacher list uses: no questions, correct_option_index or
+// unknown field can cross.
 async function listStudentExams(uid) {
   if (!uid) {
     throw new ApiError('FORBIDDEN', 403, 'not enrolled in this exam');
@@ -215,9 +218,24 @@ async function listStudentExams(uid) {
       .map((doc) => doc.data()?.class_id ?? doc.id)
       .filter((classId) => typeof classId === 'string' && classId.length > 0)
   );
+  if (enrolledClassIds.size === 0) {
+    return [];
+  }
 
-  const examsSnap = await db.collection('exams').where('status', '==', 'published').get();
-  const exams = examsSnap.docs
+  const classIds = [...enrolledClassIds];
+  const examDocs = [];
+  // Firestore `in` accepts at most 10 values per query.
+  for (let start = 0; start < classIds.length; start += 10) {
+    const chunk = classIds.slice(start, start + 10);
+    const snap = await db
+      .collection('exams')
+      .where('class_id', 'in', chunk)
+      .where('status', '==', 'published')
+      .get();
+    examDocs.push(...snap.docs);
+  }
+
+  const exams = examDocs
     .map((doc) => doc.data())
     .filter(
       (exam) => exam && exam.status === 'published' && enrolledClassIds.has(exam.class_id)

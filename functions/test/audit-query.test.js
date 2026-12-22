@@ -472,16 +472,32 @@ function request(base, method, path, token, body) {
 function seededUsers() {
   return {
     users: {
-      t1: { uid: 't1', role: 'teacher', email: 'a-teacher@example.test' },
+      t1: {
+        uid: 't1',
+        role: 'teacher',
+        email: 'a-teacher@example.test',
+        created_at: Timestamp.fromMillis(2000),
+      },
       t2: {
         uid: 't2',
         role: 'teacher',
         email: 'z-teacher@example.test',
         name: 'Zed',
         permissions: { createExams: true },
+        created_at: Timestamp.fromMillis(1000),
       },
-      a1: { uid: 'a1', role: 'admin', email: 'admin@example.test' },
-      s1: { uid: 's1', role: 'student', email: 'student@example.test' },
+      a1: {
+        uid: 'a1',
+        role: 'admin',
+        email: 'admin@example.test',
+        created_at: Timestamp.fromMillis(3000),
+      },
+      s1: {
+        uid: 's1',
+        role: 'student',
+        email: 'student@example.test',
+        created_at: Timestamp.fromMillis(4000),
+      },
     },
     audit_logs: {},
   };
@@ -494,27 +510,35 @@ test('GET /admin/teachers projects only teachers with uid, email, name and permi
       const res = await request(base, 'GET', '/admin/teachers', 'admin-token');
       assert.equal(res.status, 200);
       const body = await res.json();
-      assert.deepEqual(body, [
-        {
-          uid: 't1',
-          email: 'a-teacher@example.test',
-          name: null,
-          permissions: {},
-        },
-        {
-          uid: 't2',
-          email: 'z-teacher@example.test',
-          name: 'Zed',
-          permissions: { createExams: true },
-        },
-      ]);
-      for (const teacher of body) {
+      assert.deepEqual(body, {
+        items: [
+          {
+            uid: 't1',
+            email: 'a-teacher@example.test',
+            name: null,
+            permissions: {},
+          },
+          {
+            uid: 't2',
+            email: 'z-teacher@example.test',
+            name: 'Zed',
+            permissions: { createExams: true },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      });
+      for (const teacher of body.items) {
         assert.deepEqual(Object.keys(teacher).sort(), ['email', 'name', 'permissions', 'uid']);
         assert.notEqual(teacher.uid, 'a1');
         assert.notEqual(teacher.uid, 's1');
       }
       assert.deepEqual(fake.queries[0].filters, [
         { field: 'role', op: '==', value: 'teacher' },
+      ]);
+      assert.deepEqual(fake.queries[0].orderings, [
+        { field: 'created_at', direction: 'desc' },
+        { field: '__name__', direction: 'desc' },
       ]);
     })
   );

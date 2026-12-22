@@ -82,8 +82,26 @@ function makeFake({ exams = [], classes = [], submissions = {} } = {}) {
     };
   }
 
+  function matchesField(data, field, op, value) {
+    if (op !== '==' && op !== 'array-contains' && op !== 'in') {
+      throw new Error(`unsupported query operator ${op}`);
+    }
+    if (op === 'array-contains') {
+      return Array.isArray(data[field]) && data[field].includes(value);
+    }
+    if (op === 'in') {
+      return Array.isArray(value) && value.includes(data[field]);
+    }
+    return data[field] === value;
+  }
+
   function query(collection, predicate) {
     const ordered = {
+      where(field, op, value) {
+        return query(collection, (data) =>
+          predicate(data) && matchesField(data, field, op, value)
+        );
+      },
       orderBy() {
         return ordered;
       },
@@ -103,14 +121,7 @@ function makeFake({ exams = [], classes = [], submissions = {} } = {}) {
       return {
         doc: (id) => docRef(name, id),
         where(field, op, value) {
-          if (op !== '==' && op !== 'array-contains') {
-            throw new Error(`unsupported query operator ${op}`);
-          }
-          return query(name, (data) =>
-            op === 'array-contains'
-              ? Array.isArray(data[field]) && data[field].includes(value)
-              : data[field] === value
-          );
+          return query(name, (data) => matchesField(data, field, op, value));
         },
         orderBy: () => query(name, () => true),
       };

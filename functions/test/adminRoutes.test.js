@@ -54,6 +54,13 @@ function fakeFirestore(initial = {}) {
         state.filters.push({ field, op, value });
         return query;
       },
+      orderBy(field, direction) {
+        calls.push({ kind: 'orderBy', name, field, direction });
+        return query;
+      },
+      startAfter() {
+        return query;
+      },
       limit(n) {
         state.limit = n;
         return query;
@@ -105,18 +112,6 @@ function fakeFirestore(initial = {}) {
       return {
         ...queryOn(name),
         doc: (id) => docRef(name, id),
-        orderBy(field, direction) {
-          calls.push({ kind: 'orderBy', name, field, direction });
-          return {
-            async get() {
-              const docs = Object.entries(store[name] || {}).map(([id, data]) => ({
-                id,
-                data: () => ({ ...data }),
-              }));
-              return { docs };
-            },
-          };
-        },
       };
     },
     async runTransaction(updateFunction) {
@@ -213,12 +208,16 @@ function request(base, method, path, token, body) {
   });
 }
 
-test('GET /admin/classes returns [] when no classes exist', async () => {
+test('GET /admin/classes returns the empty envelope when no classes exist', async () => {
   await withProvider(fakeFirestore(), async () => {
     await withServer(async (base) => {
       const res = await request(base, 'GET', '/admin/classes', 'admin-token');
       assert.equal(res.status, 200);
-      assert.deepEqual(await res.json(), []);
+      assert.deepEqual(await res.json(), {
+        items: [],
+        has_more: false,
+        next_cursor: null,
+      });
     });
   });
 });
