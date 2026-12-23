@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.2
 milestone_name: Deploy & Scale (In Progress)
-current_phase: 15
-current_phase_name: Valkey Caching Layer
-status: verifying
+status: Awaiting next milestone
 stopped_at: Completed Phase 15 (15-01..15-04); ready for milestone audit
-last_updated: "2026-12-23T02:00:35.000Z"
+last_updated: "2026-12-23T02:40:24.748Z"
 last_activity: 2026-12-23
-last_activity_desc: Phase 15 code, docs, tests and web bundle complete
-state_head: 0959f3ad315b6db98b66bf2251cf4432df01a4b2
+last_activity_desc: Milestone v1.2 completed and archived
+state_head: 45656e8cae233952c6d4dc2fa60e2d5ba197b632
 progress:
   total_phases: 4
   completed_phases: 4
   total_plans: 18
   completed_plans: 18
   percent: 100
+current_phase: 15
+current_phase_name: Valkey Caching Layer
 ---
 
 # Project State
@@ -29,12 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 
 ## Current Position
 
-Phase: 15 (Valkey Caching Layer) — COMPLETE
-Plan: 4 of 4 complete (15-01..15-04 summaries written)
-Status: Backend 419 pass / Flutter 431 pass; docs/CACHING.md + env docs written; public/ rebuilt against https://educonnect.go.altare.global
-Last activity: 2026-12-23 — Phase 15 code, docs, tests and web bundle complete
-
-Progress: [██████████] 100%
+Phase: Milestone v1.2 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-23 — Milestone v1.2 completed and archived
 
 ## Performance Metrics
 
@@ -116,4 +114,5 @@ Resume file: None
 
 ## Operator Next Steps
 
-- Run `/gsd-audit-milestone` then `/gsd-complete-milestone`; live Altare/Valkey/device UAT remains deferred and must not be claimed as verified.
+
+- Start the next milestone with /gsd-new-milestone

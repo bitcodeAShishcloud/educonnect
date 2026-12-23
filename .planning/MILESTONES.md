@@ -1,5 +1,43 @@
 # Milestones
 
+## v1.2 Deploy & Scale (Shipped: 2026-12-23)
+
+**Phases completed:** 4 phases, 18 plans, 47 tasks
+
+**Closeout type:** override_closeout — all four phases have passing in-repo `VERIFICATION.md` reports and the observed local suites pass (Functions 419/419, Flutter 432/432, analyzer clean, rules source 18/18 + 88/88 emulator-harness checks, web build exit 0), but 9/16 requirements (DEPLOY-01..04, GOOGLE-01..05) remain unchecked/Pending until live Altare deployment, authorized-domain, live Google popup/device and account-conflict verification. The 19 Functions integration emulator files were not re-run at v1.2 HEAD, and `.planning/WINDOWS.md` retains 24 open operator/environment items.
+
+**Known verification overrides:** 0 newly acknowledged, 2 carried forward from a prior close (see STATE.md Deferred Items). No live Altare, Valkey/TLS/`allkeys-lru`/production hit-ratio, Google popup/native device or real-device hot-path verification was performed in this closeout.
+
+### Known Gaps
+
+- **DEPLOY-01..04 (Phase 12) — live Altare deployment:** the Always Free app at repo root `.` (Node 24, `npm start`, `FIREBASE_SERVICE_ACCOUNT_JSON`), `/health` `{ok:true}`, `/api/*` JSON 404, deep-link refresh, cache headers, deployed-origin sign-in/data load, Firebase Auth authorized domain, origin-only Vercel rollback and app-slot answer are not yet verified. The committed `public/` bundle is built against the documented example origin `https://educonnect.go.altare.global`; rebuild with `scripts/build-web.sh` if the real Altare origin differs.
+- **GOOGLE-01..05 (Phase 13) — live Google sign-in:** real web popup/redirect from the authorized Altare origin, native Android/iOS/macOS `google_sign_in`, first-time bootstrap/typed 409 conflict in both orders, the Link Google resolution flow, linked-provider status, pending-access role assignment and Linux/Windows honest copy remain operator device/provider UAT. The real Firebase project's one-account-per-email behavior is not verified here.
+- **CACHE-03 live measurement / Phase 15 operator checks:** live Altare-injected `REDIS_URL` (Valkey 8 Always Free 64 MB, `rediss://` TLS, same region), TLS/CA verification, console `allkeys-lru` confirmation, production per-process hit-ratio sampling over a stated window (counters reset on cold start/deploy/scale; the `docs/CACHING.md` sample is not live), live revoke/demotion adversarial recheck and real-device teacher roster check remain deferred.
+- **Residual verification:** real-device exam autosave timing/flush and admin paginated Load more UAT (Phase 14); all 19 Functions integration emulator files were not re-run at v1.2 HEAD (last observed green baseline Phase 11 on 2026-12-14: 19 files / 88 tests; Phase 14 edited `admin.integration.test.js` and `class-overrides.integration.test.js`).
+- **Carried debt:** `.planning/WINDOWS.md` lists 24 open / 12 fixed / 36 total operator-UAT/environment items (last updated 2026-12-13); not cleared in v1.2.
+
+**Key accomplishments:**
+- Single-origin Express host with per-API-group auth, cache-headed SPA serving and loud service-account startup validation
+- Repo-root deploy manifest pinned to the four exact runtime dependencies with generated lockfile, Procfile and parity test
+- Fail-loud web build script, corrected Altare/Vercel runbook and deploy build guide locked by doc-contract tests
+- Flutter web release bundle built against the Altare origin and committed to `public/`; live Altare deploy and operator UAT remain deferred
+- Server-side first-sign-in provisioning, the linked-provider projection and the additive typed error envelope
+- Role assignment by UID with profile recovery, and typed duplicate-email conflicts on admin create
+- Platform-branched Google sign-in (Web popup/redirect, native SDK, honest desktop note) with in-memory conflict linking
+- Terminal pending-access screen with server retry, and the one-shot conflict-link confirmation
+- Account surface with provider status and Link Google, reached from every dashboard AppBar
+- Admin assign-by-UID surface with typed feedback and the create-account conflict copy
+- Rebuilt committed web bundle against the Altare origin and corrected Google provider setup docs
+- Bound the student exam list by enrolled class ids instead of scanning every published exam
+- Debounced and coalesced exam draft autosave with flush before submit
+- Cursor-paginated admin lists on the API and every Flutter consumer
+- Valkey cache foundation: pinned client, lazy fail-open config, closed allow-list and cache-aside service
+- Cache rollout on four allow-listed reads, admin stats route, delete-on-write invalidation and adversarial proofs
+- Teacher roster now reads the cached `GET teacher/classes` API path instead of Firestore directly
+- Cache runbook + env docs, doc-contract tests, rebuilt web bundle and full verification
+
+---
+
 ## v1.1 Admin Control Center (Shipped: 2026-12-14)
 
 **Phases completed:** 6 phases, 22 plans, 64 tasks

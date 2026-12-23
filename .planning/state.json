@@ -1,7 +1,7 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.2 \u2014 Deploy & Scale (In Progress)",
+  "milestone": "v1.2 — Deploy & Scale (In Progress)",
   "phases": [
     {
       "number": "12",
@@ -25,9 +25,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-audit-milestone",
-    "label": "Audit and close out v1.2 (Deploy & Scale)",
-    "reason": "All 4 phases complete in code; live Altare/Valkey/device UAT deferred"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-23T02:00:35.000Z"
+  "updated_at": "2026-12-23T02:40:24.771Z"
 }
