@@ -11,6 +11,7 @@
 
 const path = require('path');
 const { serviceAccountConfigured, serviceAccountProjectId } = require('./src/config/firebase');
+const { closeCache } = require('./src/config/cache');
 const { createApp } = require('./app.js');
 
 // The plain-Node entry refuses to boot without a credential source: either a
@@ -30,9 +31,46 @@ const staticDir = process.env.STATIC_DIR || path.join(__dirname, '..', 'public')
 const app = createApp({ stripApiPrefix: true, staticDir });
 
 const port = Number(process.env.PORT) || 8080;
-app.listen(port, '0.0.0.0', () => {
+const server = app.listen(port, '0.0.0.0', () => {
   const projectSuffix = serviceAccountProjectId ? `, project: ${serviceAccountProjectId}` : '';
   console.log(
     `educonnect-api listening on 0.0.0.0:${port} (static: ${staticDir}${projectSuffix})`
   );
+});
+
+const SHUTDOWN_BOUND_MS = 5000;
+
+function bounded(promise, ms) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([Promise.resolve(promise).catch(() => {}), timeout]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  // Best-effort bounded shutdown: stop accepting connections, then close the
+  // lazy Redis/Valkey client if one was created. Never hang the process on a
+  // wedged socket; the TTLs are the cache backstop either way.
+  await bounded(
+    new Promise((resolve) => {
+      server.close(() => resolve());
+    }),
+    SHUTDOWN_BOUND_MS
+  );
+  await bounded(closeCache(), SHUTDOWN_BOUND_MS);
+  process.exit(0);
+}
+
+process.once('SIGTERM', () => {
+  shutdown();
+});
+process.once('SIGINT', () => {
+  shutdown();
 });

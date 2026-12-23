@@ -11,15 +11,34 @@
 const express = require('express');
 const { requirePermission, resolveActionContext } = require('../middleware');
 const { createMeeting, setStatus, listTeacherMeetings } = require('../services/meetingService');
+const { listTeacherClasses } = require('../services/classReadService');
 const {
   createExam,
   publishExam,
   listSubmissions,
   listTeacherExams,
 } = require('../services/examService');
+const { getOrLoad } = require('../services/cacheService');
 
 function createTeacherRouter() {
   const router = express.Router();
+
+  // GET /api/teacher/classes — bare-array roster projection for the teacher's
+  // own classes, or every class for an admin scope. Mount guards already
+  // enforce teacher/admin; the loader filters from the verified actor only.
+  router.get('/classes', async (req, res, next) => {
+    try {
+      const classes = await getOrLoad({
+        namespace: 'teacher-classes',
+        scope: req.user.role === 'admin' ? 'admin' : req.user.uid,
+        route: 'teacher.classes',
+        loader: () => listTeacherClasses(req.user),
+      });
+      res.status(200).json(classes);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // GET /api/teacher/meetings — room-name-free metadata for the teacher's
   // meetings. Raw /meetings reads are denied by firestore.rules (CR-02/WR-03).

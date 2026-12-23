@@ -63,6 +63,11 @@ flutter run -d chrome --dart-define=VAPID_PUBLIC_KEY=<your-public-key>
 The **VAPID private key must never be committed**. `.env.example` carries only empty placeholder
 keys; `.env` is gitignored.
 
+Phase 15 Valkey cache placeholders (`REDIS_URL`, optional `REDIS_TLS_CA`) are also documented in
+`.env.example`; see [docs/CACHING.md](CACHING.md) for the setup, allow-list/TTLs, fail-open
+behavior, admin stats route, measurement window, and operator UAT checklist. No real cache URL,
+password, or CA is committed.
+
 ## 5. Service account and Application Default Credentials
 
 Firebase Console → **Project settings** → **Service accounts** → **Generate new private key**.

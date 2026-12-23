@@ -38,6 +38,7 @@ const { db } = require('./firestoreService');
 const { isPermissionKey } = require('../constants/permissions');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 const { buildEntry, recordWithin } = require('./auditService');
+const { invalidateUserCaches, invalidateClassStudents } = require('./cacheService');
 
 // Documents transitioned per collection per transaction pass.
 const CASCADE_LIMIT = 50;
@@ -215,6 +216,28 @@ function applyCascade(transaction, firestore, actor, targetUid, { meetingDocs, e
   return { cancelled, counts };
 }
 
+// Class ids whose student-facing lists a cascade pass changed: cancelled
+// meetings (actual transitions) and published exams (unpublished or closed).
+function cascadeClassIds(read, applied) {
+  const ids = new Set();
+  for (const item of applied?.cancelled ?? []) {
+    if (typeof item?.classId === 'string' && item.classId.length > 0) {
+      ids.add(item.classId);
+    }
+  }
+  for (const entry of read?.examEntries ?? []) {
+    const classId = entry?.data?.class_id;
+    if (
+      entry?.data?.status === 'published' &&
+      typeof classId === 'string' &&
+      classId.length > 0
+    ) {
+      ids.add(classId);
+    }
+  }
+  return ids;
+}
+
 // Post-commit only: one secret-free push per cancelled meeting. No room
 // name or join URL ever reaches this payload (A-08-08).
 //
@@ -254,6 +277,8 @@ async function setPermissions(actor, targetUid, patch) {
   let cancelledMeetings = [];
   let truncated = false;
   let cascadeRevoked = [];
+  let firstPassClassIds = [];
+  const affectedClassIds = new Set();
   // WR-03: accurate per-collection transition totals across every pass, for
   // the escalation log if the cascade ever stops with leftovers behind.
   let firstPassCounts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
@@ -312,64 +337,82 @@ async function setPermissions(actor, targetUid, patch) {
     firstPassCounts = applied.counts;
     truncated = read.truncated;
     cascadeRevoked = revoked;
+    firstPassClassIds = [...cascadeClassIds(read, applied)];
     return after;
   });
 
-  await pushCancelledMeetings(cancelledMeetings);
+  for (const classId of firstPassClassIds) affectedClassIds.add(classId);
 
-  // Idempotent continuation until drained (WR-03): while the previous pass
-  // was truncated, run a fresh transaction per pass (all reads before any
-  // write, same guards) and push for that pass only after it commits. The
-  // loop normally exits on truncated=false with nothing left behind; the
-  // MAX_CASCADE_PASSES safety bound and the zero-progress guard below exist
-  // only to terminate a pathological loop, and both escalate with the exact
-  // transitioned counts instead of silently looking complete.
-  const totals = { ...firstPassCounts };
-  let passes = 0;
-  while (truncated) {
-    if (passes >= MAX_CASCADE_PASSES) {
-      console.error('[permission-cascade] revoke cascade INCOMPLETE: safety bound reached', {
-        targetUid,
-        passes,
-        truncated,
-        meetings_cancelled: totals.meetings_cancelled,
-        exams_unpublished: totals.exams_unpublished,
-        exams_closed: totals.exams_closed,
+  try {
+    await pushCancelledMeetings(cancelledMeetings);
+
+    // Idempotent continuation until drained (WR-03): while the previous pass
+    // was truncated, run a fresh transaction per pass (all reads before any
+    // write, same guards) and push for that pass only after it commits. The
+    // loop normally exits on truncated=false with nothing left behind; the
+    // MAX_CASCADE_PASSES safety bound and the zero-progress guard below exist
+    // only to terminate a pathological loop, and both escalate with the exact
+    // transitioned counts instead of silently looking complete.
+    const totals = { ...firstPassCounts };
+    let passes = 0;
+    while (truncated) {
+      if (passes >= MAX_CASCADE_PASSES) {
+        console.error('[permission-cascade] revoke cascade INCOMPLETE: safety bound reached', {
+          targetUid,
+          passes,
+          truncated,
+          meetings_cancelled: totals.meetings_cancelled,
+          exams_unpublished: totals.exams_unpublished,
+          exams_closed: totals.exams_closed,
+        });
+        break;
+      }
+      passes += 1;
+      let passCancelled = [];
+      let passTruncated = false;
+      let passCounts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
+      let passClassIds = [];
+      await firestore.runTransaction(async (transaction) => {
+        const read = await readCascade(transaction, firestore, targetUid, cascadeRevoked);
+        const applied = applyCascade(transaction, firestore, actor, targetUid, read);
+        passCancelled = applied.cancelled;
+        passCounts = applied.counts;
+        passTruncated = read.truncated;
+        passClassIds = [...cascadeClassIds(read, applied)];
       });
-      break;
+      for (const classId of passClassIds) affectedClassIds.add(classId);
+      await pushCancelledMeetings(passCancelled);
+      totals.meetings_cancelled += passCounts.meetings_cancelled;
+      totals.exams_unpublished += passCounts.exams_unpublished;
+      totals.exams_closed += passCounts.exams_closed;
+      truncated = passTruncated;
+      const madeProgress =
+        passCounts.meetings_cancelled + passCounts.exams_unpublished + passCounts.exams_closed > 0;
+      if (truncated && !madeProgress) {
+        console.error('[permission-cascade] revoke cascade INCOMPLETE: pass made no progress', {
+          targetUid,
+          passes,
+          truncated,
+          meetings_cancelled: totals.meetings_cancelled,
+          exams_unpublished: totals.exams_unpublished,
+          exams_closed: totals.exams_closed,
+        });
+        break;
+      }
     }
-    passes += 1;
-    let passCancelled = [];
-    let passTruncated = false;
-    let passCounts = { meetings_cancelled: 0, exams_unpublished: 0, exams_closed: 0 };
-    await firestore.runTransaction(async (transaction) => {
-      const read = await readCascade(transaction, firestore, targetUid, cascadeRevoked);
-      const applied = applyCascade(transaction, firestore, actor, targetUid, read);
-      passCancelled = applied.cancelled;
-      passCounts = applied.counts;
-      passTruncated = read.truncated;
-    });
-    await pushCancelledMeetings(passCancelled);
-    totals.meetings_cancelled += passCounts.meetings_cancelled;
-    totals.exams_unpublished += passCounts.exams_unpublished;
-    totals.exams_closed += passCounts.exams_closed;
-    truncated = passTruncated;
-    const madeProgress =
-      passCounts.meetings_cancelled + passCounts.exams_unpublished + passCounts.exams_closed > 0;
-    if (truncated && !madeProgress) {
-      console.error('[permission-cascade] revoke cascade INCOMPLETE: pass made no progress', {
-        targetUid,
-        passes,
-        truncated,
-        meetings_cancelled: totals.meetings_cancelled,
-        exams_unpublished: totals.exams_unpublished,
-        exams_closed: totals.exams_closed,
+
+    return result;
+  } finally {
+    // Post-commit best-effort invalidation: the target's user-scoped caches and
+    // the student exam/meeting lists for every class the cascade touched.
+    // Disabled cache makes both helpers immediate no-ops (no Firestore reads).
+    await invalidateUserCaches(targetUid);
+    for (const classId of affectedClassIds) {
+      await invalidateClassStudents(classId, ['student-exams', 'student-meetings'], {
+        firestore,
       });
-      break;
     }
   }
-
-  return result;
 }
 
 module.exports = {

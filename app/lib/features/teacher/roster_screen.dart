@@ -1,9 +1,10 @@
-// Teacher roster (TEACH-01, A-06, T-04-11). Classes are client-readable under
-// the shipped rules, so the screen reads them and filters by the signed-in uid
-// from the auth stream. The filter is UX only: a forged section or form value
-// cannot reveal another teacher's data because every write route re-checks
-// ownership in the service from the verified token (D-06).
+// Teacher roster (TEACH-01, A-06, T-04-11, CACHE-01/03). The class list comes
+// from the authenticated `GET teacher/classes` route so it flows through the
+// Phase 15 cache path; the render boundary keeps its defensive ownership
+// filter as a second line of defence behind the server-side token scope.
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:educonnect/core/api/api_client.dart';
+import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/core/auth/auth_providers.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
@@ -28,8 +29,8 @@ final Provider<String?> teacherUidProvider = Provider<String?>((ref) {
   return ref.watch(authStateProvider).value?.uid;
 });
 
-/// A client-readable class projection. Only the fields the roster renders are
-/// consumed; no authority field is read from the document.
+/// A class projection returned by the server. Only the fields the roster
+/// renders are consumed; no authority field is read from the response.
 /// Defensive parse of the additive archive marker: absent or null means the
 /// class is active; any other value marks it archived (documents read through
 /// the Firestore SDK carry a Timestamp, tests and JSON a string or number).
@@ -86,22 +87,48 @@ class TeacherClass {
   }
 }
 
-/// Reads classes for the current teacher. A missing uid yields an empty list,
-/// never a Firestore call, so an unauthenticated shell stays fail-closed and
-/// widget tests need no credentials.
+/// Reads classes for the current teacher through the one authenticated API
+/// client (`GET teacher/classes`), which is scoped by the verified token and
+/// served from the Phase 15 cache. A missing uid yields an empty list without
+/// a request, and `retry` is disabled so the explicit Retry button is the only
+/// retry path (bounded single request, no hidden loop).
 final FutureProvider<List<TeacherClass>> teacherClassesProvider =
     FutureProvider<List<TeacherClass>>((ref) async {
   final uid = ref.watch(teacherUidProvider);
   if (uid == null || uid.isEmpty) return const <TeacherClass>[];
 
-  final snapshot = await FirebaseFirestore.instance
-      .collection('classes')
-      .where('teacher_id', isEqualTo: uid)
-      .get();
-  return snapshot.docs
-      .map((doc) => TeacherClass.fromJson(doc.data()))
-      .toList();
-});
+  final Object? body;
+  try {
+    body = await ref.watch(apiClientProvider).getJson('teacher/classes');
+  } on FormatException {
+    throw const ApiException(
+      statusCode: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Malformed teacher classes response',
+    );
+  }
+  if (body is! List) {
+    throw const ApiException(
+      statusCode: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Malformed teacher classes response',
+    );
+  }
+  try {
+    return body.map((entry) {
+      if (entry is! Map) {
+        throw const FormatException('Malformed teacher class entry');
+      }
+      return TeacherClass.fromJson(Map<String, dynamic>.from(entry));
+    }).toList();
+  } on Object {
+    throw const ApiException(
+      statusCode: 502,
+      code: 'INVALID_RESPONSE',
+      message: 'Malformed teacher classes response',
+    );
+  }
+}, retry: (_, __) => null);
 
 class RosterScreen extends ConsumerWidget {
   const RosterScreen({super.key});

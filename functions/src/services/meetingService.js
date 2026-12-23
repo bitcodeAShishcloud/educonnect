@@ -18,6 +18,11 @@ const { generateJitsiRoomName } = require('../utils/roomName');
 const { toMillis } = require('../utils/time');
 const { buildEntry, recordWithin } = require('./auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
+const {
+  invalidateDashboard,
+  invalidateForUsers,
+  invalidateClassStudents,
+} = require('./cacheService');
 
 const JITSI_BASE_URL = 'https://meet.jit.si';
 // Locked status values (meetings schema in PROJECT.md). Nothing else is accepted
@@ -134,10 +139,12 @@ async function createMeeting(ctx, input, notifierOverride) {
   };
 
   const firestore = firestoreProvider();
+  let classStudentIds = [];
   // The class read, the ownership check, the meeting write and (for an admin)
   // the audit entry share one transaction: a retry cannot duplicate the audit
   // row and a mismatch aborts before any write (T-07-02, T-07-03).
   await firestore.runTransaction(async (transaction) => {
+    classStudentIds = [];
     const classRef = firestore.collection('classes').doc(classId);
     const classSnap = await transaction.get(classRef);
     if (!classSnap.exists) {
@@ -164,6 +171,9 @@ async function createMeeting(ctx, input, notifierOverride) {
       throw new ApiError('FORBIDDEN', 403, 'only the class teacher may create a meeting');
     }
 
+    classStudentIds = Array.isArray(classDoc.student_ids)
+      ? [...classDoc.student_ids]
+      : [];
     transaction.set(firestore.collection('meetings').doc(meetingId), meeting);
 
     if (ctx.actorRole === 'admin') {
@@ -183,6 +193,11 @@ async function createMeeting(ctx, input, notifierOverride) {
       );
     }
   });
+
+  // Post-commit invalidation: meetings count in the admin dashboard and the
+  // new meeting appears in enrolled students' metadata lists.
+  await invalidateDashboard();
+  await invalidateForUsers(classStudentIds, ['student-meetings']);
 
   // The notifier is external: it runs ONLY after the commit, never inside the
   // retried callback, so a Firestore retry cannot double-send (T-02-12).
@@ -403,6 +418,9 @@ async function setStatus(meetingId, status, notifierOverride, ctx) {
   });
 
   if (claim.claimed) {
+    await invalidateClassStudents(claim.classId, ['student-meetings'], {
+      firestore,
+    });
     const notify = notifierOverride || resolveNotifier();
     await notifyAfterCommit('meeting-status', claim.classId, meetingId, () =>
       notify(claim.classId, {
@@ -513,6 +531,9 @@ async function cancelMeeting(meetingId, ctx, notifierOverride) {
   });
 
   if (claim.claimed) {
+    await invalidateClassStudents(claim.classId, ['student-meetings'], {
+      firestore,
+    });
     // Post-commit only, and only for the winner. The payload is deliberately
     // {kind, classId, meetingId}: the room secret is withdrawn, not resent.
     const notify = notifierOverride || resolveNotifier();

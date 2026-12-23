@@ -17,6 +17,11 @@ const { ApiError } = require('../middleware');
 const { toMillis, nowMillis, isWithinWindow } = require('../utils/time');
 const { buildEntry, recordWithin } = require('./auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
+const {
+  invalidateDashboard,
+  invalidateForUsers,
+  invalidateClassStudents,
+} = require('./cacheService');
 
 // Injectable seams. Production resolves lazily; tests replace both without
 // touching Firestore, FCM, or credentials.
@@ -679,6 +684,9 @@ async function createExam(ctx, input) {
     }
   });
 
+  // Post-commit invalidation: exams count in the admin dashboard.
+  await invalidateDashboard();
+
   return exam;
 }
 
@@ -701,8 +709,10 @@ async function publishExam(examId, notifierOverride, ctx) {
   }
   const db = firestoreProvider();
   const ref = db.collection('exams').doc(examId);
+  let classStudentIds = null;
 
   const claim = await db.runTransaction(async (tx) => {
+    classStudentIds = null;
     const snap = await tx.get(ref);
     if (!snap.exists) {
       throw new ApiError('NOT_FOUND', 404, 'exam not found');
@@ -732,6 +742,9 @@ async function publishExam(examId, notifierOverride, ctx) {
     if (classDoc.archived_at !== undefined && classDoc.archived_at !== null) {
       throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
     }
+    classStudentIds = Array.isArray(classDoc.student_ids)
+      ? [...classDoc.student_ids]
+      : [];
     tx.update(ref, { status: 'published' });
 
     if (ctx.actorRole === 'admin') {
@@ -757,6 +770,13 @@ async function publishExam(examId, notifierOverride, ctx) {
   // the externally visible side effect and must run exactly once, after commit.
   if (!claim.claimed) {
     return { exam_id: examId, status: 'published' };
+  }
+
+  // Post-commit: published exams appear in enrolled students' exam lists.
+  if (Array.isArray(classStudentIds)) {
+    await invalidateForUsers(classStudentIds, ['student-exams']);
+  } else {
+    await invalidateClassStudents(claim.classId, ['student-exams'], { firestore: db });
   }
 
   const notify = notifierOverride || resolveNotifier();
@@ -797,8 +817,10 @@ async function closeExam(examId, ctx) {
   }
   const db = firestoreProvider();
   const ref = db.collection('exams').doc(examId);
+  let closedClassId = null;
 
   await db.runTransaction(async (tx) => {
+    closedClassId = null;
     const snap = await tx.get(ref);
     if (!snap.exists) {
       throw new ApiError('NOT_FOUND', 404, 'exam not found');
@@ -821,6 +843,7 @@ async function closeExam(examId, ctx) {
       throw new ApiError('INVALID_EXAM_STATE', 409, 'exam start time is unreadable');
     }
 
+    closedClassId = exam.class_id ?? null;
     tx.update(ref, { status: 'closed', closed_at: FieldValue.serverTimestamp() });
     recordWithin(
       tx,
@@ -836,6 +859,10 @@ async function closeExam(examId, ctx) {
       })
     );
   });
+
+  if (closedClassId) {
+    await invalidateClassStudents(closedClassId, ['student-exams'], { firestore: db });
+  }
 
   return { exam_id: examId, status: 'closed' };
 }
@@ -858,8 +885,10 @@ async function unpublishExam(examId, ctx) {
   }
   const db = firestoreProvider();
   const ref = db.collection('exams').doc(examId);
+  let unpublishedClassId = null;
 
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
+    unpublishedClassId = null;
     const snap = await tx.get(ref);
     if (!snap.exists) {
       throw new ApiError('NOT_FOUND', 404, 'exam not found');
@@ -890,6 +919,7 @@ async function unpublishExam(examId, ctx) {
       );
     }
 
+    unpublishedClassId = exam.class_id ?? null;
     tx.update(ref, { status: 'draft' });
     recordWithin(
       tx,
@@ -906,6 +936,13 @@ async function unpublishExam(examId, ctx) {
     );
     return { exam_id: examId, status: 'draft' };
   });
+
+  if (unpublishedClassId) {
+    await invalidateClassStudents(unpublishedClassId, ['student-exams'], {
+      firestore: db,
+    });
+  }
+  return result;
 }
 
 // Results are ordered by submitted_at descending (A-PLAT-03-ORDER) and scoped

@@ -38,6 +38,7 @@ test('dependencies are exact registry-verified pins (no caret, no latest_version
     express: '5.3.0',
     'firebase-admin': '14.5.1',
     'firebase-functions': '7.4.0',
+    redis: '6.4.0',
   });
   const raw = fs.readFileSync(pkgPath, 'utf8');
   assert.ok(!raw.includes('latest_version'), 'must not use latest_version');

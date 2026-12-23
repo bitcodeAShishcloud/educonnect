@@ -59,6 +59,8 @@ FLUTTER_BIN=/home/oncehuman/flutter-350/bin/flutter API_BASE_URL=https://<app>.g
 
 `API_BASE_URL` is a compile-time `--dart-define` read by `app/lib/core/api/api_providers.dart`; it must be the Altare origin only (scheme + host, no `/api` suffix and never localhost). `ApiClient.buildUri` appends `/api/` itself, and a runtime environment variable does nothing — the URL is baked into the bundle at build time. The script refuses a bad or loopback `API_BASE_URL` before Flutter runs, replaces `public/` wholesale (no stale files survive), and stamps `public/build-info.json` with `api_base_url`, `commit`, `built_at`, `app_version` and `bundle`. Commit the refreshed `public/` so the deploy uploads it. This deploy build was **not** run in this environment; verification status lives only in [`docs/TEST-RESULTS.md`](TEST-RESULTS.md).
 
+The teacher roster reads its class list through the cached `GET /api/teacher/classes` route, so rebuild and commit `public/` after roster/client changes just like any other client change. The backend cache configuration (`REDIS_URL`, optional `REDIS_TLS_CA`), TTLs, stats, and live UAT checklist are in [`docs/CACHING.md`](CACHING.md).
+
 A clean clone can verify the root deploy manifest before deploying:
 
 ```bash

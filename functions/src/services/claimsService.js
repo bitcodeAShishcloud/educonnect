@@ -6,6 +6,7 @@
 
 const { getAuth } = require('../config/firebase');
 const { ApiError, ALLOWED_ROLES } = require('../middleware');
+const { invalidateUserCaches } = require('./cacheService');
 
 // Injectable only for unit tests; production always resolves through the
 // config accessor, lazily, so importing this module does no network work.
@@ -36,6 +37,10 @@ async function setRole(uid, role) {
   const current = user.customClaims ?? {};
   // MERGE — a second write must not silently drop unrelated claims.
   await auth.setCustomUserClaims(uid, { ...current, role });
+
+  // Post-commit, best-effort: role changes can alter what list scopes apply
+  // to this uid; disabled cache makes this a synchronous no-op.
+  await invalidateUserCaches(uid);
 
   return { uid, role, tokenRefreshRequired: true };
 }

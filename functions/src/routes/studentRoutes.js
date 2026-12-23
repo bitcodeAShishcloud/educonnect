@@ -11,16 +11,24 @@
 const express = require('express');
 const { getExamForStudent, listStudentExams } = require('../services/examService');
 const { listStudentMeetings } = require('../services/meetingService');
+const { getOrLoad } = require('../services/cacheService');
 
 function createStudentRouter() {
   const router = express.Router();
 
   // GET /api/student/meetings — room-name-free metadata for meetings in classes
   // the verified uid is enrolled in. The room secret is only released by the
-  // authorized /api/meetings/:id/join route (CR-02/WR-03).
+  // authorized /api/meetings/:id/join route (CR-02/WR-03). Cache-aside is
+  // scoped to the verified uid and only after the mount role guard.
   router.get('/meetings', async (req, res, next) => {
     try {
-      res.status(200).json(await listStudentMeetings(req.user.uid));
+      const meetings = await getOrLoad({
+        namespace: 'student-meetings',
+        scope: req.user.uid,
+        route: 'student.meetings',
+        loader: () => listStudentMeetings(req.user.uid),
+      });
+      res.status(200).json(meetings);
     } catch (err) {
       next(err);
     }
@@ -30,7 +38,12 @@ function createStudentRouter() {
   // the verified uid is enrolled in (G8). Identity comes only from req.user.
   router.get('/exams', async (req, res, next) => {
     try {
-      const exams = await listStudentExams(req.user.uid);
+      const exams = await getOrLoad({
+        namespace: 'student-exams',
+        scope: req.user.uid,
+        route: 'student.exams',
+        loader: () => listStudentExams(req.user.uid),
+      });
       res.status(200).json(exams);
     } catch (err) {
       next(err);

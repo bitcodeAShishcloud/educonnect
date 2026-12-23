@@ -10,6 +10,13 @@
 const { getAuth, getFirestore } = require('../config/firebase');
 const { FieldValue } = require('firebase-admin/firestore');
 const { ApiError } = require('../middleware');
+const {
+  invalidateForUsers,
+  invalidateTeacherClasses,
+  invalidateAllClassAdminCache,
+  invalidateUserCaches,
+  invalidateDashboard,
+} = require('./cacheService');
 
 // Injectable only for unit tests; production always resolves lazily.
 let firestoreProvider = () => getFirestore();
@@ -142,7 +149,10 @@ function buildUserDoc(uid, email, role, name) {
 }
 
 async function createUserDocument(uid, email, role, name) {
-  return createDocument('users', uid, buildUserDoc(uid, email, role, name));
+  const created = await createDocument('users', uid, buildUserDoc(uid, email, role, name));
+  await invalidateUserCaches(uid);
+  await invalidateDashboard();
+  return created;
 }
 
 function buildClassDoc(classId, batchName, teacherId, studentIds) {
@@ -157,7 +167,14 @@ function buildClassDoc(classId, batchName, teacherId, studentIds) {
 }
 
 async function createClassDocument(classId, batchName, teacherId, studentIds) {
-  return createDocument('classes', classId, buildClassDoc(classId, batchName, teacherId, studentIds));
+  const created = await createDocument(
+    'classes',
+    classId,
+    buildClassDoc(classId, batchName, teacherId, studentIds)
+  );
+  await invalidateTeacherClasses([teacherId]);
+  await invalidateAllClassAdminCache();
+  return created;
 }
 
 // --- Class assignment helpers (04-03, A-02/A-03, T-04-07) ------------------
@@ -232,7 +249,8 @@ async function patchClassInTransaction(classId, patch, auditEntry) {
   }
 
   const firestore = db();
-  return firestore.runTransaction(async (transaction) => {
+  let affected = null;
+  const result = await firestore.runTransaction(async (transaction) => {
     const ref = firestore.collection('classes').doc(classId);
     const snap = await transaction.get(ref);
     if (!snap.exists) {
@@ -287,8 +305,27 @@ async function patchClassInTransaction(classId, patch, auditEntry) {
       const { recordWithin } = require('./auditService');
       recordWithin(transaction, firestore, entry);
     }
+    affected = {
+      teacherId: current.teacher_id ?? null,
+      oldStudentIds: existing,
+      newStudentIds: mergedStudents,
+    };
     return { ...current, ...updateFields };
   });
+
+  if (affected) {
+    const allStudents = [
+      ...new Set(
+        [...affected.oldStudentIds, ...affected.newStudentIds].filter(
+          (uid) => typeof uid === 'string' && uid.length > 0
+        )
+      ),
+    ];
+    await invalidateTeacherClasses([affected.teacherId]);
+    await invalidateAllClassAdminCache();
+    await invalidateForUsers(allStudents, ['student-exams', 'student-meetings']);
+  }
+  return result;
 }
 
 module.exports = {

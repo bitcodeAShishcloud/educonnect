@@ -26,6 +26,7 @@ const {
 } = require('../services/firestoreService');
 const { buildEntry, recordWithin, record, runAuditedTransaction } = require('../services/auditService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
+const { invalidateUserCaches, invalidateDashboard } = require('../services/cacheService');
 
 function callerOf(req) {
   return req.caller ?? {
@@ -125,6 +126,8 @@ function createAuthRouter() {
         return;
       }
       await setRole(uid, 'student');
+      await invalidateUserCaches(uid);
+      await invalidateDashboard();
       res.status(200).json({
         uid,
         role: 'student',
@@ -280,6 +283,9 @@ function createAuthRouter() {
 
         // Only after the document transaction resolves.
         const result = await setRole(uid, role);
+        if (created) {
+          await invalidateDashboard();
+        }
         res.status(200).json({ ...result, created });
       } catch (err) {
         // A refused last-admin action audits best-effort: an audit failure can

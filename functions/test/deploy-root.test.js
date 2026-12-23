@@ -2,7 +2,7 @@
 
 // 12-02 Task 1: repo-root deploy manifest parity. The Altare deploy root is the
 // repository root, so its package.json / package-lock.json / Procfile must
-// install and boot the exact same four runtime pins as functions/, without
+// install and boot the exact same five runtime pins as functions/, without
 // disturbing the legacy functions-root tooling. Static assertions only.
 
 const test = require('node:test');
@@ -23,9 +23,10 @@ const EXPECTED_PINS = {
   express: '5.3.0',
   'firebase-admin': '14.5.1',
   'firebase-functions': '7.4.0',
+  redis: '6.4.0',
 };
 
-test('root package.json keeps the deploy contract and exact four pins', () => {
+test('root package.json keeps the deploy contract and exact five pins', () => {
   assert.equal(rootPkg.name, 'educonnect');
   assert.equal(rootPkg.private, true);
   assert.equal(rootPkg.engines.node, '24');

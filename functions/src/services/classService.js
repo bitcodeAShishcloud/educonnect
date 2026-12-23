@@ -23,6 +23,11 @@ const { ApiError } = require('../middleware');
 const { db } = require('./firestoreService');
 const { AUDIT_ACTIONS } = require('../constants/auditActions');
 const { buildEntry, recordWithin } = require('./auditService');
+const {
+  invalidateForUsers,
+  invalidateTeacherClasses,
+  invalidateAllClassAdminCache,
+} = require('./cacheService');
 
 // Documents transitioned per collection per transaction pass (same bound as
 // the permission revoke cascade).
@@ -237,6 +242,19 @@ async function clearCascadePending(firestore, classId, marker) {
   });
 }
 
+// Best-effort post-commit invalidation for class mutations (no-op when the
+// cache is disabled, so tests and Cloud Functions without REDIS_URL perform no
+// extra work). Never throws into the request path.
+async function invalidateAfterClassMutation({ teacherIds = [], classStudentIds = [] } = {}) {
+  try {
+    await invalidateTeacherClasses(teacherIds);
+    await invalidateAllClassAdminCache();
+    await invalidateForUsers(classStudentIds, ['student-exams', 'student-meetings']);
+  } catch (_err) {
+    // Best-effort only; TTL is the backstop.
+  }
+}
+
 // Reassign a class to a new teacher (CLAS-01, A-09-01/A-09-02/A-09-04):
 // claim transaction first (fresh class + target-user reads, archived refused,
 // same-teacher idempotent no-op), then the bounded drain, then exactly one
@@ -261,6 +279,7 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
   let oldTeacherId = null;
   let resumeFrom = null;
   let pendingAtClaim = null;
+  let classStudentIds = [];
 
   await firestore.runTransaction(async (transaction) => {
     const classRef = firestore.collection('classes').doc(classId);
@@ -269,6 +288,7 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
       throw new ApiError('NOT_FOUND', 404, 'class not found');
     }
     const klass = classSnap.data() ?? {};
+    classStudentIds = Array.isArray(klass.student_ids) ? [...klass.student_ids] : [];
     if (klass.archived_at !== undefined && klass.archived_at !== null) {
       throw new ApiError('CLASS_ARCHIVED', 409, 'class is archived');
     }
@@ -326,6 +346,12 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
       await clearCascadePending(firestore, classId, {
         kind: 'reassign',
         from_teacher_id: drainFrom,
+      });
+    }
+    if (claimed) {
+      await invalidateAfterClassMutation({
+        teacherIds: [oldTeacherId, newTeacherId],
+        classStudentIds,
       });
     }
     return {
@@ -443,6 +469,12 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
     // A transient pass failure must not strand the committed claim: record
     // the marker so a repeat call resumes, then surface the error.
     await markCascadePending(firestore, classId, marker).catch(() => {});
+    if (claimed) {
+      await invalidateAfterClassMutation({
+        teacherIds: [oldTeacherId, newTeacherId],
+        classStudentIds,
+      });
+    }
     throw err;
   }
 
@@ -452,6 +484,13 @@ async function reassignClass(actor, classId, newTeacherId, notifierOverride) {
     }
   } else {
     await markCascadePending(firestore, classId, marker);
+  }
+
+  if (claimed) {
+    await invalidateAfterClassMutation({
+      teacherIds: [oldTeacherId, newTeacherId],
+      classStudentIds,
+    });
   }
 
   // After the drain, exactly once each: notifyClass reaches students only, so
@@ -496,6 +535,7 @@ async function archiveClass(actor, classId, notifierOverride) {
   let teacherId = null;
   let resume = false;
   let pendingAtClaim = null;
+  let classStudentIds = [];
 
   await firestore.runTransaction(async (transaction) => {
     const classRef = firestore.collection('classes').doc(classId);
@@ -507,6 +547,7 @@ async function archiveClass(actor, classId, notifierOverride) {
     claimed = false;
     resume = false;
     teacherId = klass.teacher_id ?? null;
+    classStudentIds = Array.isArray(klass.student_ids) ? [...klass.student_ids] : [];
     pendingAtClaim = pendingMarker(klass);
     // Repeat archive (sequential or concurrent): idempotent 200 no-op. The
     // transaction read is the single decision point, so exactly one caller
@@ -646,6 +687,9 @@ async function archiveClass(actor, classId, notifierOverride) {
     // A transient pass failure must not strand the committed archive: record
     // the marker so a repeat archive resumes, then surface the error.
     await markCascadePending(firestore, classId, marker).catch(() => {});
+    if (claimed) {
+      await invalidateAfterClassMutation({ teacherIds: [teacherId], classStudentIds });
+    }
     throw err;
   }
 
@@ -655,6 +699,10 @@ async function archiveClass(actor, classId, notifierOverride) {
     }
   } else {
     await markCascadePending(firestore, classId, marker);
+  }
+
+  if (claimed) {
+    await invalidateAfterClassMutation({ teacherIds: [teacherId], classStudentIds });
   }
 
   return {

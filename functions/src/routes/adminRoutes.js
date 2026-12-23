@@ -57,6 +57,14 @@ const {
   listClassesPage,
   listTeachersPage,
 } = require('../services/adminListService');
+const {
+  getOrLoad,
+  getCacheStats,
+  invalidateUserCaches,
+  invalidateDashboard,
+  invalidateTeacherClasses,
+  invalidateAllClassAdminCache,
+} = require('../services/cacheService');
 
 // Only these fields may be changed on an existing class. `class_id` and
 // `created_at` are immutable. Teacher changes go exclusively through
@@ -162,6 +170,9 @@ function createAdminRouter() {
         };
       });
 
+      await invalidateUserCaches(uid);
+      await invalidateDashboard();
+
       res.status(200).json({ ...claim, email });
     } catch (err) {
       // The precheck is not atomic with createUser: a concurrent create can
@@ -266,6 +277,7 @@ function createAdminRouter() {
           }),
         };
       });
+      await invalidateUserCaches(req.params.uid);
       res.status(200).json(await getDocument('users', req.params.uid));
     } catch (err) {
       next(err);
@@ -317,6 +329,8 @@ function createAdminRouter() {
       // rejects (fail closed), whereas the old Auth-first order could leave a
       // live token with no profile guard (CR-01).
       await deleteAuthUser(uid);
+      await invalidateUserCaches(uid);
+      await invalidateDashboard();
       res.status(200).json({ uid, deleted: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'LAST_ADMIN') {
@@ -383,6 +397,8 @@ function createAdminRouter() {
           }),
         };
       });
+      await invalidateTeacherClasses([teacher_id]);
+      await invalidateAllClassAdminCache();
       res.status(200).json({ class_id, batch_name, teacher_id, student_ids });
     } catch (err) {
       next(err);
@@ -630,15 +646,35 @@ function createAdminRouter() {
   });
 
   // GET /api/admin/dashboard — numeric counts via bounded Firestore
-  // aggregations; no document fan-out (T-02-19).
+  // aggregations; no document fan-out (T-02-19). Cache-aside scope is the
+  // admin-wide dashboard key (validated by the mount auth + fresh role guard).
   router.get('/dashboard', async (_req, res, next) => {
     try {
-      const [users, meetings, exams] = await Promise.all([
-        countCollection('users'),
-        countCollection('meetings'),
-        countCollection('exams'),
-      ]);
-      res.status(200).json({ users, meetings, exams });
+      const counts = await getOrLoad({
+        namespace: 'dashboard',
+        scope: 'admin',
+        route: 'admin.dashboard',
+        loader: async () => {
+          const [users, meetings, exams] = await Promise.all([
+            countCollection('users'),
+            countCollection('meetings'),
+            countCollection('exams'),
+          ]);
+          return { users, meetings, exams };
+        },
+      });
+      res.status(200).json(counts);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /api/admin/cache/stats — process-local cache counters for operators.
+  // Mounted inside this router so admin role + fresh caller profile guards
+  // apply; never cached itself.
+  router.get('/cache/stats', async (_req, res, next) => {
+    try {
+      res.status(200).json(getCacheStats());
     } catch (err) {
       next(err);
     }
