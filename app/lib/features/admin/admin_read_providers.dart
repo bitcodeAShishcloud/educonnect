@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
+import 'admin_pagination.dart';
 
 /// Verbatim UI-SPEC generic load-failure copy.
 const String kAdminLoadErrorCopy =
@@ -59,25 +60,117 @@ class TeacherPermission {
   }
 }
 
-/// Every teacher with the current default-deny permission map.
+/// Accumulated teacher permissions view: every loaded cursor page.
+class TeacherPermissionsState {
+  const TeacherPermissionsState({
+    this.teachers = const <TeacherPermission>[],
+    this.hasMore = false,
+    this.nextCursor,
+    this.loadingMore = false,
+  });
+
+  final List<TeacherPermission> teachers;
+  final bool hasMore;
+  final String? nextCursor;
+  final bool loadingMore;
+
+  TeacherPermissionsState withLoadingMore(bool value) =>
+      TeacherPermissionsState(
+        teachers: teachers,
+        hasMore: hasMore,
+        nextCursor: nextCursor,
+        loadingMore: value,
+      );
+}
+
+/// Cursor-paginated teacher permissions reader. [refresh] resets to the first
+/// page; [loadMore] appends the next cursor page deduplicated by uid and keeps
+/// the loaded rows when a next-page request fails.
+class TeacherPermissionsNotifier
+    extends AsyncNotifier<TeacherPermissionsState> {
+  @override
+  Future<TeacherPermissionsState> build() async {
+    final api = ref.watch(apiClientProvider);
+    final page = await _fetch(api, null);
+    return TeacherPermissionsState(
+      teachers: page.items,
+      hasMore: page.hasMore,
+      nextCursor: page.nextCursor,
+    );
+  }
+
+  Future<AdminListPage<TeacherPermission>> _fetch(
+    ApiClient api,
+    String? cursor,
+  ) async {
+    final body = await api.getJson(
+      adminListPath('admin/teachers', cursor: cursor),
+    );
+    return parseAdminListPage<TeacherPermission>(
+      body,
+      TeacherPermission.fromJson,
+      malformedMessage: 'Malformed teacher permissions response',
+    );
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading<TeacherPermissionsState>();
+    state = await AsyncValue.guard(() async {
+      final page = await _fetch(ref.read(apiClientProvider), null);
+      return TeacherPermissionsState(
+        teachers: page.items,
+        hasMore: page.hasMore,
+        nextCursor: page.nextCursor,
+      );
+    });
+  }
+
+  Future<void> loadMore() async {
+    final current = state.value;
+    if (current == null ||
+        !current.hasMore ||
+        current.loadingMore ||
+        current.nextCursor == null) {
+      return;
+    }
+    state = AsyncData<TeacherPermissionsState>(
+      current.withLoadingMore(true),
+    );
+    try {
+      final page = await _fetch(ref.read(apiClientProvider), current.nextCursor);
+      final seen = current.teachers.map((teacher) => teacher.uid).toSet();
+      final merged = <TeacherPermission>[
+        ...current.teachers,
+        ...page.items.where((teacher) => seen.add(teacher.uid)),
+      ];
+      state = AsyncData<TeacherPermissionsState>(
+        TeacherPermissionsState(
+          teachers: merged,
+          hasMore: page.hasMore,
+          nextCursor: page.nextCursor,
+        ),
+      );
+    } on Object {
+      // Keep the loaded rows: a failed next page is not a failed view.
+      state = AsyncData<TeacherPermissionsState>(
+        current.withLoadingMore(false),
+      );
+      rethrow;
+    }
+  }
+}
+
+/// Every teacher with the current default-deny permission map, paginated.
 ///
 /// `retry` is disabled deliberately: a failed read renders the canonical copy
 /// with an explicit Retry action, never an unbounded background loop.
-final FutureProvider<List<TeacherPermission>> teacherPermissionsProvider =
-    FutureProvider<List<TeacherPermission>>((ref) async {
-  final body = await ref.watch(apiClientProvider).getJson('admin/teachers');
-  if (body is! List) {
-    throw const ApiException(
-      statusCode: 502,
-      code: 'INVALID_RESPONSE',
-      message: 'Malformed teacher permissions response',
-    );
-  }
-  return body
-      .whereType<Map>()
-      .map((map) => TeacherPermission.fromJson(Map<String, dynamic>.from(map)))
-      .toList();
-}, retry: (retryCount, error) => null);
+final AsyncNotifierProvider<TeacherPermissionsNotifier,
+        TeacherPermissionsState> teacherPermissionsProvider =
+    AsyncNotifierProvider<TeacherPermissionsNotifier,
+        TeacherPermissionsState>(
+  TeacherPermissionsNotifier.new,
+  retry: (retryCount, error) => null,
+);
 
 // --- audit log -------------------------------------------------------------
 

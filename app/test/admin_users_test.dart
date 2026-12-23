@@ -8,6 +8,8 @@ import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/core/auth/token_refresh_hook.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/admin/admin_read_providers.dart'
+    show kAdminLoadErrorCopy;
 import 'package:educonnect/features/admin/users_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
@@ -35,14 +37,16 @@ class _StubResponse {
 
 class _StubClient extends http.BaseClient {
   _StubClient({
-    this.listBody = '[]',
+    this.listBody = '{"items":[],"has_more":false,"next_cursor":null}',
     this.listStatus = 200,
     this.claimsBody = '{}',
     this.claimsStatus = 200,
     this.createBody = '{}',
     this.createStatus = 200,
     Map<String, _StubResponse>? routes,
-  }) : routes = routes ?? const <String, _StubResponse>{};
+    Map<String, _StubResponse>? cursorRoutes,
+  })  : routes = routes ?? const <String, _StubResponse>{},
+        cursorRoutes = cursorRoutes ?? <String, _StubResponse>{};
 
   final String listBody;
   final int listStatus;
@@ -54,7 +58,13 @@ class _StubClient extends http.BaseClient {
   /// Optional per-path overrides keyed by the full request path
   /// (e.g. `/api/auth/claims`, `/api/admin/users`).
   final Map<String, _StubResponse> routes;
+
+  /// Optional next-page overrides keyed by the `cursor` query parameter.
+  final Map<String, _StubResponse> cursorRoutes;
   final List<_Recorded> requests = <_Recorded>[];
+
+  /// Query parameters for each request, parallel to [requests].
+  final List<Map<String, String>> queries = <Map<String, String>>[];
 
   /// When set, the next requests wait on this completer before responding so
   /// tests can observe the in-flight disabled state.
@@ -64,11 +74,14 @@ class _StubClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final body = request is http.Request ? request.body : null;
     requests.add(_Recorded(request.method, request.url.path, body));
+    queries.add(request.url.queryParameters);
 
     final pending = hold;
     if (pending != null) await pending.future;
 
-    final override = routes[request.url.path];
+    final cursor = request.url.queryParameters['cursor'];
+    final override = routes[request.url.path] ??
+        (cursor == null ? null : cursorRoutes[cursor]);
     final isList =
         request.method == 'GET' && request.url.path.endsWith('/admin/users');
     final isClaims =
@@ -159,9 +172,38 @@ Future<_StubClient> submitAssignExpectingError(
   return stub;
 }
 
+String _usersPage(
+  List<Map<String, dynamic>> users, {
+  bool hasMore = false,
+  String? nextCursor,
+}) {
+  return jsonEncode(<String, dynamic>{
+    'items': users,
+    'has_more': hasMore,
+    'next_cursor': nextCursor,
+  });
+}
+
+Map<String, dynamic> _userRow(String uid, {String? email, String? name}) {
+  return <String, dynamic>{
+    'uid': uid,
+    'email': email ?? '$uid@example.test',
+    'name': name ?? uid,
+    'role': 'student',
+    'assigned_products': <String>[],
+  };
+}
+
 void main() {
-  final oneUser =
-      '[{"uid":"u1","email":"ada@example.test","name":"Ada Lovelace","role":"student","assigned_products":[]}]';
+  final oneUser = _usersPage(<Map<String, dynamic>>[
+    <String, dynamic>{
+      'uid': 'u1',
+      'email': 'ada@example.test',
+      'name': 'Ada Lovelace',
+      'role': 'student',
+      'assigned_products': <String>[],
+    },
+  ]);
 
   testWidgets('empty list renders the Admin-users empty copy and Create Account action',
       (tester) async {
@@ -730,5 +772,139 @@ void main() {
       tester.widget<IconButton>(find.byKey(const Key('delete-u1'))).onPressed,
       isNotNull,
     );
+  });
+
+  testWidgets(
+      'load more appends the next cursor page deduped by uid with an inline 40dp indicator',
+      (tester) async {
+    final stub = _StubClient(
+      listBody: _usersPage(
+        <Map<String, dynamic>>[_userRow('u1'), _userRow('u2')],
+        hasMore: true,
+        nextCursor: 'cur1',
+      ),
+      cursorRoutes: <String, _StubResponse>{
+        'cur1': _StubResponse(
+          200,
+          _usersPage(
+            <Map<String, dynamic>>[_userRow('u2'), _userRow('u3')],
+          ),
+        ),
+      },
+    );
+    await pumpUsers(tester, client: stub);
+
+    expect(find.byKey(const Key('user-u1')), findsOneWidget);
+    expect(find.byKey(const Key('user-u2')), findsOneWidget);
+    expect(find.byKey(const Key('admin-users-load-more')), findsOneWidget);
+    expect(stub.queries.first['limit'], '25');
+
+    final gate = Completer<void>();
+    stub.hold = gate;
+    await tester.ensureVisible(find.byKey(const Key('admin-users-load-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin-users-load-more')));
+    await tester.pump();
+
+    final loading = find.byKey(const Key('admin-users-loading-more'));
+    expect(loading, findsOneWidget);
+    expect(tester.getSize(loading), const Size(40, 40));
+    expect(find.byKey(const Key('admin-users-load-more')), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('user-u1')), findsOneWidget);
+    expect(find.byKey(const Key('user-u2')), findsOneWidget);
+    expect(find.byKey(const Key('user-u3')), findsOneWidget);
+    expect(find.byKey(const Key('user-u2')), findsOneWidget);
+    expect(find.byKey(const Key('admin-users-load-more')), findsNothing);
+    expect(stub.queries.last['limit'], '25');
+    expect(stub.queries.last['cursor'], 'cur1');
+  });
+
+  testWidgets(
+      'a next-page failure keeps loaded rows and Retry loads the same cursor',
+      (tester) async {
+    final stub = _StubClient(
+      listBody: _usersPage(
+        <Map<String, dynamic>>[_userRow('u1')],
+        hasMore: true,
+        nextCursor: 'cur1',
+      ),
+      cursorRoutes: <String, _StubResponse>{
+        'cur1': const _StubResponse(
+          500,
+          '{"error":{"code":"INTERNAL","message":"boom"}}',
+        ),
+      },
+    );
+    await pumpUsers(tester, client: stub);
+
+    await tester.ensureVisible(find.byKey(const Key('admin-users-load-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin-users-load-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('user-u1')), findsOneWidget);
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kAdminLoadErrorCopy), findsOneWidget);
+    expect(find.byKey(const Key('admin-users-load-more')), findsOneWidget);
+    final retry = find.byKey(const Key('admin-users-load-more-retry'));
+    expect(retry, findsOneWidget);
+
+    stub.cursorRoutes['cur1'] = _StubResponse(
+      200,
+      _usersPage(<Map<String, dynamic>>[_userRow('u2')]),
+    );
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ErrorBanner), findsNothing);
+    expect(find.byKey(const Key('user-u1')), findsOneWidget);
+    expect(find.byKey(const Key('user-u2')), findsOneWidget);
+    expect(find.byKey(const Key('admin-users-load-more')), findsNothing);
+    expect(stub.queries.last['cursor'], 'cur1');
+  });
+
+  testWidgets('a mutation reload resets the list to the first page',
+      (tester) async {
+    final stub = _StubClient(
+      listBody: _usersPage(
+        <Map<String, dynamic>>[_userRow('u1')],
+        hasMore: true,
+        nextCursor: 'cur1',
+      ),
+      cursorRoutes: <String, _StubResponse>{
+        'cur1': _StubResponse(
+          200,
+          _usersPage(<Map<String, dynamic>>[_userRow('u2')]),
+        ),
+      },
+    );
+    await pumpUsers(tester, client: stub);
+
+    await tester.ensureVisible(find.byKey(const Key('admin-users-load-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin-users-load-more')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('user-u2')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('create-email')),
+      'new@example.test',
+    );
+    await tester.pump();
+    final createButton = find.widgetWithText(FilledButton, 'Create Account').first;
+    await tester.ensureVisible(createButton);
+    await tester.pumpAndSettle();
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('user-u1')), findsOneWidget);
+    expect(find.byKey(const Key('user-u2')), findsNothing);
+    expect(find.byKey(const Key('admin-users-load-more')), findsOneWidget);
   });
 }

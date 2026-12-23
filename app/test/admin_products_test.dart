@@ -22,8 +22,15 @@ class _Recorded {
   final String? body;
 }
 
+const String _emptyPage =
+    '{"items":[],"has_more":false,"next_cursor":null}';
+
 class _StubClient extends http.BaseClient {
-  _StubClient({this.listBody = '[]', this.listStatus = 200, this.pendingList = false});
+  _StubClient({
+    this.listBody = _emptyPage,
+    this.listStatus = 200,
+    this.pendingList = false,
+  });
 
   final String listBody;
   final int listStatus;
@@ -77,8 +84,10 @@ Future<_StubClient> pumpProducts(
 }
 
 void main() {
-  const assigned =
-      '[{"uid":"u1","email":"ada@example.test","role":"student","assigned_products":["Algebra Course"]}]';
+  const assigned = '{"items":['
+      '{"uid":"u1","email":"ada@example.test","role":"student",'
+      '"assigned_products":["Algebra Course"]}'
+      '],"has_more":false,"next_cursor":null}';
 
   test('desktop listener recognises product-assigned alongside the three existing kinds', () {
     expect(knownDesktopEventKinds, contains('product-assigned'));
@@ -176,6 +185,15 @@ void main() {
         listStatus: 500,
       ),
     );
+
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kAdminProductsErrorCopy), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+  });
+
+  testWidgets('a bare-list user response is rejected as malformed',
+      (tester) async {
+    await pumpProducts(tester, client: _StubClient(listBody: '[]'));
 
     expect(find.byType(ErrorBanner), findsOneWidget);
     expect(find.text(kAdminProductsErrorCopy), findsOneWidget);

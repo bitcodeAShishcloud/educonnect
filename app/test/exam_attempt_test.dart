@@ -1,6 +1,7 @@
 // 04-09 Task 2 (TDD RED): server-offset countdown, deterministic per-student
 // shuffle, debounced owner-scoped draft autosave, zero auto-submit and the
 // immediate server-graded result. No Firebase, network or credentials.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:educonnect/core/api/api_client.dart';
@@ -68,6 +69,12 @@ class _AttemptClient extends http.BaseClient {
   final List<_Recorded> requests = <_Recorded>[];
   int examCalls = 0;
   int draftCalls = 0;
+  final List<Map<String, dynamic>> draftBodies = <Map<String, dynamic>>[];
+  int inFlightDrafts = 0;
+  int maxConcurrentDrafts = 0;
+
+  /// Optional gate to hold draft responses in flight for coalescing tests.
+  Completer<void>? draftGate;
 
   /// Mutable so a reconnect can return a fresh serverTime for offset resync.
   int serverTime = 1000000;
@@ -96,6 +103,20 @@ class _AttemptClient extends http.BaseClient {
       }
     } else if (path == '/api/exams/draft') {
       draftCalls++;
+      final decoded = body == null
+          ? null
+          : jsonDecode(body) as Map<String, dynamic>;
+      if (decoded != null) draftBodies.add(decoded);
+      inFlightDrafts++;
+      if (inFlightDrafts > maxConcurrentDrafts) {
+        maxConcurrentDrafts = inFlightDrafts;
+      }
+      final gate = draftGate;
+      try {
+        if (gate != null) await gate.future;
+      } finally {
+        inFlightDrafts--;
+      }
       status = draftStatus;
       payload = status == 200
           ? '{}'
@@ -131,6 +152,7 @@ ExamAttemptController makeController(
   _AttemptClient stub, {
   required int Function() now,
   Duration debounce = const Duration(milliseconds: 100),
+  Duration maxWait = const Duration(seconds: 5),
   Future<Map<String, int>> Function(String, String)? draftReader,
 }) {
   return ExamAttemptController(
@@ -143,8 +165,15 @@ ExamAttemptController makeController(
     uid: 's1',
     now: now,
     debounce: debounce,
+    maxWait: maxWait,
     draftReader: draftReader,
   );
+}
+
+Future<void> flushMicrotasks(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump();
+  }
 }
 
 Future<void> pumpAttempt(
@@ -229,6 +258,24 @@ void main() {
     expect(controller.answers.containsKey('q2'), isTrue);
     expect(controller.answers['q2'], 1);
     expect(controller.answers.containsKey('1'), isFalse);
+    controller.dispose();
+  });
+
+  test('default autosave timing is 2s trailing debounce and 5s max wait', () {
+    final stub = _AttemptClient();
+    final controller = ExamAttemptController(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:5001',
+        httpClient: stub,
+        getIdToken: () async => 'test-token',
+      ),
+      examId: 'e1',
+      uid: 's1',
+      now: () => 1000000,
+    );
+    expect(controller.debounce, const Duration(seconds: 2));
+    expect(controller.maxWait, const Duration(seconds: 5));
+    controller.dispose();
   });
 
   testWidgets('zero shows Times up, submits a hint-only body and grades now',
@@ -291,14 +338,381 @@ void main() {
 
     controller.answer('q1', 0);
     await tester.pumpAndSettle();
+    expect(stub.draftCalls, 1);
+    expect(controller.saveStatus, 'failed');
     expect(find.text(kOfflineSaveCopy), findsOneWidget);
+
+    // No unbounded self-retry loop: only reconnect retries a failed draft.
+    await tester.pump(const Duration(seconds: 6));
+    expect(stub.draftCalls, 1);
 
     // Reconnect re-fetches (resync) and retries the failed draft write.
     stub.draftStatus = 200;
     await controller.reconnect();
     await tester.pumpAndSettle();
     expect(stub.draftCalls, 2);
+    expect(controller.saveStatus, 'saved');
     expect(find.text(kAllSavedCopy), findsOneWidget);
+
+    // The successful retry updated last-saved, so an unchanged save is a no-op.
+    await controller.saveNow();
+    expect(stub.draftCalls, 2);
+  });
+
+  testWidgets('draft autosave is trailing-debounced and coalesces rapid edits',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(seconds: 2),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    controller.answer('q1', 0);
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(stub.draftCalls, 0);
+
+    // A fresh edit resets the trailing debounce window.
+    controller.answer('q2', 1);
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(stub.draftCalls, 0);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(stub.draftBodies.single['answers'], <String, int>{'q1': 0, 'q2': 1});
+    expect(controller.saveStatus, 'saved');
+
+    await tester.pump(const Duration(seconds: 6));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('continuous edits still flush at the 5s max wait',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(seconds: 2),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    controller.answer('q1', 0);
+    await tester.pump(const Duration(milliseconds: 1900));
+    controller.answer('q2', 1);
+    await tester.pump(const Duration(milliseconds: 1900));
+    controller.answer('q1', 1); // still inside the original 5s deadline
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(stub.draftCalls, 0);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(stub.draftBodies.single['answers'], <String, int>{'q1': 1, 'q2': 1});
+    expect(controller.saveStatus, 'saved');
+
+    await tester.pump(const Duration(seconds: 5));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('in-flight draft coalesces edits into one latest follow-up',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(milliseconds: 100),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    final firstGate = Completer<void>();
+    stub.draftGate = firstGate;
+    controller.answer('q1', 0);
+    await tester.pump(const Duration(milliseconds: 150));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(stub.inFlightDrafts, 1);
+    expect(controller.saveStatus, 'saving');
+
+    // Multiple edits during the flight must not overlap a second request.
+    controller.answer('q1', 1);
+    await tester.pump(const Duration(milliseconds: 150));
+    controller.answer('q2', 1);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(stub.draftCalls, 1);
+    expect(controller.saveStatus, 'saving');
+
+    final secondGate = Completer<void>();
+    stub.draftGate = secondGate;
+    firstGate.complete();
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 2);
+    expect(stub.maxConcurrentDrafts, 1);
+    expect(stub.draftBodies[0]['answers'], <String, int>{'q1': 0});
+    expect(stub.draftBodies[1]['answers'], <String, int>{'q1': 1, 'q2': 1});
+
+    // No extra debounce/max-wait request while the follow-up is in flight.
+    await tester.pump(const Duration(seconds: 5));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 2);
+
+    secondGate.complete();
+    await flushMicrotasks(tester);
+    expect(controller.saveStatus, 'saved');
+    await tester.pump(const Duration(seconds: 5));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 2);
+    expect(stub.maxConcurrentDrafts, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('unchanged selections, restored drafts and reverts never write',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(seconds: 2),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async =>
+          <String, int>{'q1': 0, 'q2': 1},
+    );
+    await pumpAttempt(tester, controller);
+
+    expect(controller.answers, <String, int>{'q1': 0, 'q2': 1});
+    await tester.pump(const Duration(seconds: 6));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 0);
+    await controller.saveNow();
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 0);
+
+    // Re-selecting the same option is a no-op.
+    controller.answer('q1', 0);
+    await tester.pump(const Duration(seconds: 6));
+    expect(stub.draftCalls, 0);
+
+    // A real change writes the full snapshot once.
+    controller.answer('q2', 0);
+    await tester.pump(const Duration(milliseconds: 2100));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(stub.draftBodies.single['answers'], <String, int>{'q1': 0, 'q2': 0});
+    expect(controller.saveStatus, 'saved');
+
+    // Re-selecting the now-current option is also a no-op.
+    controller.answer('q2', 0);
+    await tester.pump(const Duration(seconds: 6));
+    expect(stub.draftCalls, 1);
+
+    // Reverting to the last saved answer before the timer fires skips writing.
+    controller.answer('q2', 1);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.saveStatus, 'saving');
+    controller.answer('q2', 0);
+    expect(controller.saveStatus, 'saved');
+    await tester.pump(const Duration(seconds: 6));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('submit flushes a pending draft once before the submit request',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(seconds: 2),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    controller.answer('q1', 0);
+    expect(controller.saveStatus, 'saving');
+    await controller.submit();
+    await flushMicrotasks(tester);
+
+    expect(stub.draftCalls, 1);
+    expect(stub.draftBodies.single['answers'], <String, int>{'q1': 0});
+    final submits = stub.requests
+        .where((r) => r.method == 'POST' && r.path == '/api/exams/submit')
+        .toList();
+    expect(submits, hasLength(1));
+    final sent = jsonDecode(submits.single.body!) as Map<String, dynamic>;
+    expect(sent.keys.toSet(), <String>{'examId', 'answers', 'autoSubmitted'});
+    expect(sent['examId'], 'e1');
+    expect(sent['answers'], <String, int>{'q1': 0});
+    expect(sent['autoSubmitted'], isFalse);
+    final draftIndex = stub.requests.indexWhere((r) => r.path == '/api/exams/draft');
+    final submitIndex =
+        stub.requests.indexWhere((r) => r.path == '/api/exams/submit');
+    expect(draftIndex, lessThan(submitIndex));
+    expect(controller.phase, ExamAttemptPhase.result);
+    expect(find.byType(ResultScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('submit does not rewrite an already saved draft',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(milliseconds: 100),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    controller.answer('q1', 0);
+    await tester.pump(const Duration(milliseconds: 150));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(controller.saveStatus, 'saved');
+
+    await controller.submit();
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(
+      stub.requests.where((r) => r.path == '/api/exams/submit'),
+      hasLength(1),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('submit awaits an in-flight save then flushes the latest once',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(milliseconds: 100),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    final firstGate = Completer<void>();
+    stub.draftGate = firstGate;
+    controller.answer('q1', 0);
+    await tester.pump(const Duration(milliseconds: 150));
+    await flushMicrotasks(tester);
+    expect(stub.draftCalls, 1);
+    expect(stub.inFlightDrafts, 1);
+
+    controller.answer('q1', 1);
+    stub.draftGate = null;
+    final submitFuture = controller.submit();
+    await tester.pump();
+    expect(controller.phase, ExamAttemptPhase.submitting);
+    expect(stub.draftCalls, 1);
+
+    firstGate.complete();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump();
+      if (stub.requests.any((r) => r.path == '/api/exams/submit')) break;
+    }
+    await submitFuture;
+    await flushMicrotasks(tester);
+
+    expect(stub.draftCalls, 2);
+    expect(stub.maxConcurrentDrafts, 1);
+    expect(stub.draftBodies[0]['answers'], <String, int>{'q1': 0});
+    expect(stub.draftBodies[1]['answers'], <String, int>{'q1': 1});
+    final submits = stub.requests
+        .where((r) => r.path == '/api/exams/submit')
+        .toList();
+    expect(submits, hasLength(1));
+    final sent = jsonDecode(submits.single.body!) as Map<String, dynamic>;
+    expect(sent['answers'], <String, int>{'q1': 1});
+    final lastDraftIndex =
+        stub.requests.lastIndexWhere((r) => r.path == '/api/exams/draft');
+    final submitIndex =
+        stub.requests.indexWhere((r) => r.path == '/api/exams/submit');
+    expect(lastDraftIndex, lessThan(submitIndex));
+    expect(controller.phase, ExamAttemptPhase.result);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('failed pre-submit flush never blocks submission',
+      (tester) async {
+    final stub = _AttemptClient(draftStatus: 500);
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(seconds: 2),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+
+    controller.answer('q1', 0);
+    await controller.submit();
+    await flushMicrotasks(tester);
+
+    expect(stub.draftCalls, 1);
+    final submits = stub.requests
+        .where((r) => r.path == '/api/exams/submit')
+        .toList();
+    expect(submits, hasLength(1));
+    final sent = jsonDecode(submits.single.body!) as Map<String, dynamic>;
+    expect(sent['answers'], <String, int>{'q1': 0});
+    expect(controller.phase, ExamAttemptPhase.result);
+    expect(find.byType(ResultScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('dispose cancels pending autosave and ignores late completions',
+      (tester) async {
+    final stub = _AttemptClient();
+    final controller = makeController(
+      stub,
+      now: () => 1000000,
+      debounce: const Duration(seconds: 2),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller);
+    controller.answer('q1', 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+    expect(stub.draftCalls, 0);
+
+    final stub2 = _AttemptClient();
+    final controller2 = makeController(
+      stub2,
+      now: () => 1000000,
+      debounce: const Duration(milliseconds: 100),
+      maxWait: const Duration(seconds: 5),
+      draftReader: (examId, uid) async => <String, int>{},
+    );
+    await pumpAttempt(tester, controller2);
+    final gate = Completer<void>();
+    stub2.draftGate = gate;
+    controller2.answer('q1', 0);
+    await tester.pump(const Duration(milliseconds: 150));
+    await flushMicrotasks(tester);
+    expect(stub2.draftCalls, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    gate.complete();
+    await flushMicrotasks(tester);
+    await tester.pump(const Duration(seconds: 5));
+    expect(stub2.draftCalls, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('result shows server marks with answer labels and no answer key',

@@ -33,15 +33,27 @@ class _Recorded {
   String toString() => '$method $path?$query $body';
 }
 
+const String _emptyPage =
+    '{"items":[],"has_more":false,"next_cursor":null}';
+
+class _PageResponse {
+  const _PageResponse({this.status = 200, this.body = _emptyPage, this.gate});
+
+  final int status;
+  final String body;
+  final Completer<void>? gate;
+}
+
 class _StubClient extends http.BaseClient {
   _StubClient({
-    this.teachersBody = '[]',
+    this.teachersBody = _emptyPage,
     this.teachersStatus = 200,
     this.patchStatus = 200,
     this.patchBody,
     this.gate,
     this.patchGate,
-  });
+    Map<String, _PageResponse>? cursorResponses,
+  }) : cursorResponses = cursorResponses ?? <String, _PageResponse>{};
 
   final String teachersBody;
   final int teachersStatus;
@@ -54,6 +66,9 @@ class _StubClient extends http.BaseClient {
   /// When set, the PATCH waits for the test to complete it (in-flight test).
   final Completer<void>? patchGate;
 
+  /// Next-page responses keyed by the `cursor` query parameter.
+  final Map<String, _PageResponse> cursorResponses;
+
   final List<_Recorded> requests = <_Recorded>[];
 
   @override
@@ -64,6 +79,12 @@ class _StubClient extends http.BaseClient {
     );
     final path = request.url.path;
     if (request.method == 'GET' && path.endsWith('/admin/teachers')) {
+      final cursor = request.url.queryParameters['cursor'];
+      final page = cursor == null ? null : cursorResponses[cursor];
+      if (page != null) {
+        if (page.gate != null) await page.gate!.future;
+        return _response(request, page.status, page.body);
+      }
       if (gate != null) await gate!.future;
       return _response(request, teachersStatus, teachersBody);
     }
@@ -94,17 +115,17 @@ class _StubClient extends http.BaseClient {
   }
 }
 
-const String kTwoTeachersJson = '['
+const String kTwoTeachersJson = '{"items":['
     '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
     '"permissions":{"scheduleClasses":true,"createExams":false}},'
     '{"uid":"t2","email":"grace@example.test","name":"Grace Hopper",'
     '"permissions":{}}'
-    ']';
+    '],"has_more":false,"next_cursor":null}';
 
-const String kOneTeacherJson = '['
+const String kOneTeacherJson = '{"items":['
     '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
     '"permissions":{"scheduleClasses":false,"createExams":false}}'
-    ']';
+    '],"has_more":false,"next_cursor":null}';
 
 const String kTeachersErrorJson =
     '{"error":{"code":"INTERNAL","message":"boom"}}';
@@ -297,17 +318,21 @@ void main() {
         'Alexandria Bartholomew Fitzgerald-Worthington the Third';
     const longEmail =
         'alexandria.bartholomew.fitzgerald-worthington@very-long-school-domain.example.test';
-    final teachersJson = jsonEncode(<Map<String, Object>>[
-      <String, Object>{
-        'uid': 't1',
-        'email': longEmail,
-        'name': longName,
-        'permissions': <String, bool>{
-          'scheduleClasses': false,
-          'createExams': false,
+    final teachersJson = jsonEncode(<String, dynamic>{
+      'items': <Map<String, Object>>[
+        <String, Object>{
+          'uid': 't1',
+          'email': longEmail,
+          'name': longName,
+          'permissions': <String, bool>{
+            'scheduleClasses': false,
+            'createExams': false,
+          },
         },
-      },
-    ]);
+      ],
+      'has_more': false,
+      'next_cursor': null,
+    });
     await pumpPermissions(
       tester,
       client: _StubClient(teachersBody: teachersJson),
@@ -440,8 +465,10 @@ void main() {
       tester,
       client: _StubClient(
         teachersBody:
-            '[{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
-            '"permissions":{"scheduleClasses":false,"createExams":true}}]',
+            '{"items":[{"uid":"t1","email":"ada@example.test",'
+            '"name":"Ada Lovelace",'
+            '"permissions":{"scheduleClasses":false,"createExams":true}}],'
+            '"has_more":false,"next_cursor":null}',
       ),
     );
 
@@ -611,5 +638,151 @@ void main() {
     expect(find.text("You don't have access to this."), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
     expect(find.text('Ada Lovelace'), findsNothing);
+  });
+
+  testWidgets(
+      'load more appends the next cursor page deduped by uid with an inline '
+      '40dp indicator', (tester) async {
+    const firstPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{"scheduleClasses":true,"createExams":false}}'
+        '],"has_more":true,"next_cursor":"cur1"}';
+    const secondPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{"scheduleClasses":true,"createExams":false}},'
+        '{"uid":"t2","email":"grace@example.test","name":"Grace Hopper",'
+        '"permissions":{}}'
+        '],"has_more":false,"next_cursor":null}';
+    final gate = Completer<void>();
+    final stub = await pumpPermissions(
+      tester,
+      client: _StubClient(
+        teachersBody: firstPage,
+        cursorResponses: <String, _PageResponse>{
+          'cur1': _PageResponse(body: secondPage, gate: gate),
+        },
+      ),
+    );
+
+    expect(stub.requests.first.query, contains('limit=25'));
+    expect(find.text('1 teacher'), findsOneWidget);
+    final loadMore = find.byKey(const Key('admin-permissions-load-more'));
+    expect(loadMore, findsOneWidget);
+    expect(
+      find.descendant(of: loadMore, matching: find.text('Load more')),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(loadMore);
+    await tester.pumpAndSettle();
+    await tester.tap(loadMore);
+    await tester.pump();
+
+    final loading = find.byKey(const Key('admin-permissions-loading-more'));
+    expect(loading, findsOneWidget);
+    expect(tester.getSize(loading), const Size(40, 40));
+    expect(find.byKey(const Key('admin-permissions-load-more')), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(stub.requests.last.query, contains('limit=25'));
+    expect(stub.requests.last.query, contains('cursor=cur1'));
+    expect(find.text('2 teachers'), findsOneWidget);
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    expect(find.text('Grace Hopper'), findsOneWidget);
+    expect(
+      find.byKey(const Key('permission-switch-schedule-t1')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('admin-permissions-load-more')), findsNothing);
+  });
+
+  testWidgets(
+      'a next-page failure keeps loaded rows, shows the banner and Retry '
+      'fetches the same cursor', (tester) async {
+    const firstPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{"scheduleClasses":false,"createExams":false}}'
+        '],"has_more":true,"next_cursor":"cur1"}';
+    const secondPage = '{"items":['
+        '{"uid":"t2","email":"grace@example.test","name":"Grace Hopper",'
+        '"permissions":{}}'
+        '],"has_more":false,"next_cursor":null}';
+    final stub = await pumpPermissions(
+      tester,
+      client: _StubClient(
+        teachersBody: firstPage,
+        cursorResponses: <String, _PageResponse>{
+          'cur1': _PageResponse(
+            status: 500,
+            body: kTeachersErrorJson,
+          ),
+        },
+      ),
+    );
+
+    final loadMore = find.byKey(const Key('admin-permissions-load-more'));
+    await tester.ensureVisible(loadMore);
+    await tester.pumpAndSettle();
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kAdminLoadErrorCopy), findsOneWidget);
+    final retry = find.byKey(const Key('admin-permissions-more-retry'));
+    expect(retry, findsOneWidget);
+
+    stub.cursorResponses['cur1'] = const _PageResponse(body: secondPage);
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ErrorBanner), findsNothing);
+    expect(find.text('2 teachers'), findsOneWidget);
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    expect(find.text('Grace Hopper'), findsOneWidget);
+    expect(find.byKey(const Key('admin-permissions-load-more')), findsNothing);
+    expect(stub.requests.last.query, contains('cursor=cur1'));
+  });
+
+  testWidgets('refresh resets the teacher list to the first page',
+      (tester) async {
+    const firstPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{}}'
+        '],"has_more":true,"next_cursor":"cur1"}';
+    const secondPage = '{"items":['
+        '{"uid":"t2","email":"grace@example.test","name":"Grace Hopper",'
+        '"permissions":{}}'
+        '],"has_more":false,"next_cursor":null}';
+    final stub = await pumpPermissions(
+      tester,
+      client: _StubClient(
+        teachersBody: firstPage,
+        cursorResponses: <String, _PageResponse>{
+          'cur1': const _PageResponse(body: secondPage),
+        },
+      ),
+    );
+
+    final loadMore = find.byKey(const Key('admin-permissions-load-more'));
+    await tester.ensureVisible(loadMore);
+    await tester.pumpAndSettle();
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+    expect(find.text('Grace Hopper'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('permissions-refresh')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 teacher'), findsOneWidget);
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    expect(find.text('Grace Hopper'), findsNothing);
+    expect(find.byKey(const Key('admin-permissions-load-more')), findsOneWidget);
+    expect(stub.requests.last.query, isNot(contains('cursor=')));
+    expect(stub.requests.last.query, contains('limit=25'));
   });
 }

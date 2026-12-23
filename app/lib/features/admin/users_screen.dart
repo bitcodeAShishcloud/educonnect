@@ -10,6 +10,9 @@ import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'admin_pagination.dart';
+import 'admin_read_providers.dart' show kAdminLoadErrorCopy;
+
 /// Destructive token reused from the approved UI-SPEC palette (04-UI-SPEC.md).
 const Color kDestructiveColor = Color(0xFFB3261E);
 const Color kAccentColor = Color(0xFF0D47A1);
@@ -104,13 +107,18 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   List<AdminUser> _users = const <AdminUser>[];
   bool _loading = true;
   bool _submitting = false;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  String? _nextCursor;
   String? _loadError;
+  String? _paginationError;
   String? _actionError;
   bool _emailInvalid = false;
   String? _assignStatus;
   String? _assignError;
   bool _assignUidMissing = false;
   bool _assignRoleMissing = false;
+  int _loadGeneration = 0;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
@@ -131,28 +139,73 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 
   Future<void> _load() async {
     if (!mounted) return;
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _loadError = null;
+      _paginationError = null;
+      _loadingMore = false;
     });
     try {
-      final body = await _api.getJson('admin/users');
-      final list = (body as List?) ?? const <Object>[];
-      final users = list
-          .whereType<Map>()
-          .map((map) => AdminUser.fromJson(Map<String, dynamic>.from(map)))
-          .toList();
-      if (!mounted) return;
+      final body = await _api.getJson(adminListPath('admin/users'));
+      final page = parseAdminListPage<AdminUser>(body, AdminUser.fromJson);
+      if (!mounted || generation != _loadGeneration) return;
+      final seen = <String>{};
+      final users = page.items.where((user) => seen.add(user.uid)).toList();
       setState(() {
         _users = users;
+        _hasMore = page.hasMore;
+        _nextCursor = page.nextCursor;
         _loading = false;
       });
     } on Object {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _users = const <AdminUser>[];
+        _hasMore = false;
+        _nextCursor = null;
         _loadError = kAdminUsersErrorCopy;
         _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading ||
+        _loadingMore ||
+        !_hasMore ||
+        _nextCursor == null ||
+        _loadError != null) {
+      return;
+    }
+    final generation = _loadGeneration;
+    final cursor = _nextCursor;
+    setState(() {
+      _loadingMore = true;
+      _paginationError = null;
+    });
+    try {
+      final body = await _api.getJson(
+        adminListPath('admin/users', cursor: cursor),
+      );
+      final page = parseAdminListPage<AdminUser>(body, AdminUser.fromJson);
+      if (!mounted || generation != _loadGeneration) return;
+      final seen = _users.map((user) => user.uid).toSet();
+      final merged = <AdminUser>[
+        ..._users,
+        ...page.items.where((user) => seen.add(user.uid)),
+      ];
+      setState(() {
+        _users = merged;
+        _hasMore = page.hasMore;
+        _nextCursor = page.nextCursor;
+        _loadingMore = false;
+      });
+    } on Object {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _loadingMore = false;
+        _paginationError = kAdminLoadErrorCopy;
       });
     }
   }
@@ -537,6 +590,30 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     );
   }
 
+  Widget _pagination() {
+    if (_loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.all(8),
+        child: Center(
+          child: SizedBox(
+            key: Key('admin-users-loading-more'),
+            width: 40,
+            height: 40,
+            child: CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
+    if (!_hasMore) return const SizedBox.shrink();
+    return Center(
+      child: TextButton(
+        key: const Key('admin-users-load-more'),
+        onPressed: _loadMore,
+        child: const Text('Load more'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // A scroll view keeps the form + list inside bounded dashboard panes; no
@@ -585,13 +662,32 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             ],
           )
         else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _users.length,
-            itemBuilder: (context, index) => _userRow(_users[index]),
-            separatorBuilder: (context, index) =>
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _users.length,
+                itemBuilder: (context, index) => _userRow(_users[index]),
+                separatorBuilder: (context, index) =>
+                    const SizedBox(height: 16),
+              ),
+              if (_paginationError != null) ...<Widget>[
                 const SizedBox(height: 16),
+                ErrorBanner(message: _paginationError!),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: const Key('admin-users-load-more-retry'),
+                    onPressed: _loadMore,
+                    child: const Text('Retry'),
+                  ),
+                ),
+              ],
+              _pagination(),
+            ],
           ),
       ],
       ),

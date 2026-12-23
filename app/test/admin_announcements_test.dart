@@ -143,17 +143,20 @@ class _StubClient extends http.BaseClient {
   }
 }
 
-const String kTwoUsersJson = '['
+const String _emptyPage =
+    '{"items":[],"has_more":false,"next_cursor":null}';
+
+const String kTwoUsersJson = '{"items":['
     '{"uid":"u2","email":"bob@example.test","role":"student","name":"Bob"},'
     '{"uid":"u1","email":"ada@example.test","role":"teacher","name":"Ada"}'
-    ']';
+    '],"has_more":false,"next_cursor":null}';
 
-const String kClassesJson = '['
+const String kClassesJson = '{"items":['
     '{"class_id":"c2","batch_name":"Batch B","teacher_id":"t2",'
     '"student_ids":[],"archived_at":"2026-01-01T00:00:00.000Z"},'
     '{"class_id":"c1","batch_name":"Batch A","teacher_id":"t1",'
     '"student_ids":["s1"]}'
-    ']';
+    '],"has_more":false,"next_cursor":null}';
 
 const String kEmptyHistoryJson =
     '{"announcements":[],"has_more":false,"next_cursor":null}';
@@ -470,7 +473,10 @@ void main() {
 
     testWidgets('an empty user list renders the documented empty state',
         (tester) async {
-      await pumpAnnouncements(tester, client: _StubClient(usersBody: '[]'));
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(usersBody: _emptyPage),
+      );
 
       expect(find.text('No users yet'), findsOneWidget);
       expect(
@@ -506,11 +512,57 @@ void main() {
 
     testWidgets('an empty class list renders the documented empty state',
         (tester) async {
-      await pumpAnnouncements(tester, client: _StubClient(classesBody: '[]'));
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(classesBody: _emptyPage),
+      );
       await _chooseAudience(tester, 'One class');
 
       expect(find.text('No active classes yet'), findsOneWidget);
       expect(find.text('Create a class before sending to one.'), findsOneWidget);
+      expect(_sendButton(tester).onPressed, isNull);
+    });
+
+    testWidgets(
+        'picker first-page reads request the envelope with limit=25 and '
+        'parse items', (tester) async {
+      final stub = await pumpAnnouncements(tester);
+      await _chooseAudience(tester, 'One class');
+
+      final userGet = stub.requests.singleWhere(
+        (r) => r.method == 'GET' && r.path.endsWith('/admin/users'),
+      );
+      final classGet = stub.requests.singleWhere(
+        (r) => r.method == 'GET' && r.path.endsWith('/admin/classes'),
+      );
+      expect(
+        Uri(query: userGet.query).queryParameters['limit'],
+        '25',
+      );
+      expect(
+        Uri(query: classGet.query).queryParameters['limit'],
+        '25',
+      );
+
+      await _chooseAudience(tester, 'One user');
+      await _chooseUser(tester, 'ada@example.test');
+      final picker = tester.widget<DropdownButtonFormField<String>>(
+        find.byKey(const Key('announcement-user-picker')),
+      );
+      expect(picker.initialValue, 'u1');
+    });
+
+    testWidgets(
+        'a bare-list user response is rejected as malformed, never rendered '
+        'as the empty state', (tester) async {
+      await pumpAnnouncements(
+        tester,
+        client: _StubClient(usersBody: '[]'),
+      );
+
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('No users yet'), findsNothing);
       expect(_sendButton(tester).onPressed, isNull);
     });
 

@@ -12,6 +12,9 @@ import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'admin_pagination.dart';
+import 'admin_read_providers.dart' show kAdminLoadErrorCopy;
+
 const String kAdminClassesEmptyBody =
     'No classes yet. Create a class, then assign teachers and students to it.';
 const String kAdminClassesErrorCopy =
@@ -96,10 +99,13 @@ List<_UserChoice> _choicesFromUsers(
   Object? body,
   String role,
 ) {
-  if (body is! List) return const <_UserChoice>[];
+  final page = parseAdminListPage<Map<String, dynamic>>(
+    body,
+    (json) => json,
+    malformedMessage: 'Malformed user list',
+  );
   final users = <_UserChoice>[];
-  for (final raw in body.whereType<Map>()) {
-    final data = Map<String, dynamic>.from(raw);
+  for (final data in page.items) {
     if (data['role'] != role) continue;
     final uid = (data['uid'] as String?) ?? '';
     if (uid.isEmpty) continue;
@@ -119,7 +125,9 @@ List<_UserChoice> _choicesFromUsers(
 /// is silently reassigned to a made-up account.
 final FutureProvider<List<AdminTeacherChoice>> adminTeacherChoicesProvider =
     FutureProvider<List<AdminTeacherChoice>>((ref) async {
-  final body = await ref.watch(apiClientProvider).getJson('admin/users');
+  final body = await ref
+      .watch(apiClientProvider)
+      .getJson(adminListPath('admin/users'));
   return _choicesFromUsers(body, 'teacher')
       .map((choice) =>
           AdminTeacherChoice(uid: choice.uid, label: choice.label))
@@ -129,7 +137,9 @@ final FutureProvider<List<AdminTeacherChoice>> adminTeacherChoicesProvider =
 /// Real student accounts for the add-student picker (same admin/users read).
 final FutureProvider<List<AdminStudentChoice>> adminStudentChoicesProvider =
     FutureProvider<List<AdminStudentChoice>>((ref) async {
-  final body = await ref.watch(apiClientProvider).getJson('admin/users');
+  final body = await ref
+      .watch(apiClientProvider)
+      .getJson(adminListPath('admin/users'));
   return _choicesFromUsers(body, 'student')
       .map((choice) =>
           AdminStudentChoice(uid: choice.uid, label: choice.label))
@@ -220,11 +230,16 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
   List<AdminClass> _classes = const <AdminClass>[];
   bool _loading = true;
   bool _submitting = false;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  String? _nextCursor;
   String? _submittingClassId;
   String? _loadError;
+  String? _paginationError;
   String? _actionError;
   VoidCallback? _actionRetry;
   String? _formError;
+  int _loadGeneration = 0;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
@@ -250,43 +265,100 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
         : kAdminActionErrorCopy;
   }
 
+  /// Active cards first, archived after them; server order is preserved
+  /// inside each group (09-UI-SPEC Screen anatomy). Stable across appended
+  /// cursor pages.
+  List<AdminClass> _orderClasses(Iterable<AdminClass> classes) {
+    final active = <AdminClass>[];
+    final archived = <AdminClass>[];
+    for (final klass in classes) {
+      (klass.isArchived ? archived : active).add(klass);
+    }
+    return <AdminClass>[...active, ...archived];
+  }
+
   Future<void> _load() async {
     if (!mounted) return;
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _loadError = null;
+      _paginationError = null;
+      _loadingMore = false;
     });
     try {
-      final body = await _api.getJson('admin/classes');
-      final list = (body as List?) ?? const <Object>[];
-      final classes = list
-          .whereType<Map>()
-          .map((map) => AdminClass.fromJson(Map<String, dynamic>.from(map)))
+      final body = await _api.getJson(adminListPath('admin/classes'));
+      final page = parseAdminListPage<AdminClass>(body, AdminClass.fromJson);
+      if (!mounted || generation != _loadGeneration) return;
+      final seen = <String>{};
+      final classes = page.items
+          .where((klass) => seen.add(klass.classId))
           .toList();
-      // Active cards first, archived after them; server order is preserved
-      // inside each group (09-UI-SPEC Screen anatomy).
-      final active = classes.where((klass) => !klass.isArchived).toList();
-      final archived = classes.where((klass) => klass.isArchived).toList();
-      if (!mounted) return;
       setState(() {
-        _classes = <AdminClass>[...active, ...archived];
+        _classes = _orderClasses(classes);
+        _hasMore = page.hasMore;
+        _nextCursor = page.nextCursor;
         _loading = false;
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _classes = const <AdminClass>[];
+        _hasMore = false;
+        _nextCursor = null;
         _loadError = error.statusCode == 403
             ? kAdminAccessDeniedCopy
             : kAdminClassesErrorCopy;
         _loading = false;
       });
     } on Object {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _classes = const <AdminClass>[];
+        _hasMore = false;
+        _nextCursor = null;
         _loadError = kAdminClassesErrorCopy;
         _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading ||
+        _loadingMore ||
+        !_hasMore ||
+        _nextCursor == null ||
+        _loadError != null) {
+      return;
+    }
+    final generation = _loadGeneration;
+    final cursor = _nextCursor;
+    setState(() {
+      _loadingMore = true;
+      _paginationError = null;
+    });
+    try {
+      final body = await _api.getJson(
+        adminListPath('admin/classes', cursor: cursor),
+      );
+      final page = parseAdminListPage<AdminClass>(body, AdminClass.fromJson);
+      if (!mounted || generation != _loadGeneration) return;
+      final seen = _classes.map((klass) => klass.classId).toSet();
+      final merged = <AdminClass>[
+        ..._classes,
+        ...page.items.where((klass) => seen.add(klass.classId)),
+      ];
+      setState(() {
+        _classes = _orderClasses(merged);
+        _hasMore = page.hasMore;
+        _nextCursor = page.nextCursor;
+        _loadingMore = false;
+      });
+    } on Object {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _loadingMore = false;
+        _paginationError = kAdminLoadErrorCopy;
       });
     }
   }
@@ -1099,6 +1171,30 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
     );
   }
 
+  Widget _pagination() {
+    if (_loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.all(8),
+        child: Center(
+          child: SizedBox(
+            key: Key('admin-classes-loading-more'),
+            width: 40,
+            height: 40,
+            child: CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
+    if (!_hasMore) return const SizedBox.shrink();
+    return Center(
+      child: TextButton(
+        key: const Key('admin-classes-load-more'),
+        onPressed: _loadMore,
+        child: const Text('Load more'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
@@ -1155,11 +1251,26 @@ class _ClassesScreenState extends ConsumerState<ClassesScreen> {
             )
           else
             Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 for (var i = 0; i < _classes.length; i++) ...<Widget>[
                   if (i > 0) const SizedBox(height: 16),
                   _classCard(_classes[i]),
                 ],
+                if (_paginationError != null) ...<Widget>[
+                  const SizedBox(height: 16),
+                  ErrorBanner(message: _paginationError!),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: const Key('admin-classes-load-more-retry'),
+                      onPressed: _loadMore,
+                      child: const Text('Retry'),
+                    ),
+                  ),
+                ],
+                _pagination(),
               ],
             ),
         ],

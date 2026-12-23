@@ -12,6 +12,8 @@ import 'dart:convert';
 import 'package:educonnect/core/api/api_client.dart';
 import 'package:educonnect/core/api/api_providers.dart';
 import 'package:educonnect/core/theme/app_theme.dart';
+import 'package:educonnect/features/admin/admin_read_providers.dart'
+    show kAdminLoadErrorCopy;
 import 'package:educonnect/features/admin/classes_screen.dart';
 import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
@@ -35,8 +37,11 @@ class _StubResponse {
   final Completer<void>? gate;
 }
 
+const String _emptyPage =
+    '{"items":[],"has_more":false,"next_cursor":null}';
+
 class _StubClient extends http.BaseClient {
-  _StubClient({this.classesBody = '[]', this.usersBody = '[]'});
+  _StubClient({this.classesBody = _emptyPage, this.usersBody = _emptyPage});
 
   String classesBody;
   String usersBody;
@@ -45,7 +50,12 @@ class _StubClient extends http.BaseClient {
   Completer<void>? usersGate;
 
   final Map<String, _StubResponse> _overrides = <String, _StubResponse>{};
+
+  /// Next-page responses keyed by the request's `cursor` query parameter.
+  final Map<String, _StubResponse> cursorResponses =
+      <String, _StubResponse>{};
   final List<_Recorded> requests = <_Recorded>[];
+  final List<Map<String, String>> queries = <Map<String, String>>[];
 
   /// Configure one exact route (`METHOD /api/path`) with a status, body and
   /// optional delay gate.
@@ -68,12 +78,24 @@ class _StubClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final body = request is http.Request ? request.body : null;
     final path = request.url.path;
+    final query = request.url.queryParameters;
     requests.add(_Recorded(request.method, path, body));
+    queries.add(query);
 
     final override = _overrides['${request.method} $path'];
     if (override != null) {
       if (override.gate != null) await override.gate!.future;
       return _response(request, override.status, override.body);
+    }
+    final cursor = query['cursor'];
+    final cursorOverride = cursor == null ? null : cursorResponses[cursor];
+    if (cursorOverride != null) {
+      if (cursorOverride.gate != null) await cursorOverride.gate!.future;
+      return _response(
+        request,
+        cursorOverride.status,
+        cursorOverride.body,
+      );
     }
     if (request.method == 'GET' && path.endsWith('/admin/classes')) {
       return _response(request, classesStatus, classesBody);
@@ -107,20 +129,24 @@ String _usersJson({
   List<String> teachers = const <String>['t1', 't2'],
   List<String> students = const <String>['s1', 's2', 's3'],
 }) {
-  return jsonEncode(<dynamic>[
-    for (final uid in teachers)
-      <String, dynamic>{
-        'uid': uid,
-        'email': '$uid@example.test',
-        'role': 'teacher',
-      },
-    for (final uid in students)
-      <String, dynamic>{
-        'uid': uid,
-        'email': '$uid@example.test',
-        'role': 'student',
-      },
-  ]);
+  return jsonEncode(<String, dynamic>{
+    'items': <dynamic>[
+      for (final uid in teachers)
+        <String, dynamic>{
+          'uid': uid,
+          'email': '$uid@example.test',
+          'role': 'teacher',
+        },
+      for (final uid in students)
+        <String, dynamic>{
+          'uid': uid,
+          'email': '$uid@example.test',
+          'role': 'student',
+        },
+    ],
+    'has_more': false,
+    'next_cursor': null,
+  });
 }
 
 Map<String, dynamic> _classRow({
@@ -139,7 +165,17 @@ Map<String, dynamic> _classRow({
   };
 }
 
-String _classesJson(List<Map<String, dynamic>> rows) => jsonEncode(rows);
+String _classesJson(
+  List<Map<String, dynamic>> rows, {
+  bool hasMore = false,
+  String? nextCursor,
+}) {
+  return jsonEncode(<String, dynamic>{
+    'items': rows,
+    'has_more': hasMore,
+    'next_cursor': nextCursor,
+  });
+}
 
 Future<_StubClient> pumpClasses(
   WidgetTester tester, {
@@ -705,5 +741,117 @@ void main() {
     expect(find.text("You don't have access to this."), findsOneWidget);
     expect(find.byType(ErrorBanner), findsNothing);
     expect(find.byKey(const Key('class-status-c1')), findsNothing);
+  });
+
+  testWidgets(
+      'load more appends the next cursor page, dedupes class ids and preserves '
+      'active-before-archived ordering across pages', (tester) async {
+    final gate = Completer<void>();
+    final stub = _StubClient(
+      classesBody: _classesJson(
+        <Map<String, dynamic>>[
+          _classRow(id: 'c1', batch: 'Active A'),
+          _classRow(
+            id: 'c2',
+            batch: 'Archived B',
+            archivedAt: '2026-12-12T10:00:00.000Z',
+          ),
+        ],
+        hasMore: true,
+        nextCursor: 'cur1',
+      ),
+      usersBody: _usersJson(),
+    );
+    stub.cursorResponses['cur1'] = _StubResponse(
+      body: _classesJson(<Map<String, dynamic>>[
+        _classRow(id: 'c1', batch: 'Active A'),
+        _classRow(id: 'c4', batch: 'Active D'),
+        _classRow(
+          id: 'c5',
+          batch: 'Archived E',
+          archivedAt: '2026-12-13T10:00:00.000Z',
+        ),
+      ]),
+      gate: gate,
+    );
+    await pumpClasses(tester, client: stub);
+
+    expect(stub.queries.first['limit'], '25');
+    expect(find.byKey(const Key('admin-classes-load-more')), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('admin-classes-load-more')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin-classes-load-more')));
+    await tester.pump();
+
+    final loading = find.byKey(const Key('admin-classes-loading-more'));
+    expect(loading, findsOneWidget);
+    expect(tester.getSize(loading), const Size(40, 40));
+    expect(find.byKey(const Key('admin-classes-load-more')), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(stub.queries.last['cursor'], 'cur1');
+    expect(stub.queries.last['limit'], '25');
+    expect(find.byKey(const Key('class-status-c1')), findsOneWidget);
+    expect(find.text('Active A'), findsOneWidget);
+    expect(find.text('Active D'), findsOneWidget);
+    expect(find.text('Archived B'), findsOneWidget);
+    expect(find.text('Archived E'), findsOneWidget);
+    expect(find.byKey(const Key('admin-classes-load-more')), findsNothing);
+
+    final yA = tester.getTopLeft(find.text('Active A')).dy;
+    final yD = tester.getTopLeft(find.text('Active D')).dy;
+    final yB = tester.getTopLeft(find.text('Archived B')).dy;
+    final yE = tester.getTopLeft(find.text('Archived E')).dy;
+    expect(yA, lessThan(yD));
+    expect(yD, lessThan(yB));
+    expect(yB, lessThan(yE));
+  });
+
+  testWidgets(
+      'a next-page failure keeps loaded cards and Retry fetches the same cursor',
+      (tester) async {
+    final stub = _StubClient(
+      classesBody: _classesJson(
+        <Map<String, dynamic>>[_classRow(id: 'c1', batch: 'Active A')],
+        hasMore: true,
+        nextCursor: 'cur1',
+      ),
+      usersBody: _usersJson(),
+    );
+    stub.cursorResponses['cur1'] = _StubResponse(
+      status: 500,
+      body: _errorEnvelope,
+    );
+    await pumpClasses(tester, client: stub);
+
+    await tapVisible(tester, find.byKey(const Key('admin-classes-load-more')));
+
+    expect(find.text('Active A'), findsOneWidget);
+    expect(find.byType(ErrorBanner), findsOneWidget);
+    expect(find.text(kAdminLoadErrorCopy), findsOneWidget);
+    expect(find.byKey(const Key('admin-classes-load-more')), findsOneWidget);
+    final retry = find.byKey(const Key('admin-classes-load-more-retry'));
+    expect(retry, findsOneWidget);
+
+    stub.cursorResponses['cur1'] = _StubResponse(
+      body: _classesJson(<Map<String, dynamic>>[
+        _classRow(id: 'c2', batch: 'Active B'),
+      ]),
+    );
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ErrorBanner), findsNothing);
+    expect(find.text('Active A'), findsOneWidget);
+    expect(find.text('Active B'), findsOneWidget);
+    expect(find.byKey(const Key('admin-classes-load-more')), findsNothing);
+    expect(stub.queries.last['cursor'], 'cur1');
   });
 }

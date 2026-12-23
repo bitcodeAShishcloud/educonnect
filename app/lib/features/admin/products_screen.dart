@@ -12,6 +12,8 @@ import 'package:educonnect/shared/widgets/error_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'admin_pagination.dart';
+
 const String kAdminProductsEmptyBody =
     'No products assigned. Assign a product by student email to send them a push notification.';
 const String kAdminProductsErrorCopy =
@@ -98,9 +100,12 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       _loadError = null;
     });
     try {
-      final body = await _api.getJson('admin/users');
-      final list = body is List ? body : const <Object>[];
-      final assignments = AdminProductAssignment.fromUsers(list);
+      final body = await _api.getJson(adminListPath('admin/users'));
+      final page = parseAdminListPage<Map<String, dynamic>>(
+        body,
+        (json) => json,
+      );
+      final assignments = AdminProductAssignment.fromUsers(page.items);
       if (!mounted) return;
       setState(() {
         _assignments = assignments;

@@ -27,11 +27,22 @@ class _Recorded {
   String toString() => '$method $path $body';
 }
 
+const String _emptyPage =
+    '{"items":[],"has_more":false,"next_cursor":null}';
+
+String _page(Object items, {bool hasMore = false, String? nextCursor}) {
+  return jsonEncode(<String, dynamic>{
+    'items': items,
+    'has_more': hasMore,
+    'next_cursor': nextCursor,
+  });
+}
+
 class _StubClient extends http.BaseClient {
   _StubClient({
-    this.listBody = '[]',
+    this.listBody = _emptyPage,
     this.listStatus = 200,
-    this.usersBody = '[]',
+    this.usersBody = _emptyPage,
   });
 
   final String listBody;
@@ -95,7 +106,7 @@ Future<_StubClient> pumpClasses(
 }
 
 void main() {
-  final usersBody = jsonEncode(<dynamic>[
+  final usersBody = _page(<dynamic>[
     <String, dynamic>{
       'uid': 't1',
       'email': 'teacher1@example.test',
@@ -117,13 +128,37 @@ void main() {
       'role': 'student',
     },
   ]);
-  final assignedClass =
-      '[{"class_id":"c1","batch_name":"Batch A","teacher_id":"t1","student_ids":["s1"]}]';
-  final unassignedClass =
-      '[{"class_id":"c2","batch_name":"Batch B","teacher_id":"","student_ids":[]}]';
-  final mixedClasses =
-      '[{"class_id":"c1","batch_name":"Batch A","teacher_id":"t1","student_ids":["s1"]},'
-      '{"class_id":"c3","batch_name":"Batch C","teacher_id":"t1","student_ids":["s1"],"archived_at":"2026-12-12T10:00:00.000Z"}]';
+  final assignedClass = _page(<dynamic>[
+    <String, dynamic>{
+      'class_id': 'c1',
+      'batch_name': 'Batch A',
+      'teacher_id': 't1',
+      'student_ids': <String>['s1'],
+    },
+  ]);
+  final unassignedClass = _page(<dynamic>[
+    <String, dynamic>{
+      'class_id': 'c2',
+      'batch_name': 'Batch B',
+      'teacher_id': '',
+      'student_ids': <String>[],
+    },
+  ]);
+  final mixedClasses = _page(<dynamic>[
+    <String, dynamic>{
+      'class_id': 'c1',
+      'batch_name': 'Batch A',
+      'teacher_id': 't1',
+      'student_ids': <String>['s1'],
+    },
+    <String, dynamic>{
+      'class_id': 'c3',
+      'batch_name': 'Batch C',
+      'teacher_id': 't1',
+      'student_ids': <String>['s1'],
+      'archived_at': '2026-12-12T10:00:00.000Z',
+    },
+  ]);
 
   testWidgets('empty class list renders the Admin-classes empty copy and Create Class',
       (tester) async {

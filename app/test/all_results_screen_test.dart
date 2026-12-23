@@ -111,7 +111,15 @@ class _ResultsStub extends http.BaseClient {
       );
     }
     if (path.endsWith('/admin/classes')) {
-      return _response(request, 200, jsonEncode(classes));
+      return _response(
+        request,
+        200,
+        jsonEncode(<String, dynamic>{
+          'items': classes,
+          'has_more': false,
+          'next_cursor': null,
+        }),
+      );
     }
     return _response(request, 200, '{}');
   }

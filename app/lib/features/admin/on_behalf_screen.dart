@@ -159,6 +159,7 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
   VoidCallback? _examRetry;
   String? _createdExamId;
   final Map<String, String> _examStatus = <String, String>{};
+  String? _teachersPageError;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
@@ -183,11 +184,22 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
   }
 
   void _refresh() {
-    ref.invalidate(teacherPermissionsProvider);
+    setState(() => _teachersPageError = null);
+    ref.read(teacherPermissionsProvider.notifier).refresh();
     final acting = ref.read(actingAsProvider);
     if (acting != null) {
       ref.invalidate(onBehalfMeetingsProvider(acting.uid));
       ref.invalidate(onBehalfExamsProvider(acting.uid));
+    }
+  }
+
+  Future<void> _loadMoreTeachers() async {
+    setState(() => _teachersPageError = null);
+    try {
+      await ref.read(teacherPermissionsProvider.notifier).loadMore();
+    } on Object {
+      if (!mounted) return;
+      setState(() => _teachersPageError = kAdminLoadErrorCopy);
     }
   }
 
@@ -720,7 +732,7 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
     });
   }
 
-  Widget _pickerCard(AsyncValue<List<TeacherPermission>> asyncTeachers) {
+  Widget _pickerCard(AsyncValue<TeacherPermissionsState> asyncTeachers) {
     return Container(
       color: AppTheme.container,
       padding: const EdgeInsets.all(AppTheme.spaceMd),
@@ -750,13 +762,18 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
               children: <Widget>[
                 const ErrorBanner(message: kAdminLoadErrorCopy),
                 TextButton(
-                  onPressed: () => ref.invalidate(teacherPermissionsProvider),
+                  onPressed: () =>
+                      ref.read(teacherPermissionsProvider.notifier).refresh(),
                   child: const Text('Retry'),
                 ),
               ],
             ),
-            data: (teachers) => teachers.isEmpty
-                ? Column(
+            data: (state) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (state.teachers.isEmpty)
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -771,7 +788,42 @@ class _OnBehalfScreenState extends ConsumerState<OnBehalfScreen> {
                       ),
                     ],
                   )
-                : _picker(teachers),
+                else
+                  _picker(state.teachers),
+                if (_teachersPageError != null) ...<Widget>[
+                  const SizedBox(height: AppTheme.spaceSm),
+                  ErrorBanner(message: _teachersPageError!),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: const Key('on-behalf-teachers-more-retry'),
+                      onPressed: _loadMoreTeachers,
+                      child: const Text('Retry'),
+                    ),
+                  ),
+                ],
+                if (state.loadingMore)
+                  const Padding(
+                    padding: EdgeInsets.all(AppTheme.spaceSm),
+                    child: Center(
+                      child: SizedBox(
+                        key: Key('on-behalf-teachers-loading-more'),
+                        width: 40,
+                        height: 40,
+                        child: CircularProgressIndicator(),
+                      ),
+                    ),
+                  )
+                else if (state.hasMore)
+                  Center(
+                    child: TextButton(
+                      key: const Key('on-behalf-teachers-load-more'),
+                      onPressed: _loadMoreTeachers,
+                      child: const Text('Load more'),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),

@@ -67,6 +67,7 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
   /// (success or revert), so out-of-order responses cannot clobber each other.
   final Map<String, int> _requestSeq = <String, int>{};
   String? _actionError;
+  String? _paginationError;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
@@ -79,8 +80,19 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
     setState(() {
       _overrides.clear();
       _actionError = null;
+      _paginationError = null;
     });
-    ref.invalidate(teacherPermissionsProvider);
+    ref.read(teacherPermissionsProvider.notifier).refresh();
+  }
+
+  Future<void> _loadMore() async {
+    setState(() => _paginationError = null);
+    try {
+      await ref.read(teacherPermissionsProvider.notifier).loadMore();
+    } on Object {
+      if (!mounted) return;
+      setState(() => _paginationError = kAdminLoadErrorCopy);
+    }
   }
 
   Future<void> _onToggle(
@@ -211,7 +223,8 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
             const ErrorBanner(message: kAdminLoadErrorCopy),
             const SizedBox(height: AppTheme.spaceMd),
             TextButton(
-              onPressed: () => ref.invalidate(teacherPermissionsProvider),
+              onPressed: () =>
+                  ref.read(teacherPermissionsProvider.notifier).refresh(),
               child: const Text('Retry'),
             ),
           ],
@@ -351,7 +364,32 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
     );
   }
 
-  Widget _dataBody(List<TeacherPermission> teachers) {
+  Widget _pagination(TeacherPermissionsState state) {
+    if (state.loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.all(AppTheme.spaceSm),
+        child: Center(
+          child: SizedBox(
+            key: Key('admin-permissions-loading-more'),
+            width: 40,
+            height: 40,
+            child: CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
+    if (!state.hasMore) return const SizedBox.shrink();
+    return Center(
+      child: TextButton(
+        key: const Key('admin-permissions-load-more'),
+        onPressed: _loadMore,
+        child: const Text('Load more'),
+      ),
+    );
+  }
+
+  Widget _dataBody(TeacherPermissionsState state) {
+    final teachers = state.teachers;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.spaceLg),
       child: Column(
@@ -388,6 +426,19 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen> {
               const SizedBox(height: AppTheme.spaceMd),
             ],
           ],
+          if (_paginationError != null) ...<Widget>[
+            ErrorBanner(message: _paginationError!),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('admin-permissions-more-retry'),
+                onPressed: _loadMore,
+                child: const Text('Retry'),
+              ),
+            ),
+            const SizedBox(height: AppTheme.spaceMd),
+          ],
+          _pagination(state),
         ],
       ),
     );

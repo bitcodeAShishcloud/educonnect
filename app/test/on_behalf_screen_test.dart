@@ -42,14 +42,18 @@ class _Reply {
   final String body;
 }
 
+const String _emptyPage =
+    '{"items":[],"has_more":false,"next_cursor":null}';
+
 class _Stub extends http.BaseClient {
   _Stub({
-    this.teachersBody = '[]',
+    this.teachersBody = _emptyPage,
     this.meetingsBody = '[]',
     this.examsBody = '[]',
     this.replies = const <String, _Reply>{},
     this.meetingsGate,
-  });
+    Map<String, _Reply>? cursorReplies,
+  }) : cursorReplies = cursorReplies ?? <String, _Reply>{};
 
   final String teachersBody;
   final String meetingsBody;
@@ -59,17 +63,23 @@ class _Stub extends http.BaseClient {
   /// publish, close, error codes).
   final Map<String, _Reply> replies;
 
+  /// Next-page teacher responses keyed by the `cursor` query parameter.
+  final Map<String, _Reply> cursorReplies;
+
   /// When [holdMeetings] is true a meetings GET waits for this gate, so a
   /// switch can be observed mid-load.
   final Completer<void>? meetingsGate;
   bool holdMeetings = false;
   final List<_Recorded> requests = <_Recorded>[];
+  final List<Map<String, String>> queries = <Map<String, String>>[];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final body = request is http.Request ? request.body : null;
     final path = request.url.path;
+    final query = request.url.queryParameters;
     requests.add(_Recorded(request.method, path, body));
+    queries.add(query);
 
     if (request.method == 'GET' &&
         path.endsWith('/teacher/meetings') &&
@@ -85,7 +95,13 @@ class _Stub extends http.BaseClient {
       status = override.status;
       payload = override.body;
     } else if (request.method == 'GET' && path.endsWith('/admin/teachers')) {
-      payload = teachersBody;
+      final cursorReply = cursorReplies[query['cursor']];
+      if (cursorReply != null) {
+        status = cursorReply.status;
+        payload = cursorReply.body;
+      } else {
+        payload = teachersBody;
+      }
     } else if (request.method == 'GET' && path.endsWith('/teacher/meetings')) {
       payload = meetingsBody;
     } else if (request.method == 'GET' && path.endsWith('/teacher/exams')) {
@@ -129,12 +145,12 @@ const TeacherPermission _grace = TeacherPermission(
 );
 
 /// Server order is deliberately not display order: the picker must sort.
-const String _teachersJson = '['
+const String _teachersJson = '{"items":['
     '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
     '"permissions":{}},'
     '{"uid":"t2","email":"grace@example.test","name":"Grace Hopper",'
     '"permissions":{}}'
-    ']';
+    '],"has_more":false,"next_cursor":null}';
 
 class _Harness {
   _Harness(this.stub, this.container);
@@ -338,14 +354,18 @@ void main() {
       permissions: const <String, bool>{},
     );
     final stub = _Stub(
-      teachersBody: jsonEncode(<Map<String, Object>>[
-        <String, Object>{
-          'uid': 't9',
-          'email': longEmail,
-          'name': longName,
-          'permissions': <String, bool>{},
-        },
-      ]),
+      teachersBody: jsonEncode(<String, dynamic>{
+        'items': <Map<String, Object>>[
+          <String, Object>{
+            'uid': 't9',
+            'email': longEmail,
+            'name': longName,
+            'permissions': <String, bool>{},
+          },
+        ],
+        'has_more': false,
+        'next_cursor': null,
+      }),
     );
     await pumpOnBehalf(tester, client: stub, acting: longTeacher);
 
@@ -363,6 +383,105 @@ void main() {
     }
     final banner = tester.widget<Semantics>(bannerFinder);
     expect(banner.properties.label, 'Acting as $longName, $longEmail');
+  });
+
+  testWidgets(
+      'acting-as shell: Load more appends the next teacher page deduped and '
+      'the new teacher is selectable', (tester) async {
+    const firstPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{}}'
+        '],"has_more":true,"next_cursor":"cur1"}';
+    const secondPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{}},'
+        '{"uid":"t3","email":"linus@example.test","name":"Linus Torvalds",'
+        '"permissions":{}}'
+        '],"has_more":false,"next_cursor":null}';
+    final stub = _Stub(
+      teachersBody: firstPage,
+      cursorReplies: <String, _Reply>{
+        'cur1': const _Reply(200, secondPage),
+      },
+    );
+    final harness = await pumpOnBehalf(tester, client: stub);
+
+    expect(
+      stub.queries.firstWhere((q) => q.containsKey('limit'))['limit'],
+      '25',
+    );
+    final loadMore = find.byKey(const Key('on-behalf-teachers-load-more'));
+    expect(loadMore, findsOneWidget);
+    expect(
+      find.descendant(of: loadMore, matching: find.text('Load more')),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(loadMore);
+    await tester.pumpAndSettle();
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+
+    final teacherQueries = stub.queries
+        .where((q) => q['cursor'] != null || q['limit'] != null)
+        .toList();
+    expect(teacherQueries.last['cursor'], 'cur1');
+    expect(teacherQueries.last['limit'], '25');
+    expect(find.byKey(const Key('on-behalf-teachers-load-more')), findsNothing);
+
+    await chooseTeacher(tester, 'Linus Torvalds');
+    expect(find.text('Acting as Linus Torvalds'), findsOneWidget);
+    // The duplicate t1 row across pages is not rendered twice.
+    await tester.tap(find.byKey(const Key('on-behalf-teacher-picker')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ada Lovelace'), findsOneWidget);
+    expect(find.text('Linus Torvalds'), findsWidgets);
+    expect(harness.container.read(teacherUidProvider), 'admin-1');
+  });
+
+  testWidgets(
+      'acting-as shell: a next-page failure keeps loaded teachers and Retry '
+      'fetches the same cursor', (tester) async {
+    const firstPage = '{"items":['
+        '{"uid":"t1","email":"ada@example.test","name":"Ada Lovelace",'
+        '"permissions":{}}'
+        '],"has_more":true,"next_cursor":"cur1"}';
+    const secondPage = '{"items":['
+        '{"uid":"t3","email":"linus@example.test","name":"Linus Torvalds",'
+        '"permissions":{}}'
+        '],"has_more":false,"next_cursor":null}';
+    final stub = _Stub(
+      teachersBody: firstPage,
+      cursorReplies: <String, _Reply>{
+        'cur1': const _Reply(
+          500,
+          '{"error":{"code":"INTERNAL","message":"boom"}}',
+        ),
+      },
+    );
+    await pumpOnBehalf(tester, client: stub);
+
+    final loadMore = find.byKey(const Key('on-behalf-teachers-load-more'));
+    await tester.ensureVisible(loadMore);
+    await tester.pumpAndSettle();
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('on-behalf-teacher-picker')), findsOneWidget);
+    expect(find.text(kAdminLoadErrorCopy), findsOneWidget);
+    final retry = find.byKey(const Key('on-behalf-teachers-more-retry'));
+    expect(retry, findsOneWidget);
+
+    stub.cursorReplies['cur1'] = const _Reply(200, secondPage);
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+
+    expect(find.text(kAdminLoadErrorCopy), findsNothing);
+    expect(find.byKey(const Key('on-behalf-teachers-load-more')), findsNothing);
+    await chooseTeacher(tester, 'Linus Torvalds');
+    expect(find.text('Acting as Linus Torvalds'), findsOneWidget);
   });
 
   // ---- Task 2: meetings ---------------------------------------------------

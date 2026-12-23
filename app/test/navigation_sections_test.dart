@@ -26,10 +26,12 @@ import 'package:http/http.dart' as http;
 class _StubClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final path = request.url.path;
+    final body = path.endsWith('/admin/dashboard')
+        ? '{"users":12,"meetings":0,"exams":7}'
+        : '{"items":[],"has_more":false,"next_cursor":null}';
     return http.StreamedResponse(
-      Stream<List<int>>.fromIterable(<List<int>>[
-        utf8.encode('{"users":12,"meetings":0,"exams":7}'),
-      ]),
+      Stream<List<int>>.fromIterable(<List<int>>[utf8.encode(body)]),
       200,
       request: request,
     );

@@ -186,7 +186,8 @@ class ExamAttemptController extends ChangeNotifier {
     required this.examId,
     required this.uid,
     int Function()? now,
-    this.debounce = const Duration(milliseconds: 250),
+    this.debounce = const Duration(seconds: 2),
+    this.maxWait = const Duration(seconds: 5),
     Future<Map<String, int>> Function(String examId, String uid)? draftReader,
   })  : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
         _draftReader = draftReader;
@@ -195,6 +196,9 @@ class ExamAttemptController extends ChangeNotifier {
   final String examId;
   final String uid;
   final Duration debounce;
+
+  /// Upper bound from the first unsaved change even under continuous edits.
+  final Duration maxWait;
   final int Function() _now;
   final Future<Map<String, int>> Function(String examId, String uid)?
       _draftReader;
@@ -213,11 +217,142 @@ class ExamAttemptController extends ChangeNotifier {
   bool submitFailed = false;
   ExamResult? result;
   Timer? _debounceTimer;
+  Timer? _maxWaitTimer;
   Timer? _autoSubmitTimer;
+
+  /// The single serialized draft writer; non-null while a request (and any
+  /// coalesced follow-up) is active.
+  Future<void>? _saveDrain;
+  Map<String, int>? _inFlightSnapshot;
+  Map<String, int> _lastSaved = <String, int>{};
+  bool _submitStarted = false;
+  bool _disposed = false;
 
   /// The Time's up overlay is shown briefly before the hint-only submit so the
   /// student actually sees why the submission happened (UI-SPEC auto-submit).
   static const Duration autoSubmitDelay = Duration(milliseconds: 500);
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  bool _sameAnswers(Map<String, int> a, Map<String, int> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _cancelAutosaveTimers() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _maxWaitTimer?.cancel();
+    _maxWaitTimer = null;
+  }
+
+  void _scheduleAutosave() {
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(debounce, _onAutosaveTimer);
+    // The max-wait deadline starts at the first unsaved change and is not
+    // extended by later edits.
+    _maxWaitTimer ??= Timer(maxWait, _onAutosaveTimer);
+  }
+
+  void _onAutosaveTimer() {
+    _cancelAutosaveTimers();
+    if (_disposed) return;
+    // An active drain handles any change made during flight as its single
+    // coalesced follow-up snapshot; never overlap requests.
+    if (_saveDrain != null) return;
+    if (_sameAnswers(answers, _lastSaved)) {
+      if (saveStatus == 'saving' || saveStatus == 'failed') {
+        saveStatus = 'saved';
+        errorCopy = null;
+        _notify();
+      }
+      return;
+    }
+    _ensureSaved();
+  }
+
+  /// Serializes draft writes: at most one request is in flight, and changes
+  /// made during that request are coalesced into one follow-up save of the
+  /// latest answers.
+  Future<void> _ensureSaved() {
+    final existing = _saveDrain;
+    if (existing != null) return existing;
+    if (_disposed) return Future<void>.value();
+    if (_sameAnswers(answers, _lastSaved)) {
+      _cancelAutosaveTimers();
+      if (saveStatus == 'saving' || saveStatus == 'failed') {
+        saveStatus = 'saved';
+        errorCopy = null;
+        _notify();
+      }
+      return Future<void>.value();
+    }
+    final completer = Completer<void>();
+    final future = completer.future;
+    _saveDrain = future;
+    () async {
+      try {
+        await _drainSaves();
+      } finally {
+        if (identical(_saveDrain, future)) _saveDrain = null;
+        _inFlightSnapshot = null;
+        if (!completer.isCompleted) completer.complete();
+      }
+    }();
+    return future;
+  }
+
+  Future<void> _drainSaves() async {
+    while (!_disposed) {
+      _cancelAutosaveTimers();
+      if (_sameAnswers(answers, _lastSaved)) {
+        if (saveStatus == 'saving' || saveStatus == 'failed') {
+          saveStatus = 'saved';
+          errorCopy = null;
+          _notify();
+        }
+        return;
+      }
+      final snapshot = Map<String, int>.from(answers);
+      _inFlightSnapshot = snapshot;
+      try {
+        await apiClient.postJson('exams/draft', <String, dynamic>{
+          'examId': examId,
+          'answers': snapshot,
+        });
+        if (_disposed) return;
+        _lastSaved = snapshot;
+        saveStatus = 'saved';
+        errorCopy = null;
+        _notify();
+      } on Object {
+        if (_disposed) return;
+        saveStatus = 'failed';
+        errorCopy = kOfflineSaveCopy;
+        _cancelAutosaveTimers();
+        _notify();
+        // Keep last-saved unchanged and stop: reconnect is the explicit retry,
+        // never an unbounded self-retry loop.
+        return;
+      }
+      if (_disposed) return;
+      // submit() owns its own single flush once it starts.
+      if (_submitStarted) return;
+      if (_sameAnswers(answers, _lastSaved)) {
+        _cancelAutosaveTimers();
+        return;
+      }
+      // Answers changed during the flight: loop once with the latest snapshot.
+    }
+  }
 
   int remainingNow() => remainingMillis(
         startTimeMillis: startTimeMillis,
@@ -227,12 +362,14 @@ class ExamAttemptController extends ChangeNotifier {
       );
 
   Future<void> load() async {
+    if (_disposed) return;
     phase = ExamAttemptPhase.loading;
     errorCopy = null;
     submitFailed = false;
-    notifyListeners();
+    _notify();
     try {
       final body = await apiClient.getJson('student/exams/$examId');
+      if (_disposed) return;
       if (body is! Map) {
         throw const ApiException(
           statusCode: 502,
@@ -273,11 +410,16 @@ class ExamAttemptController extends ChangeNotifier {
 
       if (_draftReader != null) {
         final saved = await _draftReader(examId, uid);
+        if (_disposed) return;
         // Merge: a reconnect restores missed answers without dropping fresh ones.
         saved.forEach((id, index) => answers.putIfAbsent(id, () => index));
+        // Restored server answers are already persisted, so they seed the
+        // last-saved snapshot and never trigger an unchanged draft write.
+        _lastSaved = Map<String, int>.from(saved);
       }
       phase = ExamAttemptPhase.ready;
     } on ApiException catch (error) {
+      if (_disposed) return;
       if (error.code == 'OUTSIDE_WINDOW') {
         phase = ExamAttemptPhase.outsideWindow;
         errorCopy = kOutsideWindowCopy;
@@ -289,44 +431,61 @@ class ExamAttemptController extends ChangeNotifier {
         errorCopy = kAttemptLoadErrorCopy;
       }
     } on Object {
+      if (_disposed) return;
       phase = ExamAttemptPhase.error;
       errorCopy = kAttemptLoadErrorCopy;
     }
-    notifyListeners();
+    _notify();
   }
 
   /// Debounced, owner-scoped draft write (D-01). Only examId and answers leave
   /// the device; the server is the sole draft writer.
   void answer(String questionId, int optionIndex) {
     if (phase != ExamAttemptPhase.ready) return;
+    if (answers[questionId] == optionIndex) return;
     answers[questionId] = optionIndex;
+    if (_saveDrain != null) {
+      // A request is in flight; the drain loop coalesces any difference from
+      // the in-flight snapshot into one follow-up save after it completes.
+      if (_inFlightSnapshot != null &&
+          !_sameAnswers(answers, _inFlightSnapshot!)) {
+        saveStatus = 'saving';
+      }
+      if (_sameAnswers(answers, _lastSaved)) {
+        _cancelAutosaveTimers();
+      } else {
+        _scheduleAutosave();
+      }
+      _notify();
+      return;
+    }
+    if (_sameAnswers(answers, _lastSaved)) {
+      // Reverted to the last successfully saved answers before the timer: no
+      // request is needed.
+      _cancelAutosaveTimers();
+      if (saveStatus == 'saving' || saveStatus == 'failed') {
+        saveStatus = 'saved';
+        errorCopy = null;
+      }
+      _notify();
+      return;
+    }
     saveStatus = 'saving';
-    notifyListeners();
-    _debounceTimer?.cancel();
-    _debounceTimer = Timer(debounce, () {
-      saveNow();
-    });
+    _notify();
+    _scheduleAutosave();
   }
 
   Future<void> saveNow() async {
-    try {
-      await apiClient.postJson('exams/draft', <String, dynamic>{
-        'examId': examId,
-        'answers': Map<String, int>.from(answers),
-      });
-      saveStatus = 'saved';
-      errorCopy = null;
-    } on Object {
-      saveStatus = 'failed';
-      errorCopy = kOfflineSaveCopy;
-    }
-    notifyListeners();
+    if (_disposed) return;
+    _cancelAutosaveTimers();
+    await _ensureSaved();
   }
 
   /// Reconnect: resync the offset from a fresh server fetch, then retry a
   /// failed draft write before accepting any further answers.
   Future<void> reconnect() async {
     await load();
+    if (_disposed) return;
     if (saveStatus == 'failed') await saveNow();
   }
 
@@ -334,21 +493,53 @@ class ExamAttemptController extends ChangeNotifier {
   Future<void> tick() async {
     if (phase != ExamAttemptPhase.ready) return;
     if (remainingNow() > 0) {
-      notifyListeners();
+      _notify();
       return;
     }
     phase = ExamAttemptPhase.timeUp;
-    notifyListeners();
+    _notify();
     _autoSubmitTimer?.cancel();
     _autoSubmitTimer = Timer(autoSubmitDelay, () {
       submit(auto: true);
     });
   }
 
+  Future<void> _flushBeforeSubmit() async {
+    final active = _saveDrain;
+    if (active != null) {
+      await active;
+    }
+    if (_disposed) return;
+    if (_sameAnswers(answers, _lastSaved)) return;
+    final snapshot = Map<String, int>.from(answers);
+    try {
+      await apiClient.postJson('exams/draft', <String, dynamic>{
+        'examId': examId,
+        'answers': snapshot,
+      });
+      if (_disposed) return;
+      _lastSaved = snapshot;
+      saveStatus = 'saved';
+      errorCopy = null;
+      _notify();
+    } on Object {
+      if (_disposed) return;
+      saveStatus = 'failed';
+      errorCopy = kOfflineSaveCopy;
+      _notify();
+      // A failed flush must never block the submit request.
+    }
+  }
+
   Future<void> submit({bool auto = false}) async {
-    _debounceTimer?.cancel();
+    _cancelAutosaveTimers();
+    _autoSubmitTimer?.cancel();
+    _autoSubmitTimer = null;
+    _submitStarted = true;
     phase = ExamAttemptPhase.submitting;
-    notifyListeners();
+    _notify();
+    await _flushBeforeSubmit();
+    if (_disposed) return;
     try {
       final body = await apiClient.postJson('exams/submit', <String, dynamic>{
         'examId': examId,
@@ -356,6 +547,7 @@ class ExamAttemptController extends ChangeNotifier {
         // Non-authoritative hint only; grading and the window stay server-side.
         'autoSubmitted': auto,
       });
+      if (_disposed) return;
       final map = body is Map ? body : <dynamic, dynamic>{};
       final marks = map['marks_obtained'];
       result = ExamResult(
@@ -369,6 +561,7 @@ class ExamAttemptController extends ChangeNotifier {
       submitFailed = false;
       phase = ExamAttemptPhase.result;
     } on ApiException catch (error) {
+      if (_disposed) return;
       if (error.code == 'OUTSIDE_WINDOW') {
         phase = ExamAttemptPhase.outsideWindow;
         errorCopy = kOutsideWindowCopy;
@@ -384,17 +577,20 @@ class ExamAttemptController extends ChangeNotifier {
         submitFailed = true;
       }
     } on Object {
+      if (_disposed) return;
       phase = ExamAttemptPhase.error;
       errorCopy = kOfflineSaveCopy;
       submitFailed = true;
     }
-    notifyListeners();
+    _notify();
   }
 
   @override
   void dispose() {
-    _debounceTimer?.cancel();
+    _disposed = true;
+    _cancelAutosaveTimers();
     _autoSubmitTimer?.cancel();
+    _autoSubmitTimer = null;
     super.dispose();
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
+import 'admin_pagination.dart';
 
 /// Rows revealed per chunk on the results screen.
 const int kResultsChunkSize = 25;
@@ -19,12 +20,6 @@ const ApiException _kInvalidResultResponse = ApiException(
   statusCode: 502,
   code: 'INVALID_RESPONSE',
   message: 'Malformed submissions response',
-);
-
-const ApiException _kInvalidClassResponse = ApiException(
-  statusCode: 502,
-  code: 'INVALID_RESPONSE',
-  message: 'Malformed class list',
 );
 
 /// One exam row from GET /api/teacher/exams (the admin branch returns every
@@ -176,12 +171,15 @@ final FutureProvider<List<AdminExamSummary>> adminExamsProvider =
 /// Every class visible to the admin (GET admin/classes).
 final FutureProvider<List<AdminClassSummary>> adminClassesProvider =
     FutureProvider<List<AdminClassSummary>>((ref) async {
-  final body = await ref.watch(apiClientProvider).getJson('admin/classes');
-  if (body is! List) throw _kInvalidClassResponse;
-  return body
-      .whereType<Map>()
-      .map((map) => AdminClassSummary.fromJson(Map<String, dynamic>.from(map)))
-      .toList();
+  final body = await ref
+      .watch(apiClientProvider)
+      .getJson(adminListPath('admin/classes'));
+  final page = parseAdminListPage<AdminClassSummary>(
+    body,
+    AdminClassSummary.fromJson,
+    malformedMessage: 'Malformed class list',
+  );
+  return page.items;
 }, retry: (retryCount, error) => null);
 
 /// All submissions for the exams matching [filters], one row per submission,

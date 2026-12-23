@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_providers.dart';
+import 'admin_pagination.dart';
 
 /// Audience selection for a broadcast: the wire value and the UI label.
 enum AnnouncementAudience {
@@ -96,17 +97,16 @@ class AnnouncementUserChoice {
 final announcementUserChoicesProvider =
     FutureProvider<List<AnnouncementUserChoice>>(
   (ref) async {
-    final body = await ref.watch(apiClientProvider).getJson('admin/users');
-    if (body is! List) {
-      throw const ApiException(
-        statusCode: 502,
-        code: 'INVALID_RESPONSE',
-        message: 'Malformed user list',
-      );
-    }
+    final body = await ref
+        .watch(apiClientProvider)
+        .getJson(adminListPath('admin/users'));
+    final page = parseAdminListPage<Map<String, dynamic>>(
+      body,
+      (json) => json,
+      malformedMessage: 'Malformed user list',
+    );
     final users = <AnnouncementUserChoice>[];
-    for (final raw in body.whereType<Map>()) {
-      final data = Map<String, dynamic>.from(raw);
+    for (final data in page.items) {
       final uid = data['uid'] is String ? data['uid'] as String : '';
       if (uid.isEmpty) continue;
       final email =
@@ -140,17 +140,16 @@ class AnnouncementClassChoice {
 final announcementClassChoicesProvider =
     FutureProvider<List<AnnouncementClassChoice>>(
   (ref) async {
-    final body = await ref.watch(apiClientProvider).getJson('admin/classes');
-    if (body is! List) {
-      throw const ApiException(
-        statusCode: 502,
-        code: 'INVALID_RESPONSE',
-        message: 'Malformed class list',
-      );
-    }
+    final body = await ref
+        .watch(apiClientProvider)
+        .getJson(adminListPath('admin/classes'));
+    final page = parseAdminListPage<Map<String, dynamic>>(
+      body,
+      (json) => json,
+      malformedMessage: 'Malformed class list',
+    );
     final classes = <AnnouncementClassChoice>[];
-    for (final raw in body.whereType<Map>()) {
-      final data = Map<String, dynamic>.from(raw);
+    for (final data in page.items) {
       if (data['archived_at'] != null) continue;
       final classId =
           data['class_id'] is String ? data['class_id'] as String : '';
