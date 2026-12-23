@@ -361,7 +361,11 @@ class FirebaseGoogleAuthService implements GoogleAuthService {
         case GoogleSignInErrorKind.cancelled:
           return const GoogleSignInCancelled();
         case GoogleSignInErrorKind.redirect:
-          await _backend.signInWithRedirect();
+          try {
+            await _backend.signInWithRedirect();
+          } on FirebaseAuthException {
+            return const GoogleSignInFailure(kGoogleSignInErrorCopy);
+          }
           // The page navigates away; nothing else to show here.
           return const GoogleSignInCancelled();
         case GoogleSignInErrorKind.conflict:

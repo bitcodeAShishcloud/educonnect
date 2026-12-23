@@ -97,7 +97,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final pending = ref.read(pendingGoogleLinkProvider.notifier);
     try {
       await signIn(_email.text.trim(), _password.text);
-      final credential = pending.state.credential;
+      final credential = ref.read(pendingGoogleLinkProvider).credential;
       if (credential != null) {
         final outcome = await service.linkPendingCredential(credential);
         pending.completeWith(outcome);

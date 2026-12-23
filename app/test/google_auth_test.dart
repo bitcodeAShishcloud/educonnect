@@ -285,6 +285,17 @@ void main() {
       expect(backend.calls, ['popup', 'redirect']);
     });
 
+    test('web redirect fallback failure returns fixed error copy', () async {
+      final backend = _FakeBackend(
+        popupError: _FakeAuthException('popup-blocked'),
+        redirectError: _FakeAuthException('network-request-failed'),
+      );
+      final outcome = await serviceFor(platform: GoogleAuthPlatform.web, backend: backend).signIn();
+      expect(outcome, isA<GoogleSignInFailure>());
+      expect((outcome as GoogleSignInFailure).message, kGoogleSignInErrorCopy);
+      expect(backend.calls, ['popup', 'redirect']);
+    });
+
     test('web popup closed is a silent cancellation', () async {
       final backend = _FakeBackend(popupError: _FakeAuthException('popup-closed-by-user'));
       final outcome = await serviceFor(platform: GoogleAuthPlatform.web, backend: backend).signIn();
@@ -397,6 +408,15 @@ void main() {
         isA<GoogleSignInCancelled>(),
       );
       expect(nativeBackend.calls, isEmpty);
+
+      final failedBackend = _FakeBackend(
+        redirectErrorResult: _FakeAuthException('network-request-failed'),
+      );
+      final failed = await serviceFor(platform: GoogleAuthPlatform.web, backend: failedBackend)
+          .completeRedirect();
+      expect(failed, isA<GoogleSignInFailure>());
+      expect((failed as GoogleSignInFailure).message, kGoogleSignInErrorCopy);
+      expect(failedBackend.calls, ['redirectResult']);
     });
 
     test('link outcomes map every documented code', () async {
@@ -446,6 +466,17 @@ void main() {
         isA<GoogleLinkSuccess>(),
       );
       expect(webBackend.calls, ['linkWithPopup']);
+
+      final webFailedBackend = _FakeBackend(
+        linkPopupError: _FakeAuthException('requires-recent-login'),
+      );
+      final webFailed = await serviceFor(
+        platform: GoogleAuthPlatform.web,
+        backend: webFailedBackend,
+      ).linkGoogle();
+      expect(webFailed, isA<GoogleLinkFailure>());
+      expect((webFailed as GoogleLinkFailure).message, kGoogleLinkRecentLoginCopy);
+      expect(webFailedBackend.calls, ['linkWithPopup']);
 
       final nativeBackend = _FakeBackend();
       final driver = _FakeDriver(idToken: 'native-link');
