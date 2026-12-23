@@ -1,7 +1,7 @@
 {
   "api_base_url": "https://educonnect.go.altare.global",
-  "commit": "0959f3a",
-  "built_at": "2026-12-23T01:58:43Z",
+  "commit": "dfa3fe0",
+  "built_at": "2026-12-23T02:23:08Z",
   "app_version": "0.1.0+1",
   "bundle": "flutter-web-release"
 }
