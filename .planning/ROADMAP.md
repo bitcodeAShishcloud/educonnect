@@ -18,7 +18,7 @@
 - [ ] **Phase 12: Altare Deployment Foundation** - One Altare app serves `/health`, `/api/*` and the Flutter web build on a single origin, with compile-time `API_BASE_URL`, loud secret validation, authorized domains and a Vercel rollback.
 - [ ] **Phase 13: Google Social Login** - Google sign-in on web (popup) and native mobile, one least-privilege server-bootstrapped profile, a terminal pending-access screen, and a typed account-conflict link flow.
 - [x] **Phase 14: Read/Write Hot-Path Fixes** - Student exam listing bounded by enrolled classes, debounced/coalesced draft autosave, and cursor-paginated admin lists. (completed 2026-12-23)
-- [ ] **Phase 15: Valkey Caching Layer** - Allow-listed non-authoritative reads cached in Valkey with TTLs, delete-on-write invalidation, fail-open reads, and a documented hit ratio.
+- [x] **Phase 15: Valkey Caching Layer** - Allow-listed non-authoritative reads cached in Valkey with TTLs, delete-on-write invalidation, fail-open reads, and a documented hit ratio. (completed 2026-12-23; live Valkey/TLS/hit-ratio + device UAT deferred)
 
 ## Phase Details
 
@@ -100,11 +100,12 @@
   4. Cache hit/miss/error counters are recorded and exposed at an admin-only stats route, and the hit ratio is documented in `docs/CACHING.md` from a stated measurement window.
   5. (P2) Cache hardening: single-flight on misses, negative caching, and per-route metrics.
 **Research flags**: Design is specified by research; the work is disciplined implementation plus adversarial tests. Decide the Valkey certificate stance (`rejectUnauthorized: false` vs pinning the instance CA) and confirm `allkeys-lru` in the console (CONFIG is managed).
-**Plans**: 4 plans
-- [ ] 15-01-PLAN.md — Cache foundation: `redis` 6.4.0 pin/parity, lazy fail-open config/TLS, four-namespace allow-list, cache service (single-flight, negative TTL, 250 ms timeout, stats, invalidation helpers)
-- [ ] 15-02-PLAN.md — Rollout: cached student exams/meetings, new `GET /teacher/classes`, cached admin dashboard, admin cache stats route, post-commit invalidation hooks, structural/adversarial tests
-- [ ] 15-03-PLAN.md — Flutter teacher roster reads the cached `GET teacher/classes` API path + tests
-- [ ] 15-04-PLAN.md — `docs/CACHING.md` runbook + env docs + web bundle rebuild + full verification
+**Plans:** 4/4 plans executed
+- [x] 15-01-PLAN.md — Cache foundation: `redis` 6.4.0 pin/parity, lazy fail-open config/TLS, four-namespace allow-list, cache service (single-flight, negative TTL, 250 ms timeout, stats, invalidation helpers)
+- [x] 15-02-PLAN.md — Rollout: cached student exams/meetings, new `GET /teacher/classes`, cached admin dashboard, admin cache stats route, post-commit invalidation hooks, structural/adversarial tests
+- [x] 15-03-PLAN.md — Flutter teacher roster reads the cached `GET teacher/classes` API path + tests
+- [x] 15-04-PLAN.md — `docs/CACHING.md` runbook + env docs + web bundle rebuild + full verification
+**Operator UAT (deferred)**: live Altare Valkey 8 Always Free TLS/CA connection, `allkeys-lru` console confirmation, production stats/hit-ratio sampling over a stated per-instance window, and a real-device teacher roster check.
 
 ## Progress
 
@@ -116,7 +117,7 @@ Phases execute in numeric order: 12 → 13 → 14 → 15
 | 12. Altare Deployment Foundation | 4/4 | Complete (live UAT deferred) | 2026-12-22 |
 | 13. Google Social Login | 7/7 | Complete (device/live UAT deferred) | 2026-12-22 |
 | 14. Read/Write Hot-Path Fixes | 3/3 | Complete (device UAT deferred) | 2026-12-23 |
-| 15. Valkey Caching Layer | 0/4 | In Progress | - |
+| 15. Valkey Caching Layer | 4/4 | Complete (live Valkey/TLS/hit-ratio + device UAT deferred) | 2026-12-23 |
 
 ## Notes
 

@@ -24,10 +24,10 @@ Requirements for milestone v1.2 Deploy & Scale. Each maps to roadmap phases.
 
 ### Valkey Caching
 
-- [ ] **CACHE-01**: Allow-listed non-authoritative reads are served cache-aside from Valkey with TTLs and delete-on-write invalidation; a structural test proves the caller profile and exam authority are never cached
-- [ ] **CACHE-02**: A cache outage or slow cache never fails an API request (fail-open with a bounded command timeout)
-- [ ] **CACHE-03**: Cache hit/miss/error counters are recorded and the hit ratio is documented from a stated measurement window
-- [ ] **CACHE-04** (P2): Cache hardening: single-flight on misses, negative caching, and per-route metrics
+- [x] **CACHE-01**: Allow-listed non-authoritative reads are served cache-aside from Valkey with TTLs and delete-on-write invalidation; a structural test proves the caller profile and exam authority are never cached
+- [x] **CACHE-02**: A cache outage or slow cache never fails an API request (fail-open with a bounded command timeout)
+- [x] **CACHE-03**: Cache hit/miss/error counters are recorded and the hit ratio is documented from a stated measurement window
+- [x] **CACHE-04** (P2): Cache hardening: single-flight on misses, negative caching, and per-route metrics
 
 ### Read/Write Hot-Path Fixes
 
@@ -87,10 +87,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | HOTPATH-01 | Phase 14 — Read/Write Hot-Path Fixes | Complete |
 | HOTPATH-02 | Phase 14 — Read/Write Hot-Path Fixes | Complete |
 | HOTPATH-03 | Phase 14 — Read/Write Hot-Path Fixes | Complete |
-| CACHE-01 | Phase 15 — Valkey Caching Layer | Pending |
-| CACHE-02 | Phase 15 — Valkey Caching Layer | Pending |
-| CACHE-03 | Phase 15 — Valkey Caching Layer | Pending |
-| CACHE-04 | Phase 15 — Valkey Caching Layer | Pending |
+| CACHE-01 | Phase 15 — Valkey Caching Layer | Complete |
+| CACHE-02 | Phase 15 — Valkey Caching Layer | Complete |
+| CACHE-03 | Phase 15 — Valkey Caching Layer | Complete |
+| CACHE-04 | Phase 15 — Valkey Caching Layer | Complete |
 
 **Coverage:**
 - v1 requirements: 16 total
@@ -99,4 +99,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-12-22*
-*Last updated: 2026-12-22 after roadmap creation (v1.2: 4 phases, Phases 12–15)*
+*Last updated: 2026-12-23 after Phase 15 completion (live Altare/Valkey UAT remains operator-deferred)*
