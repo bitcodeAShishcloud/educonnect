@@ -31,9 +31,9 @@ Requirements for milestone v1.2 Deploy & Scale. Each maps to roadmap phases.
 
 ### Read/Write Hot-Path Fixes
 
-- [ ] **HOTPATH-01**: The student exam list is bounded by the student's enrolled class ids instead of scanning every published exam
-- [ ] **HOTPATH-02**: Draft autosave is debounced and coalesced (2 s trailing, 5 s max wait, in-flight coalescing, unchanged skip, flush on submit)
-- [ ] **HOTPATH-03**: Admin users/classes/teachers lists are cursor-paginated with bounded page reads
+- [x] **HOTPATH-01**: The student exam list is bounded by the student's enrolled class ids instead of scanning every published exam
+- [x] **HOTPATH-02**: Draft autosave is debounced and coalesced (2 s trailing, 5 s max wait, in-flight coalescing, unchanged skip, flush on submit)
+- [x] **HOTPATH-03**: Admin users/classes/teachers lists are cursor-paginated with bounded page reads
 
 ## v2 Requirements
 
@@ -84,9 +84,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | GOOGLE-03 | Phase 13 — Google Social Login | Pending |
 | GOOGLE-04 | Phase 13 — Google Social Login | Pending |
 | GOOGLE-05 | Phase 13 — Google Social Login | Pending |
-| HOTPATH-01 | Phase 14 — Read/Write Hot-Path Fixes | Pending |
-| HOTPATH-02 | Phase 14 — Read/Write Hot-Path Fixes | Pending |
-| HOTPATH-03 | Phase 14 — Read/Write Hot-Path Fixes | Pending |
+| HOTPATH-01 | Phase 14 — Read/Write Hot-Path Fixes | Complete |
+| HOTPATH-02 | Phase 14 — Read/Write Hot-Path Fixes | Complete |
+| HOTPATH-03 | Phase 14 — Read/Write Hot-Path Fixes | Complete |
 | CACHE-01 | Phase 15 — Valkey Caching Layer | Pending |
 | CACHE-02 | Phase 15 — Valkey Caching Layer | Pending |
 | CACHE-03 | Phase 15 — Valkey Caching Layer | Pending |

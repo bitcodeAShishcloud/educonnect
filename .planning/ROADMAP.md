@@ -17,7 +17,7 @@
 
 - [ ] **Phase 12: Altare Deployment Foundation** - One Altare app serves `/health`, `/api/*` and the Flutter web build on a single origin, with compile-time `API_BASE_URL`, loud secret validation, authorized domains and a Vercel rollback.
 - [ ] **Phase 13: Google Social Login** - Google sign-in on web (popup) and native mobile, one least-privilege server-bootstrapped profile, a terminal pending-access screen, and a typed account-conflict link flow.
-- [ ] **Phase 14: Read/Write Hot-Path Fixes** - Student exam listing bounded by enrolled classes, debounced/coalesced draft autosave, and cursor-paginated admin lists.
+- [x] **Phase 14: Read/Write Hot-Path Fixes** - Student exam listing bounded by enrolled classes, debounced/coalesced draft autosave, and cursor-paginated admin lists. (completed 2026-12-23)
 - [ ] **Phase 15: Valkey Caching Layer** - Allow-listed non-authoritative reads cached in Valkey with TTLs, delete-on-write invalidation, fail-open reads, and a documented hit ratio.
 
 ## Phase Details
@@ -83,10 +83,10 @@
   4. Admin list screens append and de-duplicate rows across pages with no gaps and no duplicate rows on timestamp ties, and existing first-page consumers keep working.
 **Research flags**: Standard patterns — skip research-phase. The cursor projection ships twice already (announcements, audit log) and `exams(class_id, status)` is already declared in `firestore.indexes.json`.
 **Operator UAT**: The Flutter client changes (autosave in the exam attempt screen, paginated admin lists) need a device run (no devices here; the local Flutter toolchain runs widget tests).
-**Plans:** 3 plans
-- [ ] 14-01-PLAN.md — Bound student exam list by enrolled class ids (chunked `class_id in` + `status == published`) with bounded-read tests
-- [ ] 14-02-PLAN.md — Debounced/coalesced exam draft autosave (2 s trailing, 5 s max wait, in-flight coalescing, skip unchanged, flush on submit)
-- [ ] 14-03-PLAN.md — Cursor-paginated admin users/classes/teachers API + Flutter append/dedupe consumers and Load more UI
+**Plans:** 3/3 plans executed
+- [x] 14-01-PLAN.md — Bound student exam list by enrolled class ids (chunked `class_id in` + `status == published`) with bounded-read tests
+- [x] 14-02-PLAN.md — Debounced/coalesced exam draft autosave (2 s trailing, 5 s max wait, in-flight coalescing, skip unchanged, flush on submit)
+- [x] 14-03-PLAN.md — Cursor-paginated admin users/classes/teachers API + Flutter append/dedupe consumers and Load more UI
 **UI hint**: yes
 
 ### Phase 15: Valkey Caching Layer
@@ -113,10 +113,10 @@ Phases execute in numeric order: 12 → 13 → 14 → 15
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 12. Altare Deployment Foundation | 4/4 | In Progress | - |
-| 13. Google Social Login | TBD | Not started | - |
-| 14. Read/Write Hot-Path Fixes | TBD | Not started | - |
-| 15. Valkey Caching Layer | TBD | Not started | - |
+| 12. Altare Deployment Foundation | 4/4 | Complete (live UAT deferred) | 2026-12-22 |
+| 13. Google Social Login | 7/7 | Complete (device/live UAT deferred) | 2026-12-22 |
+| 14. Read/Write Hot-Path Fixes | 3/3 | Complete (device UAT deferred) | 2026-12-23 |
+| 15. Valkey Caching Layer | 0/4 | In Progress | - |
 
 ## Notes
 
