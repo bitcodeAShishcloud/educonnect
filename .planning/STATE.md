@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 milestone: v1.2
 milestone_name: Deploy & Scale (In Progress)
 status: Awaiting next milestone
-stopped_at: Completed Phase 15 (15-01..15-04); ready for milestone audit
+stopped_at: Milestone v1.2 archived (override closeout); live operator UAT deferred
 last_updated: "2026-12-23T02:40:24.748Z"
 last_activity: 2026-12-23
 last_activity_desc: Milestone v1.2 completed and archived
@@ -22,10 +22,10 @@ current_phase_name: Valkey Caching Layer
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-22)
+See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** A teacher can run a live class and an exam for their students, and every student can join and be graded, on any device, without the platform costing a cent to operate.
-**Current focus:** Milestone v1.2 audit/closeout — all four phases complete in code; live Altare/Valkey/device UAT deferred
+**Current focus:** Awaiting next milestone — v1.2 archived (override closeout); live Altare/Valkey/Google/device UAT deferred
 
 ## Current Position
 
@@ -42,10 +42,10 @@ Last activity: 2026-12-23 — Milestone v1.2 completed and archived
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 12 Altare Deployment Foundation | TBD | TBD | — |
-| 13 Google Social Login | TBD | TBD | — |
-| 14 Read/Write Hot-Path Fixes | TBD | TBD | — |
-| 15 Valkey Caching Layer | TBD | TBD | — |
+| 12 Altare Deployment Foundation | 4 | 4 | — |
+| 13 Google Social Login | 7 | 7 | — |
+| 14 Read/Write Hot-Path Fixes | 3 | 3 | — |
+| 15 Valkey Caching Layer | 4 | 4 | — |
 
 *Updated after each plan completion*
 **Per-Plan Metrics:**
@@ -104,12 +104,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Phase | State | Resume |
 |-------|-------|--------|
-| 15 | Code + docs + tests + rebuilt bundle complete (backend 419 pass, Flutter 431 pass) | Operator UAT per `docs/CACHING.md` §7: live Altare Valkey TLS/CA + `allkeys-lru` console check, production stats sampling window, real-device teacher roster check |
+| 15 | Code + docs + tests + rebuilt bundle complete (backend 419 pass, Flutter 432 pass) | Operator UAT per `docs/CACHING.md` §7: live Altare Valkey TLS/CA + `allkeys-lru` console check, production stats sampling window, real-device teacher roster check |
 
 ## Session Continuity
 
 Last session: 2026-12-23T02:00:35.000Z
-Stopped at: Phase 15 complete (code, docs, tests, rebuilt web bundle); ready for milestone audit
+Stopped at: Milestone v1.2 completed and archived (override closeout); live operator UAT deferred
 Resume file: None
 
 ## Operator Next Steps
